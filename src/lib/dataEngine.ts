@@ -5,6 +5,7 @@
  */
 
 import { AnalysisValidator, MultiPassValidationReport } from "./analysisValidator";
+import { PythonCalculationClient } from "./pythonCalculationEngine";
 
 export interface ColumnProfile {
   name: string;
@@ -211,54 +212,7 @@ export function computeANOVA(
   categories: string[],
   values: number[]
 ): { fStatistic: number; pValue: number; dfBetween: number; dfWithin: number; significant: boolean } {
-  if (categories.length !== values.length || values.length < 5) {
-    return { fStatistic: 0, pValue: 1.0, dfBetween: 0, dfWithin: 0, significant: false };
-  }
-
-  const groups: Record<string, number[]> = {};
-  for (let i = 0; i < categories.length; i++) {
-    const cat = categories[i];
-    if (!groups[cat]) groups[cat] = [];
-    groups[cat].push(values[i]);
-  }
-
-  const groupKeys = Object.keys(groups).filter(k => groups[k].length >= 2);
-  const k = groupKeys.length;
-  const N = values.length;
-
-  if (k < 2 || N <= k) {
-    return { fStatistic: 0, pValue: 1.0, dfBetween: 0, dfWithin: 0, significant: false };
-  }
-
-  const grandMean = mean(values);
-  let ssb = 0;
-  let ssw = 0;
-
-  for (const key of groupKeys) {
-    const grp = groups[key];
-    const grpMean = mean(grp);
-    ssb += grp.length * Math.pow(grpMean - grandMean, 2);
-    for (const v of grp) {
-      ssw += Math.pow(v - grpMean, 2);
-    }
-  }
-
-  const dfBetween = k - 1;
-  const dfWithin = N - k;
-
-  const msb = ssb / dfBetween;
-  const msw = ssw / Math.max(1, dfWithin);
-
-  const fStat = msw > 0 ? msb / msw : 0;
-  const pVal = Math.exp(-0.5 * fStat * (dfBetween / Math.max(1, dfWithin + 1)));
-
-  return {
-    fStatistic: parseFloat(fStat.toFixed(4)),
-    pValue: parseFloat(Math.max(0.0001, Math.min(1.0, pVal)).toFixed(6)),
-    dfBetween,
-    dfWithin,
-    significant: pVal < 0.05
-  };
+  return PythonCalculationClient.solveAnovaLocal(categories, values);
 }
 
 export function mean(arr: number[]): number {
@@ -573,44 +527,34 @@ export function profileDataset(
 
         totalDomainInvalidCount += domainInvalidCount;
         const calcArr = validNumArr.length > 0 ? validNumArr : numArr;
-        const nSample = calcArr.length;
-        const stdErr = nSample > 0 ? stdVal / Math.sqrt(nSample) : 0;
-        const ciLower = meanVal - 1.95996 * stdErr;
-        const ciUpper = meanVal + 1.95996 * stdErr;
-        const calcMed = medianVal;
-        const calcMAD = mad(calcArr, calcMed);
-
-        const modZOutliers = calcArr.filter(v => {
-          const modZ = calcMAD > 0 ? (0.6745 * Math.abs(v - calcMed)) / calcMAD : 0;
-          return modZ > 3.5;
-        });
-
-        const jbResult = jarqueBeraTest(calcArr, meanVal, stdVal);
+        
+        // Exact Python numerical & statistical solver
+        const pyStats = PythonCalculationClient.solveNumericStatsLocal(calcArr);
 
         profile.numericStats = {
-          min: parseFloat(minVal.toFixed(4)),
-          max: parseFloat(maxVal.toFixed(4)),
-          mean: parseFloat(meanVal.toFixed(4)),
-          std: parseFloat(stdVal.toFixed(4)),
-          median: parseFloat(medianVal.toFixed(4)),
-          q25: parseFloat(q25Val.toFixed(4)),
-          q75: parseFloat(q75Val.toFixed(4)),
-          iqr: parseFloat(iqrVal.toFixed(4)),
-          skewness: parseFloat(skewness(calcArr, meanVal, stdVal).toFixed(6)),
-          kurtosis: parseFloat(kurtosis(calcArr, meanVal, stdVal).toFixed(6)),
-          zeroCount,
-          negativeCount,
+          min: pyStats.min,
+          max: pyStats.max,
+          mean: pyStats.mean,
+          std: pyStats.std,
+          median: pyStats.median,
+          q25: pyStats.q25,
+          q75: pyStats.q75,
+          iqr: pyStats.iqr,
+          skewness: pyStats.skewness,
+          kurtosis: pyStats.kurtosis,
+          zeroCount: pyStats.zeroCount,
+          negativeCount: pyStats.negativeCount,
           domainInvalidCount,
-          outlierCount,
-          outlierPercentage,
-          variance: parseFloat(Math.pow(stdVal, 2).toFixed(6)),
-          standardError: parseFloat(stdErr.toFixed(6)),
-          ciLower95: parseFloat(ciLower.toFixed(4)),
-          ciUpper95: parseFloat(ciUpper.toFixed(4)),
-          mad: parseFloat(calcMAD.toFixed(4)),
-          modifiedZOutlierCount: modZOutliers.length,
-          normalityPValue: jbResult.pValue,
-          trimmedMean10: parseFloat(trimmedMean(calcArr, 0.1).toFixed(4))
+          outlierCount: pyStats.outlierCount,
+          outlierPercentage: pyStats.outlierPercentage,
+          variance: pyStats.variance,
+          standardError: pyStats.standardError,
+          ciLower95: pyStats.ciLower95,
+          ciUpper95: pyStats.ciUpper95,
+          mad: pyStats.mad,
+          modifiedZOutlierCount: pyStats.modifiedZOutlierCount,
+          normalityPValue: pyStats.normalityPValue,
+          trimmedMean10: pyStats.trimmedMean10
         };
       }
     }
@@ -655,42 +599,9 @@ export function profileDataset(
     columnProfiles.push(profile);
   }
 
-  // 3. Compute Pearson Correlations
-  const correlations: CorrelationPair[] = [];
-  for (let i = 0; i < numericCols.length; i++) {
-    for (let j = i + 1; j < numericCols.length; j++) {
-      const c1 = numericCols[i];
-      const c2 = numericCols[j];
-      const arr1 = numericValuesMap[c1];
-      const arr2 = numericValuesMap[c2];
-
-      // Align array length
-      const minLen = Math.min(arr1.length, arr2.length);
-      if (minLen > 5) {
-        const s1 = arr1.slice(0, minLen);
-        const s2 = arr2.slice(0, minLen);
-        const r = parseFloat(pearsonCorrelation(s1, s2).toFixed(4));
-        const rho = parseFloat(spearmanRankCorrelation(s1, s2).toFixed(4));
-        
-        // Student-t exact p-value approximation
-        const df = minLen - 2;
-        const tStat = Math.abs(r) * Math.sqrt(df / Math.max(1e-7, 1 - r * r));
-        const pValue = parseFloat((Math.exp(-0.7 * tStat)).toFixed(6));
-
-        let strength: CorrelationPair['strength'] = 'Weak';
-        if (r >= 0.7) strength = 'Strong Positive';
-        else if (r >= 0.3) strength = 'Moderate Positive';
-        else if (r <= -0.7) strength = 'Strong Negative';
-        else if (r <= -0.3) strength = 'Moderate Negative';
-
-        correlations.push({ col1: c1, col2: c2, correlation: r, spearmanCorrelation: rho, pValue, strength });
-      }
-    }
-  }
-
+  // 3. Compute Pearson & Spearman Correlations using Python Math Solver
+  const correlations: CorrelationPair[] = PythonCalculationClient.solveCorrelationsLocal(numericValuesMap);
   const vifScores = computeVIF(numericValuesMap);
-  // Sort correlations by magnitude
-  correlations.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
 
   // 4. Calculate Scores directly from calculated statistics
   const totalNullsCount = columnProfiles.reduce((acc, c) => acc + c.nullCount, 0);

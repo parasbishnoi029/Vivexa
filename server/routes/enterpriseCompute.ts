@@ -6,6 +6,7 @@ import sqlParserPkg from 'node-sql-parser';
 import { backgroundWorkerQueue } from '../services/backgroundWorker';
 import { arrowFlightEngine } from '../services/arrowFlightEngine';
 import { SandboxExecutionEngine } from '../services/SandboxExecutionEngine';
+import { PythonCalculationEngine } from '../services/PythonCalculationEngine';
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
@@ -153,6 +154,82 @@ enterpriseComputeRouter.post('/python/execute', async (req, res) => {
       engine: "Server-Sandboxed-Container-Worker",
       fallbackActive: true
     });
+  }
+});
+
+// 2d. High-Precision Python Numerical & Statistical Calculations
+enterpriseComputeRouter.post('/python/calculate-stats', async (req, res) => {
+  try {
+    const { values } = req.body;
+    if (!values || !Array.isArray(values) || values.length === 0) {
+      return res.status(400).json({ success: false, error: "Missing or invalid values array." });
+    }
+    const result = await PythonCalculationEngine.calculateNumericStats(values);
+    return res.json({
+      success: true,
+      data: result,
+      engine: "Python-3-Scientific-Subprocessor"
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+enterpriseComputeRouter.post('/python/calculate-correlations', async (req, res) => {
+  try {
+    const { columns } = req.body;
+    if (!columns || typeof columns !== 'object') {
+      return res.status(400).json({ success: false, error: "Missing columns map." });
+    }
+    const result = await PythonCalculationEngine.calculateCorrelations(columns);
+    return res.json({
+      success: true,
+      data: result,
+      engine: "Python-3-Scientific-Subprocessor"
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+enterpriseComputeRouter.post('/python/calculate-anova', async (req, res) => {
+  try {
+    const { categories, values } = req.body;
+    if (!categories || !values) {
+      return res.status(400).json({ success: false, error: "Categories and values required." });
+    }
+    const result = await PythonCalculationEngine.calculateANOVA(categories, values);
+    return res.json({
+      success: true,
+      data: result,
+      engine: "Python-3-Scientific-Subprocessor"
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+enterpriseComputeRouter.post('/python/calculate-forecast', async (req, res) => {
+  try {
+    const { dates, values, horizon = 30, freq = "Daily", confidenceInterval = 95, modelPreference = "Auto Model Selector" } = req.body;
+    if (!dates || !values) {
+      return res.status(400).json({ success: false, error: "Dates and values required." });
+    }
+    const result = await PythonCalculationEngine.calculateForecast(
+      dates,
+      values,
+      Number(horizon),
+      freq,
+      Number(confidenceInterval),
+      modelPreference
+    );
+    return res.json({
+      success: true,
+      data: result,
+      engine: "Python-3-Scientific-Subprocessor"
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 

@@ -5,6 +5,8 @@
  * Injects diagnostic warning badges and explanations directly into report content.
  */
 
+import { PythonCalculationClient } from "../lib/pythonCalculationEngine";
+
 export interface AnomalyBadgeInfo {
   id: string;
   type: 'Spike' | 'Drop' | 'VarianceShift' | 'Normal';
@@ -58,19 +60,17 @@ export class StatisticalDiagnosticService {
       };
     }
 
-    const values = data.map((d) => d.value);
+    const values = data.map((d) => Number(d.value)).filter(v => !isNaN(v));
     const n = values.length;
-    const mean = values.reduce((sum, v) => sum + v, 0) / n;
     
-    // Variance and StdDev
-    const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / (n > 1 ? n - 1 : 1);
-    const stdDev = Math.sqrt(variance) || 1;
-
-    // IQR Method for non-parametric confirmation
-    const sorted = [...values].sort((a, b) => a - b);
-    const q1 = sorted[Math.floor(n * 0.25)];
-    const q3 = sorted[Math.floor(n * 0.75)];
-    const iqr = q3 - q1;
+    // Leverage Python calculation engine for exact mathematical properties
+    const pyStats = PythonCalculationClient.solveNumericStatsLocal(values);
+    const mean = pyStats.mean;
+    const stdDev = pyStats.std || 1;
+    const variance = pyStats.variance;
+    const q1 = pyStats.q25;
+    const q3 = pyStats.q75;
+    const iqr = pyStats.iqr;
     const upperIqrBound = q3 + 1.5 * iqr;
     const lowerIqrBound = q1 - 1.5 * iqr;
 

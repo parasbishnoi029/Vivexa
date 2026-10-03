@@ -142,14 +142,14 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
   }
 ];
 
-const NavItem = ({ to, icon: Icon, children, badge, badgeColor, disabled = false, onClick }: any) => {
+const NavItem = ({ to, icon: Icon, children, badge, badgeColor, disabled = false, onClick, isMobile = false }: any) => {
   const location = useLocation();
   const isActive = location.pathname === to || (to !== "/workspace" && location.pathname.startsWith(to + "/"));
 
   return (
     <Link 
       to={disabled ? "#" : to} 
-      className={`group relative flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 ${disabled ? 'cursor-not-allowed opacity-50' : ''} ${isActive ? 'text-white' : 'text-slate-400 hover:text-white'}`}
+      className={`group relative flex items-center justify-between rounded-xl px-3.5 ${isMobile ? 'py-3 min-h-[46px]' : 'py-2'} text-sm font-medium transition-all duration-200 ${disabled ? 'cursor-not-allowed opacity-50' : ''} ${isActive ? 'text-white font-semibold' : 'text-slate-400 hover:text-white active:bg-slate-800/80'}`}
       onClick={(e) => {
         if (disabled) {
           e.preventDefault();
@@ -160,21 +160,21 @@ const NavItem = ({ to, icon: Icon, children, badge, badgeColor, disabled = false
     >
       {isActive && (
         <motion.div 
-          layoutId="active-nav-bg"
+          layoutId={isMobile ? "active-nav-bg-mobile" : "active-nav-bg"}
           className="absolute inset-0 rounded-xl bg-indigo-500/15 border border-indigo-500/30 shadow-[0_0_20px_rgba(99,102,241,0.15)]"
           initial={false}
           transition={{ type: "spring", stiffness: 400, damping: 30 }}
         />
       )}
-      <div className="flex items-center gap-2.5 min-w-0 relative z-10">
-        <div className={`flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-200 shrink-0 ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_12px_rgba(99,102,241,0.6)]' : 'bg-slate-800/60 group-hover:bg-slate-700/60 text-slate-400 group-hover:text-white'}`}>
-          <Icon className="h-3.5 w-3.5" />
+      <div className="flex items-center gap-3 min-w-0 relative z-10">
+        <div className={`flex ${isMobile ? 'h-8 w-8' : 'h-7 w-7'} items-center justify-center rounded-lg transition-all duration-200 shrink-0 ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_12px_rgba(99,102,241,0.6)]' : 'bg-slate-800/60 group-hover:bg-slate-700/60 text-slate-400 group-hover:text-white'}`}>
+          <Icon className={isMobile ? "h-4 w-4" : "h-3.5 w-3.5"} />
         </div>
-        <span className="truncate text-xs font-semibold">{children}</span>
+        <span className={`truncate ${isMobile ? 'text-sm font-medium' : 'text-xs font-semibold'}`}>{children}</span>
       </div>
 
       {badge && (
-        <span className={`relative z-10 text-[9px] font-mono font-bold px-1.5 py-0.2 rounded border ${badgeColor || 'bg-slate-800 text-slate-400 border-slate-700'} shrink-0 ml-1.5`}>
+        <span className={`relative z-10 text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${badgeColor || 'bg-slate-800 text-slate-400 border-slate-700'} shrink-0 ml-1.5`}>
           {badge}
         </span>
       )}
@@ -200,6 +200,8 @@ export default function WorkspaceLayout() {
   const [healthStatus, setHealthStatus] = useState<'online' | 'degraded' | 'offline'>('online');
   const [latency, setLatency] = useState<number | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [mobileDrawerSearch, setMobileDrawerSearch] = useState("");
+  const [mobileActiveCategory, setMobileActiveCategory] = useState<string>("all");
 
   // Collapsible section state with persistence
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
@@ -269,6 +271,24 @@ export default function WorkspaceLayout() {
       return { ...section, items: matchingItems };
     }).filter(section => section.items.length > 0);
   }, [sidebarFilter]);
+
+  // Filtered nav items for touch-friendly mobile drawer
+  const filteredMobileNavSections = useMemo(() => {
+    let sections = WORKSPACE_NAV_SECTIONS;
+    if (mobileActiveCategory !== "all") {
+      sections = sections.filter(s => s.id === mobileActiveCategory);
+    }
+    if (!mobileDrawerSearch.trim()) return sections;
+    const q = mobileDrawerSearch.toLowerCase().trim();
+    return sections.map(section => {
+      const matchingItems = section.items.filter(item =>
+        item.label.toLowerCase().includes(q) ||
+        (item.description && item.description.toLowerCase().includes(q)) ||
+        (item.badge && item.badge.toLowerCase().includes(q))
+      );
+      return { ...section, items: matchingItems };
+    }).filter(section => section.items.length > 0);
+  }, [mobileActiveCategory, mobileDrawerSearch]);
 
   // Search projects and datasets for global Command Palette (Cmd+K)
   const [searchProjects, setSearchProjects] = useState<any[]>([]);
@@ -1055,7 +1075,7 @@ export default function WorkspaceLayout() {
           </motion.aside>
         </div>
 
-        {/* Mobile Sidebar Overlay & Drawer */}
+        {/* Mobile Sidebar Overlay & Touch-Friendly Drawer */}
         <AnimatePresence>
           {isMobileSidebarOpen && (
             <>
@@ -1064,65 +1084,320 @@ export default function WorkspaceLayout() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md lg:hidden"
+                aria-hidden="true"
               />
 
-              {/* Sidebar Panel */}
+              {/* Touch-Friendly Slide-Over Drawer */}
               <motion.aside
                 initial={{ x: "-100%" }}
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
-                transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                className="fixed inset-y-0 left-0 z-50 w-72 bg-slate-900 border-r border-slate-800 p-4 flex flex-col h-full shadow-2xl lg:hidden overflow-hidden"
+                transition={{ type: "spring", damping: 28, stiffness: 260 }}
+                className="fixed inset-y-0 left-0 z-50 w-[88vw] max-w-sm bg-slate-900/98 backdrop-blur-xl border-r border-slate-800 flex flex-col h-full shadow-2xl lg:hidden overflow-hidden safe-area-inset"
               >
-                <div className="absolute inset-0 bg-gradient-to-b from-indigo-500/5 to-transparent pointer-events-none" />
+                {/* Visual Ambient Gradient */}
+                <div className="absolute inset-0 bg-gradient-to-b from-indigo-500/10 via-transparent to-purple-500/5 pointer-events-none" />
+
+                {/* Touch Drawer Top Handle */}
+                <div className="w-12 h-1.5 bg-slate-700/60 rounded-full mx-auto mt-2 mb-1 shrink-0" aria-hidden="true" />
                 
-                <div className="flex h-16 items-center justify-between px-2 relative z-10">
-                  <Link to="/workspace" className="flex items-center gap-3" onClick={() => setIsMobileSidebarOpen(false)}>
+                {/* Mobile Drawer Header */}
+                <div className="flex h-16 items-center justify-between px-4 relative z-10 border-b border-slate-800/80 shrink-0">
+                  <Link 
+                    to="/workspace" 
+                    className="flex items-center gap-2.5"
+                    onClick={() => setIsMobileSidebarOpen(false)}
+                  >
                     <Logo size="sm" />
+                    <span className="text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30 truncate max-w-[110px]">
+                      {activeWorkspaceName}
+                    </span>
                   </Link>
+
+                  {/* 44px Touch-Friendly Close Button */}
                   <button
                     onClick={() => setIsMobileSidebarOpen(false)}
-                    className="p-1.5 rounded-xl bg-slate-800/60 border border-slate-700/40 text-slate-400 hover:text-white transition-colors"
+                    aria-label="Close navigation drawer"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-300 hover:text-white hover:bg-slate-700/80 active:scale-95 transition-all cursor-pointer shadow-sm"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
+
+                {/* Touch-Friendly Search & Filter */}
+                <div className="p-3 pb-2 relative z-10 border-b border-slate-800/60 shrink-0 space-y-2">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search workspace navigation..."
+                      value={mobileDrawerSearch}
+                      onChange={(e) => setMobileDrawerSearch(e.target.value)}
+                      className="w-full h-11 pl-9 pr-9 text-sm bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all font-sans"
+                    />
+                    {mobileDrawerSearch ? (
+                      <button
+                        onClick={() => setMobileDrawerSearch("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white"
+                        aria-label="Clear search"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setIsMobileSidebarOpen(false);
+                          setIsCommandPaletteOpen(true);
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700"
+                        title="Command Palette"
+                      >
+                        ⌘K
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Horizontal Category Filter Strip */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-1 text-xs">
+                    {[
+                      { id: "all", label: "All" },
+                      { id: "core", label: "Core" },
+                      { id: "ai_intelligence", label: "AI" },
+                      { id: "predictions_ml", label: "ML" },
+                      { id: "organisation", label: "Org" },
+                      { id: "platform_ecosystem", label: "Tools" },
+                      { id: "help_resources", label: "Help" }
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        onClick={() => setMobileActiveCategory(cat.id)}
+                        className={`min-h-[32px] px-3 py-1 rounded-lg font-semibold whitespace-nowrap text-xs transition-colors cursor-pointer shrink-0 ${
+                          mobileActiveCategory === cat.id
+                            ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
+                            : "bg-slate-800/80 text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Primary Thumb-Reach Quick Strip */}
+                <div className="px-3 pt-2 pb-1 relative z-10 shrink-0">
+                  <div className="grid grid-cols-4 gap-1.5 bg-slate-950/40 p-1.5 rounded-2xl border border-slate-800/60">
+                    <Link
+                      to="/workspace"
+                      onClick={() => setIsMobileSidebarOpen(false)}
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-h-[50px] ${
+                        location.pathname === "/workspace"
+                          ? "bg-indigo-600 text-white font-bold shadow-md"
+                          : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <LayoutDashboard className="h-4 w-4 mb-1 shrink-0" />
+                      <span className="text-[10px] truncate max-w-full font-medium">Home</span>
+                    </Link>
+
+                    <Link
+                      to="/workspace/ai"
+                      onClick={() => setIsMobileSidebarOpen(false)}
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-h-[50px] ${
+                        location.pathname.startsWith("/workspace/ai")
+                          ? "bg-purple-600 text-white font-bold shadow-md"
+                          : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <Bot className="h-4 w-4 mb-1 shrink-0" />
+                      <span className="text-[10px] truncate max-w-full font-medium">AI</span>
+                    </Link>
+
+                    <Link
+                      to="/workspace/datasets"
+                      onClick={() => setIsMobileSidebarOpen(false)}
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-h-[50px] ${
+                        location.pathname.startsWith("/workspace/datasets")
+                          ? "bg-emerald-600 text-white font-bold shadow-md"
+                          : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <Database className="h-4 w-4 mb-1 shrink-0" />
+                      <span className="text-[10px] truncate max-w-full font-medium">Data</span>
+                    </Link>
+
+                    <Link
+                      to="/workspace/dashboards"
+                      onClick={() => setIsMobileSidebarOpen(false)}
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all min-h-[50px] ${
+                        location.pathname.startsWith("/workspace/dashboards")
+                          ? "bg-cyan-600 text-white font-bold shadow-md"
+                          : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <BarChart3 className="h-4 w-4 mb-1 shrink-0" />
+                      <span className="text-[10px] truncate max-w-full font-medium">BI</span>
+                    </Link>
+                  </div>
+                </div>
                 
-                <div className="flex-1 overflow-y-auto py-3 scrollbar-hide relative z-10 space-y-4 px-2">
-                  {WORKSPACE_NAV_SECTIONS.map((section) => (
-                    <div key={section.id} className="relative">
-                      <div className="px-2 py-1 text-[11px] font-bold text-indigo-400 uppercase tracking-wider opacity-90 flex items-center justify-between">
-                        <span>{section.title}</span>
-                        <span className="text-[9px] font-mono opacity-50 lowercase">({section.items.length})</span>
+                {/* Scrollable Navigation List */}
+                <div className="flex-1 overflow-y-auto py-2 scrollbar-hide relative z-10 space-y-4 px-3">
+                  {/* Pinned Shortcuts in Mobile */}
+                  {pinnedItems.length > 0 && !mobileDrawerSearch && (
+                    <div className="pb-2 border-b border-slate-800/60">
+                      <div className="flex items-center justify-between px-2 py-1 text-xs font-bold uppercase tracking-wider text-amber-400">
+                        <span className="flex items-center gap-1.5">
+                          <Pin className="h-3.5 w-3.5" /> Pinned Items
+                        </span>
+                        <span className="text-[10px] font-mono font-bold bg-amber-400/10 text-amber-300 px-2 py-0.5 rounded border border-amber-400/20">
+                          {pinnedItems.length}
+                        </span>
                       </div>
-                      <nav className="space-y-0.5 mt-1">
-                        {section.items.map((item) => (
-                          <NavItem
-                            key={item.to}
-                            to={item.to}
-                            icon={item.icon}
-                            badge={item.badge}
-                            badgeColor={item.badgeColor}
-                            onClick={() => setIsMobileSidebarOpen(false)}
-                          >
-                            {item.label}
-                          </NavItem>
+                      <nav className="space-y-1 mt-1.5">
+                        {pinnedItems.map((p) => (
+                          <div key={p.id} className="relative flex items-center">
+                            <Link
+                              to={p.path}
+                              onClick={() => setIsMobileSidebarOpen(false)}
+                              className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 transition-all border border-slate-800/40"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 pr-6">
+                                <span className="h-2 w-2 rounded-full bg-amber-400 shrink-0" />
+                                <span className="truncate">{p.title}</span>
+                              </div>
+                              <span className="text-[10px] font-mono uppercase text-slate-500 shrink-0">
+                                {p.type}
+                              </span>
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                unpinItem(p.id);
+                                toast.info(`Unpinned "${p.title}"`);
+                              }}
+                              className="absolute right-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-500 hover:text-rose-400 rounded-lg"
+                              title="Unpin"
+                            >
+                              <PinOff className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         ))}
                       </nav>
                     </div>
-                  ))}
+                  )}
+
+                  {filteredMobileNavSections.length === 0 ? (
+                    <div className="text-center py-10 px-4">
+                      <Search className="h-8 w-8 text-slate-600 mx-auto mb-2 opacity-50" />
+                      <p className="text-sm font-semibold text-slate-300">No destinations match &apos;{mobileDrawerSearch}&apos;</p>
+                      <button
+                        onClick={() => {
+                          setMobileDrawerSearch("");
+                          setMobileActiveCategory("all");
+                        }}
+                        className="mt-3 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md transition-colors"
+                      >
+                        Reset Filter
+                      </button>
+                    </div>
+                  ) : (
+                    filteredMobileNavSections.map((section) => {
+                      const isCollapsed = !mobileDrawerSearch && mobileActiveCategory === "all" && !!collapsedSections[section.id];
+                      const hasActiveItem = section.items.some(
+                        item => item.to === location.pathname || (item.to !== "/workspace" && location.pathname.startsWith(item.to + "/"))
+                      );
+
+                      return (
+                        <div key={section.id} className="relative">
+                          {/* Section Header Accordion Trigger */}
+                          <button
+                            type="button"
+                            onClick={() => toggleSection(section.id)}
+                            className={`w-full min-h-[40px] flex items-center justify-between px-3 py-2 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors cursor-pointer active:bg-slate-800/40 ${
+                              hasActiveItem ? 'text-indigo-300 bg-indigo-500/10' : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              {section.title}
+                              <span className="text-[10px] font-mono font-normal opacity-70 text-slate-500 lowercase">
+                                ({section.items.length})
+                              </span>
+                            </span>
+                            <ChevronDown
+                              className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                                isCollapsed ? '-rotate-90' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {/* Section Items */}
+                          {!isCollapsed && (
+                            <nav className="space-y-1 mt-1.5">
+                              {section.items.map((item) => (
+                                <NavItem
+                                  key={item.to}
+                                  to={item.to}
+                                  icon={item.icon}
+                                  badge={item.badge}
+                                  badgeColor={item.badgeColor}
+                                  isMobile={true}
+                                  onClick={() => setIsMobileSidebarOpen(false)}
+                                >
+                                  {item.label}
+                                </NavItem>
+                              ))}
+                            </nav>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
 
-                <div className="p-2 relative z-10 mt-auto">
-                  <div className="rounded-2xl bg-slate-950/50 border border-slate-800/50 p-2">
-                    <nav className="space-y-1">
-                      {hasAdminPermission && (
-                        <NavItem to="/admin" icon={Shield} onClick={() => setIsMobileSidebarOpen(false)}>Admin Console</NavItem>
-                      )}
-                      <NavItem to="/workspace/settings" icon={Settings} onClick={() => setIsMobileSidebarOpen(false)}>Settings</NavItem>
-                    </nav>
+                {/* Mobile Drawer Footer with Settings, Admin & Diagnostics */}
+                <div className="p-3 relative z-10 border-t border-slate-800/80 bg-slate-950/70 space-y-2 shrink-0">
+                  <div className="grid grid-cols-2 gap-2">
+                    {hasAdminPermission ? (
+                      <Link
+                        to="/admin"
+                        onClick={() => setIsMobileSidebarOpen(false)}
+                        className="min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700/60 text-xs font-bold text-slate-200 hover:text-white active:bg-slate-700 transition-colors shadow-sm"
+                      >
+                        <Shield className="h-4 w-4 text-purple-400" />
+                        <span>Admin</span>
+                      </Link>
+                    ) : null}
+
+                    <Link
+                      to="/workspace/settings"
+                      onClick={() => setIsMobileSidebarOpen(false)}
+                      className={`min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700/60 text-xs font-bold text-slate-200 hover:text-white active:bg-slate-700 transition-colors shadow-sm ${
+                        !hasAdminPermission ? 'col-span-2' : ''
+                      }`}
+                    >
+                      <Settings className="h-4 w-4 text-indigo-400" />
+                      <span>Settings</span>
+                    </Link>
+                  </div>
+
+                  {/* Network / Health Compact Status */}
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800/80 text-[11px] font-mono">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                      <span className="text-slate-400">{isOnline ? 'Online' : 'Offline'}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-slate-500">
+                      <span>API:</span>
+                      <span className={`font-bold ${healthStatus === 'online' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {healthStatus}
+                      </span>
+                      {latency && <span className="text-[10px]">({latency}ms)</span>}
+                    </div>
                   </div>
                 </div>
               </motion.aside>
@@ -1134,13 +1409,13 @@ export default function WorkspaceLayout() {
         <div className="flex flex-1 flex-col overflow-hidden relative">
           <header className="flex h-20 items-center justify-between px-4 md:px-8 relative z-20">
             <div className="flex items-center gap-3">
-              {/* Mobile Hamburger Menu Toggle */}
+              {/* Touch-Friendly Mobile Hamburger Menu Toggle (44px min touch target) */}
               <button
                 onClick={() => setIsMobileSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-slate-900/40 border border-slate-800/60 text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors shadow-lg cursor-pointer"
-                aria-label="Toggle navigation menu"
+                className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 active:scale-95 transition-all shadow-md cursor-pointer shrink-0"
+                aria-label="Open mobile navigation drawer"
               >
-                <Menu className="h-4 w-4" />
+                <Menu className="h-5 w-5" />
               </button>
 
               {/* MNC++ Multi-Tenant Workspace Switcher */}

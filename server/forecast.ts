@@ -3,6 +3,7 @@ import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import { enforceAiQuotaMiddleware } from "./limits";
+import { PythonCalculationEngine } from "./services/PythonCalculationEngine";
 
 export const forecastRouter = express.Router();
 
@@ -539,32 +540,52 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       }
     }
 
-    // 5. Fit selected models or Auto Model Selection
+    // 5. Fit selected models or Auto Model Selection using Python Engine
     let finalModelResult: any = null;
 
-    if (modelPref === "Prophet Ensemble") {
-      finalModelResult = fitProphetFourierModel(dates, values, requestedHorizon, freq, confidence);
-    } else if (modelPref === "Holt-Winters Seasonal") {
-      finalModelResult = fitHoltWinters(dates, values, requestedHorizon, freq, confidence);
-    } else if (modelPref === "Double Exponential Smoothing") {
-      finalModelResult = fitDoubleExponentialSmoothing(dates, values, requestedHorizon, freq, confidence);
-    } else if (modelPref === "Linear Regression") {
-      finalModelResult = fitLinearRegression(dates, values, requestedHorizon, freq, confidence);
-    } else {
-      // Auto Selector - Evaluate Prophet, Holt-Winters, Double Exponential, and Linear models
-      const prophetResult = fitProphetFourierModel(dates, values, requestedHorizon, freq, confidence);
-      const hwResult = fitHoltWinters(dates, values, requestedHorizon, freq, confidence);
-      const doubleResult = fitDoubleExponentialSmoothing(dates, values, requestedHorizon, freq, confidence);
-      const linearResult = fitLinearRegression(dates, values, requestedHorizon, freq, confidence);
+    try {
+      const pyResult = await PythonCalculationEngine.calculateForecast(
+        dates,
+        values,
+        requestedHorizon,
+        freq,
+        confidence,
+        modelPref
+      );
+      finalModelResult = {
+        name: pyResult.model_name,
+        forecast: pyResult.forecast,
+        fitted: pyResult.fitted,
+        mae: pyResult.mae,
+        rmse: pyResult.rmse,
+        mape: pyResult.mape,
+        smape: pyResult.smape,
+        wape: pyResult.wape,
+      };
+    } catch (pyErr: any) {
+      console.warn("[FORECAST ENGINE] Python subprocessor notice, engaging internal solver fallback:", pyErr.message);
+      if (modelPref === "Prophet Ensemble") {
+        finalModelResult = fitProphetFourierModel(dates, values, requestedHorizon, freq, confidence);
+      } else if (modelPref === "Holt-Winters Seasonal") {
+        finalModelResult = fitHoltWinters(dates, values, requestedHorizon, freq, confidence);
+      } else if (modelPref === "Double Exponential Smoothing") {
+        finalModelResult = fitDoubleExponentialSmoothing(dates, values, requestedHorizon, freq, confidence);
+      } else if (modelPref === "Linear Regression") {
+        finalModelResult = fitLinearRegression(dates, values, requestedHorizon, freq, confidence);
+      } else {
+        const prophetResult = fitProphetFourierModel(dates, values, requestedHorizon, freq, confidence);
+        const hwResult = fitHoltWinters(dates, values, requestedHorizon, freq, confidence);
+        const doubleResult = fitDoubleExponentialSmoothing(dates, values, requestedHorizon, freq, confidence);
+        const linearResult = fitLinearRegression(dates, values, requestedHorizon, freq, confidence);
 
-      // Rank candidates using multi-metric precision score (sMAPE + RMSE)
-      const candidates = [prophetResult, hwResult, doubleResult, linearResult].filter(c => c && !isNaN(c.mape));
-      candidates.sort((a, b) => {
-        const scoreA = (a.smape ?? a.mape) * 0.6 + (a.rmse ?? 0) * 0.4;
-        const scoreB = (b.smape ?? b.mape) * 0.6 + (b.rmse ?? 0) * 0.4;
-        return scoreA - scoreB;
-      });
-      finalModelResult = candidates[0] || prophetResult;
+        const candidates = [prophetResult, hwResult, doubleResult, linearResult].filter(c => c && !isNaN(c.mape));
+        candidates.sort((a, b) => {
+          const scoreA = (a.smape ?? a.mape) * 0.6 + (a.rmse ?? 0) * 0.4;
+          const scoreB = (b.smape ?? b.mape) * 0.6 + (b.rmse ?? 0) * 0.4;
+          return scoreA - scoreB;
+        });
+        finalModelResult = candidates[0] || prophetResult;
+      }
     }
 
     // 6. Generate downloadable Python replication notebook

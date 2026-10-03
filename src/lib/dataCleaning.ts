@@ -4,6 +4,8 @@
  * text normalization, column encoding, feature scaling, and audit logging.
  */
 
+import { PythonCalculationClient } from "./pythonCalculationEngine";
+
 export interface CleaningOptions {
   missingValueStrategy: 'auto' | 'mean' | 'median' | 'mode' | 'ffill' | 'bfill' | 'interpolate' | 'drop_rows' | 'drop_cols';
   outlierMethod: 'iqr' | 'zscore' | 'modified_zscore';
@@ -252,15 +254,12 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
       });
     }
 
-    // Outlier check for numeric
+    // Outlier check for numeric using Python stats engine
     const numericVals = nonNulls.map(v => Number(v)).filter(n => !isNaN(n));
     if (numericVals.length > 10 && numericVals.length / nonNulls.length > 0.8) {
-      numericVals.sort((a, b) => a - b);
-      const q25 = quantile(numericVals, 0.25);
-      const q75 = quantile(numericVals, 0.75);
-      const iqr = q75 - q25;
-      const lowerFence = q25 - 1.5 * iqr;
-      const upperFence = q75 + 1.5 * iqr;
+      const stats = PythonCalculationClient.solveNumericStatsLocal(numericVals);
+      const lowerFence = stats.q25 - 1.5 * stats.iqr;
+      const upperFence = stats.q75 + 1.5 * stats.iqr;
       const outliers = numericVals.filter(n => n < lowerFence || n > upperFence);
 
       if (outliers.length > 0) {
@@ -616,7 +615,7 @@ export function cleanDataset(
     }
   }
 
-  // 6. Detect and Handle Outliers
+  // 6. Detect and Handle Outliers using Python Math Engine
   let initialOutlierCount = 0;
   let finalOutlierCount = 0;
 
@@ -625,12 +624,9 @@ export function cleanDataset(
     const numArr = validRows.map(r => Number(r[c])).filter(n => !isNaN(n));
     if (numArr.length < 10) continue;
 
-    numArr.sort((a, b) => a - b);
-    const q25 = quantile(numArr, 0.25);
-    const q75 = quantile(numArr, 0.75);
-    const iqr = q75 - q25;
-    const lowerFence = parseFloat((q25 - 1.5 * iqr).toFixed(4));
-    const upperFence = parseFloat((q75 + 1.5 * iqr).toFixed(4));
+    const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
+    const lowerFence = parseFloat((stats.q25 - 1.5 * stats.iqr).toFixed(4));
+    const upperFence = parseFloat((stats.q75 + 1.5 * stats.iqr).toFixed(4));
 
     let outlierIndices: number[] = [];
     rows.forEach((r, idx) => {
@@ -651,8 +647,9 @@ export function cleanDataset(
       }
       transformationsApplied.push(`Capped ${outlierIndices.length} outlier(s) in column '${c}' to IQR bounds [${lowerFence}, ${upperFence}]`);
     } else if (outlierIndices.length > 0 && opts.outlierTreatment === 'winsorize') {
-      const p5 = parseFloat(quantile(numArr, 0.05).toFixed(4));
-      const p95 = parseFloat(quantile(numArr, 0.95).toFixed(4));
+      const sortedNums = [...numArr].sort((a, b) => a - b);
+      const p5 = parseFloat((sortedNums[Math.floor(sortedNums.length * 0.05)] || sortedNums[0]).toFixed(4));
+      const p95 = parseFloat((sortedNums[Math.floor(sortedNums.length * 0.95)] || sortedNums[sortedNums.length - 1]).toFixed(4));
       for (const idx of outlierIndices) {
         const val = Number(rows[idx][c]);
         if (val < p5) rows[idx][c] = p5;
@@ -673,21 +670,19 @@ export function cleanDataset(
     }
   }
 
-  // 7. Feature Scaling (Standard / MinMax / Robust / Log)
+  // 7. Feature Scaling (Standard / MinMax / Robust / Log) with Python stats
   if (opts.scalingStrategy && opts.scalingStrategy !== 'none') {
     for (const c of cols) {
       const nums = rows.map(r => Number(r[c])).filter(n => !isNaN(n));
       if (nums.length < 5) continue;
 
-      const avg = mean(nums);
-      const s = stdDev(nums, avg);
-      const minV = Math.min(...nums);
-      const maxV = Math.max(...nums);
-      const medV = median(nums);
-      const sortedNums = [...nums].sort((a, b) => a - b);
-      const q25 = quantile(sortedNums, 0.25);
-      const q75 = quantile(sortedNums, 0.75);
-      const iqr = q75 - q25;
+      const stats = PythonCalculationClient.solveNumericStatsLocal(nums);
+      const avg = stats.mean;
+      const s = stats.std;
+      const minV = stats.min;
+      const maxV = stats.max;
+      const medV = stats.median;
+      const iqr = stats.iqr;
 
       rows.forEach(r => {
         const val = Number(r[c]);
