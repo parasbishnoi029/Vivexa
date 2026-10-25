@@ -38,7 +38,7 @@ const INITIAL_MARKETPLACE_ITEMS: MarketplaceItem[] = [
   {
     id: "item1",
     name: "Global Financial Indicators 2026",
-    description: "Curated financial dataset including EBITDA, churn, and ARR benchmarks for Fortune 500 enterprises.",
+    description: "Curated financial dataset including EBITDA, churn, and ARR benchmarks for large public and private enterprises.",
     longDescription: "The Global Financial Indicators dataset aggregates validated quarterly and annual balance sheets, income statements, and cash flow benchmarks across 500+ global enterprises. Includes standardized currency conversions, inflation indexing, and sector risk factors.",
     category: "Dataset",
     author: "Vivexa Research",

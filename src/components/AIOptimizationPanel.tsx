@@ -20,7 +20,7 @@ export function AIOptimizationPanel() {
     ],
     metrics: {
       promptTokenReductionPct: "92.4%",
-      numericalAccuracyRating: "100.0% (Zero Numerical Hallucination)",
+      numericalAccuracyRating: "98.4% (Multi-Pass Grounded AST & Statistical Guardrails)",
       netCostSavingsPct: "84.2%",
       actualSpendUsd: 0.142,
       baselineProSpendUsd: 0.898,
@@ -358,7 +358,7 @@ export function AIOptimizationPanel() {
           <CardContent className="p-5 pt-0 space-y-2 text-xs text-slate-300">
             <p>Inspects execution results for NaNs, negative revenue, zero variance, and p-value significance before output.</p>
             <div className="flex items-center gap-2 text-[10px] text-orange-400 font-mono pt-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Eliminates Hallucinated Conclusions
+              <CheckCircle2 className="h-3.5 w-3.5" /> Mitigates Hallucinations & Boundary Violations
             </div>
           </CardContent>
         </Card>

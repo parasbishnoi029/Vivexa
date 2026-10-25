@@ -13,7 +13,7 @@ export interface SEOProps {
 }
 
 const DEFAULT_TITLE = "Vivexa | Enterprise AI Analytics & Decision Intelligence Platform";
-const DEFAULT_DESCRIPTION = "Vivexa is the enterprise-grade AI decision intelligence and analytics operating system. Query multi-source datasets in natural language, run autonomous causal analyses, forecast trends, and generate audited executive briefs with zero hallucinations.";
+const DEFAULT_DESCRIPTION = "Vivexa is the enterprise-grade AI decision intelligence and analytics operating system. Query multi-source datasets in natural language, run autonomous causal analyses, forecast trends, and generate audited executive briefs with multi-pass deterministic verification.";
 const DEFAULT_KEYWORDS = [
   "AI Decision Intelligence",
   "Autonomous Data Science",
@@ -23,7 +23,7 @@ const DEFAULT_KEYWORDS = [
   "Predictive Time-Series Forecasting",
   "Lakehouse Analytics",
   "Databricks Looker Alternative",
-  "Zero Hallucination AI",
+  "Deterministic AST Verification",
   "Enterprise BI Operating System",
   "IIT Jodhpur AI Startup",
   "Paras Bishnoi",
@@ -86,7 +86,7 @@ export function SEOHead({
         "Autonomous Multi-Agent Data Science Workflows",
         "Prophet & Neural Time-Series Predictive Forecasting",
         "Interactive Collaborative Python & SQL Notebooks",
-        "Deterministic Zero-Hallucination Causal Verification",
+        "Deterministic AST-Verified Causal Modeling",
         "Enterprise Air-Gapped Zero Data Retention Architecture"
       ]
     },

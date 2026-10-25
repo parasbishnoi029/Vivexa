@@ -144,7 +144,7 @@ export default function PlatformPage() {
               Vivexa <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-400 to-cyan-400">Platform Suite</span>
             </h1>
             <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
-              Explore the core modules powering enterprise data intelligence across Fortune 500 organizations.
+              Explore the core modules powering enterprise data intelligence across modern data teams and research organizations.
             </p>
           </div>
 

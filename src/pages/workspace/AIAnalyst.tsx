@@ -1561,7 +1561,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
           {activeTab === "audit" && (
             <div className="space-y-6">
               {computedProfile?.validationReport ? (
-                <AnalysisValidatorCard report={computedProfile.validationReport} />
+                <AnalysisValidatorCard report={computedProfile.validationReport} datasetProfile={computedProfile} />
               ) : (
                 <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl p-8 text-center text-slate-400 text-xs">
                   Run assessment above to generate multi-pass statistical validation audit report.

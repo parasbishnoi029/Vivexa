@@ -104,7 +104,7 @@ export default function EnterprisePage() {
     <div className="relative min-h-screen bg-[#030712] text-white selection:bg-rose-500/20">
       <SEOHead
         title="Enterprise Security & Architecture | Vivexa AI"
-        description="Zero-Copy architecture, Glass-Box AI, VPC Deployments, and SAML SSO. Built for Fortune 500 security and compliance standards."
+        description="Zero-Copy architecture, Glass-Box AI, VPC Deployments, and SAML SSO. Built for enterprise security and compliance standards."
       />
       <AppBackground centered={false}>
         <PublicNavbar />
@@ -120,7 +120,7 @@ export default function EnterprisePage() {
               className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-bold"
             >
               <ShieldCheck className="h-4 w-4 text-rose-400" />
-              <span>Built for the Fortune 500 Chief Data Officer</span>
+              <span>Built for Modern Enterprise & Research Data Leaders</span>
             </motion.div>
 
             <motion.h1
@@ -250,10 +250,10 @@ export default function EnterprisePage() {
 
             <div className="space-y-6">
               <div className="space-y-2">
-                <span className="text-[10px] font-bold text-rose-400 uppercase tracking-widest font-mono">Pillar 2: Zero Hallucinations</span>
+                <span className="text-[10px] font-bold text-rose-400 uppercase tracking-widest font-mono">Pillar 2: Deterministic Verification & Guardrails</span>
                 <h2 className="text-3xl lg:text-4xl font-black text-white leading-tight">The Glass-Box <br/>Analytics Engine</h2>
                 <p className="text-sm text-slate-400 leading-relaxed pt-2">
-                  Trust in enterprise AI isn't about the model; it's about the audit trail. Vivexa enforces a strict Zero-Hallucination UI pattern. If the CFO wants to check the math, the exact SQL and Python used to generate the answer is always one click away.
+                  Trust in enterprise AI isn't about the model; it's about the audit trail. Vivexa enforces a strict Glass-Box UI pattern. If the CFO or auditor wants to check the math, the exact SQL and Python AST used to generate the answer is always verifiable.
                 </p>
               </div>
               

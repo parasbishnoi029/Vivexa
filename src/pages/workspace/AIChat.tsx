@@ -383,7 +383,7 @@ Your AI Analytics team is attached to **${activeName}**.
 Ask any question about **${activeName}**, or click a prompt below to run instant SQL queries, predictive models, or exploratory visual analysis.`,
         confidence: 96,
         transparencyScore: 99.4,
-    reasoningTrace: "> Executing Root Cause Analysis Workflow\n> Connecting to Snowflake VW_SALES_PROJECTION\n> Filtering cohort: Q3 Enterprise\n> Calculating regression weights\n> Verified output against zero-hallucination baseline (100% Match)",
+    reasoningTrace: "> Executing Root Cause Analysis Workflow\n> Connecting to Snowflake VW_SALES_PROJECTION\n> Filtering cohort: Q3 Enterprise\n> Calculating regression weights\n> Verified output against deterministic ground-truth profile (AST Match)",
     scores: {
           health_score: hScore,
           data_quality_score: dqScore,

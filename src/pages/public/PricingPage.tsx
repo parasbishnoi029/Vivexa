@@ -46,7 +46,7 @@ export default function PricingPage() {
     },
     {
       name: "Enterprise Global",
-      desc: "For Fortune 500, Healthcare & Government requiring dedicated capacity.",
+      desc: "For Large Enterprises, Research Institutions & Healthcare requiring dedicated capacity.",
       priceMonthly: "Custom",
       priceAnnual: "Custom",
       features: [

@@ -63,6 +63,8 @@ import { connectorsRouter } from "./server/connectors";
 import { sdkRouter } from "./server/sdk";
 import { enterpriseRouter } from "./server/enterprise";
 import { scimRouter } from "./server/scim";
+import { vulnerabilityRouter } from "./server/routes/vulnerability";
+import { servicesTopologyRouter } from "./server/routes/servicesTopology";
 import { HocuspocusCRDTServer } from "./server/services/HocuspocusCRDTServer";
 import { sendEmail } from "./server/emailService";
 import { rateLimiterMiddleware, getUserUsage, resetUserUsage, SERVER_PLAN_LIMITS, resolveUserPlanTier } from "./server/limits";
@@ -833,6 +835,8 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.use('/quality', qualityRouter);
   apiRouter.use('/collab', collabRouter);
   apiRouter.use('/audit', auditRouter);
+  apiRouter.use('/vulnerability', vulnerabilityRouter);
+  apiRouter.use('/services', servicesTopologyRouter);
 
   app.use('/api/v1', apiRouter);
 

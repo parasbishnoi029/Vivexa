@@ -1,19 +1,25 @@
 import React, { useState } from "react";
 import {
   ShieldCheck, AlertTriangle, CheckCircle2, XCircle, Activity, BarChart2,
-  Lock, RefreshCw, Cpu, ChevronDown, ChevronUp, FileCode, Layers, Search
+  Lock, RefreshCw, Cpu, ChevronDown, ChevronUp, FileCode, Layers, Search,
+  ShieldAlert, Workflow
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { MultiPassValidationReport } from "@/lib/analysisValidator";
+import { MultiModelVulnerabilityModal } from "./MultiModelVulnerabilityModal";
+import { ModularArchitectureModal } from "./ModularArchitectureModal";
 
 interface AnalysisValidatorCardProps {
   report?: MultiPassValidationReport | null;
+  datasetProfile?: any;
 }
 
-export const AnalysisValidatorCard: React.FC<AnalysisValidatorCardProps> = ({ report }) => {
+export const AnalysisValidatorCard: React.FC<AnalysisValidatorCardProps> = ({ report, datasetProfile }) => {
   const [activePassTab, setActivePassTab] = useState<'pass1' | 'pass2' | 'passNull' | 'pass3' | 'audit'>('pass1');
   const [showAuditTrail, setShowAuditTrail] = useState(false);
+  const [isVulnerabilityModalOpen, setIsVulnerabilityModalOpen] = useState(false);
+  const [isArchitectureModalOpen, setIsArchitectureModalOpen] = useState(false);
 
   if (!report) {
     return (
@@ -52,8 +58,28 @@ export const AnalysisValidatorCard: React.FC<AnalysisValidatorCardProps> = ({ re
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="text-right">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsArchitectureModalOpen(true)}
+            className="h-8 border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-xs gap-1.5 font-medium"
+          >
+            <Workflow className="h-3.5 w-3.5" />
+            Service Topology
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsVulnerabilityModalOpen(true)}
+            className="h-8 border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-xs gap-1.5 font-medium"
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Multi-LLM Vulnerability Probe
+          </Button>
+
+          <div className="text-right pl-2 border-l border-slate-800">
             <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Confidence Rating</div>
             <div className="text-sm font-extrabold text-indigo-400 font-mono">{report.confidenceRating}%</div>
           </div>
@@ -334,6 +360,18 @@ export const AnalysisValidatorCard: React.FC<AnalysisValidatorCardProps> = ({ re
           </div>
         )}
       </CardContent>
+
+      <MultiModelVulnerabilityModal
+        isOpen={isVulnerabilityModalOpen}
+        onClose={() => setIsVulnerabilityModalOpen(false)}
+        datasetProfile={datasetProfile}
+        currentHypothesis={`The primary variance driver in this dataset is correlated with the dominant categorical stratification feature.`}
+      />
+
+      <ModularArchitectureModal
+        isOpen={isArchitectureModalOpen}
+        onClose={() => setIsArchitectureModalOpen(false)}
+      />
     </Card>
   );
 };

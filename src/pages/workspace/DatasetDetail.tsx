@@ -681,7 +681,7 @@ export default function DatasetDetail() {
               </Card>
 
               {/* Analysis Validator Service Multi-Pass Report */}
-              <AnalysisValidatorCard report={profile.validationReport} />
+              <AnalysisValidatorCard report={profile.validationReport} datasetProfile={profile} />
 
               {/* Column Statistics Table */}
               <Card className="bg-slate-900/40 border-slate-800">

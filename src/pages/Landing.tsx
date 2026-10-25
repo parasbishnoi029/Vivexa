@@ -354,7 +354,7 @@ export default function LandingPage() {
                     <span>Compute: DuckDB WASM + E2B MicroVM</span>
                   </div>
                   <div className="text-indigo-400 font-bold">
-                    Zero Hallucination SLA Guarantee
+                    Deterministic Verification Guarantee
                   </div>
                 </div>
               </motion.div>
@@ -646,7 +646,7 @@ export default function LandingPage() {
                   </div>
                   <h3 className="text-lg font-bold text-slate-100">2. Fully Audited, Safe Execution</h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Unlike standard black-box AI tools, Vivexa includes an in-browser WebAssembly python compiler and a specialized "Guardrails Certifier Agent Node". Every query result is cross-validated against raw statistical profiles, preventing hallucinations and ensuring compliance.
+                    Unlike standard black-box AI tools, Vivexa includes an in-browser WebAssembly python compiler and a specialized "Guardrails Certifier Agent Node". Every query result is cross-validated against raw statistical profiles, mitigating hallucinations and ensuring empirical validity.
                   </p>
                 </div>
 
