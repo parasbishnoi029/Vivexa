@@ -1,5 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ServerStateStore } from "./ServerStateStore";
+import { isConfiguredAdminEmail } from "../utils/rbac";
+import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
 
 export interface AuthoritativeUserDTO {
   id: string;
@@ -47,6 +49,33 @@ export interface AuthoritativeUserDTO {
   workspace_membership?: any;
 }
 
+async function safePgSelect(sql: string): Promise<any[]> {
+  if (!isPostgresConfigured()) return [];
+  try {
+    const res = await pgQuery(sql);
+    return Array.isArray(res?.rows) ? res!.rows : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeByKey<T extends Record<string, any>>(
+  lists: (T[] | null | undefined)[],
+  keyFn: (row: T) => string | null | undefined
+): T[] {
+  const map = new Map<string, T>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const row of list) {
+      const key = keyFn(row);
+      if (!key) continue;
+      const existing = map.get(key);
+      map.set(key, existing ? { ...existing, ...row } : row);
+    }
+  }
+  return Array.from(map.values());
+}
+
 export class AdminUserService {
   public static getAdminClient(): SupabaseClient {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://placeholder.supabase.co';
@@ -60,82 +89,187 @@ export class AdminUserService {
     });
   }
 
+  public static getUserScopedClient(callerToken?: string): SupabaseClient | null {
+    if (!callerToken || callerToken.startsWith('vx_sess_') || callerToken.startsWith('vx_live_') || callerToken.startsWith('vx_test_')) {
+      return null;
+    }
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+    const anonKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !anonKey || supabaseUrl.includes('placeholder.supabase.co')) {
+      return null;
+    }
+    return createClient(supabaseUrl, anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${callerToken}` } },
+    });
+  }
+
   /**
    * Loads all enterprise users by joining auth.users, profiles, users, workspace_members,
-   * subscriptions, organizations, datasets, and projects into authoritative DTOs.
+   * subscriptions, organizations, datasets, projects, and hydrated local accounts across
+   * Supabase Admin API, caller-authenticated Supabase JWT, and direct PostgreSQL.
    */
-  public static async loadAllUsers(adminUser?: { id: string; email?: string }): Promise<AuthoritativeUserDTO[]> {
+  public static async loadAllUsers(
+    adminUser?: { id: string; email?: string },
+    callerToken?: string
+  ): Promise<AuthoritativeUserDTO[]> {
+    await ServerStateStore.ensureHydrated();
     const client = this.getAdminClient();
+    const scopedClient = this.getUserScopedClient(callerToken);
 
-    // 1. Fetch from auth.users using auth.admin.listUsers() (Service Role Client only)
-    let authUsers: any[] = [];
-    try {
-      const { data: authList, error: authErr } = await client.auth.admin.listUsers();
-      if (authErr) {
-        console.error("[AdminUserService] auth.admin.listUsers error:", authErr.message);
-      } else if (authList && authList.users) {
-        authUsers = authList.users;
+    const safeSb = async (promise: PromiseLike<any>): Promise<any[]> => {
+      try {
+        const res = await promise;
+        return Array.isArray(res?.data) ? res.data : [];
+      } catch {
+        return [];
       }
-    } catch (e: any) {
-      console.error("[AdminUserService] Exception fetching auth.users:", e.message);
+    };
+
+    // 1. Fetch from auth.users via Supabase Admin API + Direct PostgreSQL fallback
+    let sbAuthUsers: any[] = [];
+    try {
+      const { data: authList, error: authErr } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (!authErr && authList?.users) {
+        sbAuthUsers = authList.users;
+      }
+    } catch {
+      // Service role key may not be configured; direct PostgreSQL & public tables handle discovery
     }
 
-    // 2. Query all database tables concurrently using Service Role Client
+    const pgAuthUsersRaw = await safePgSelect(
+      `SELECT id, email, raw_user_meta_data, created_at, last_sign_in_at, email_confirmed_at
+       FROM auth.users
+       ORDER BY created_at DESC
+       LIMIT 1000`
+    );
+    const pgAuthUsers = pgAuthUsersRaw.map((u: any) => ({
+      ...u,
+      user_metadata: u.raw_user_meta_data || {},
+    }));
+    const authUsers = mergeByKey([pgAuthUsers, sbAuthUsers], (u) => u?.id);
+
+    // 2. Query public tables concurrently via Admin client, Caller-scoped client, and Direct PostgreSQL
     const [
-      { data: profiles },
-      { data: usersList },
-      { data: workspaceMembers },
-      { data: subscriptions },
-      { data: organizations },
-      { data: workspaces },
-      { data: datasets },
-      { data: projects },
-      { data: reports },
-      { data: auditLogs }
+      sbProfiles, sbUsers, sbMembers, sbSubs, sbOrgs, sbWorkspaces, sbDatasets, sbProjects, sbReports, sbAuditLogs,
+      scProfiles, scUsers, scMembers, scSubs, scOrgs, scWorkspaces, scDatasets, scProjects, scReports, scAuditLogs,
+      pgProfiles, pgUsers, pgMembers, pgSubs, pgOrgs, pgWorkspaces, pgDatasets, pgProjects, pgReports, pgAuditLogs,
     ] = await Promise.all([
-      client.from('profiles').select('*'),
-      client.from('users').select('*'),
-      client.from('workspace_members').select('*'),
-      client.from('subscriptions').select('*'),
-      client.from('organizations').select('*'),
-      client.from('workspaces').select('*'),
-      client.from('datasets').select('id, user_id, size_bytes'),
-      client.from('projects').select('id, user_id'),
-      client.from('reports').select('id, user_id'),
-      client.from('audit_logs').select('id, user_id, action')
+      safeSb(client.from('profiles').select('*')),
+      safeSb(client.from('users').select('*')),
+      safeSb(client.from('workspace_members').select('*')),
+      safeSb(client.from('subscriptions').select('*')),
+      safeSb(client.from('organizations').select('*')),
+      safeSb(client.from('workspaces').select('*')),
+      safeSb(client.from('datasets').select('id, user_id, size_bytes')),
+      safeSb(client.from('projects').select('id, user_id, owner_id')),
+      safeSb(client.from('reports').select('id, user_id')),
+      safeSb(client.from('audit_logs').select('id, user_id, action, created_at')),
+
+      scopedClient ? safeSb(scopedClient.from('profiles').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('users').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('workspace_members').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('subscriptions').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('organizations').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('workspaces').select('*')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('datasets').select('id, user_id, size_bytes')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('projects').select('id, user_id, owner_id')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('reports').select('id, user_id')) : Promise.resolve([]),
+      scopedClient ? safeSb(scopedClient.from('audit_logs').select('id, user_id, action, created_at')) : Promise.resolve([]),
+
+      safePgSelect('SELECT * FROM public.profiles LIMIT 1000'),
+      safePgSelect('SELECT * FROM public.users LIMIT 1000'),
+      safePgSelect('SELECT * FROM public.workspace_members LIMIT 2000'),
+      safePgSelect('SELECT * FROM public.subscriptions LIMIT 1000'),
+      safePgSelect('SELECT * FROM public.organizations LIMIT 1000'),
+      safePgSelect('SELECT * FROM public.workspaces LIMIT 1000'),
+      safePgSelect('SELECT id, user_id, size_bytes FROM public.datasets LIMIT 5000'),
+      safePgSelect('SELECT id, user_id, owner_id FROM public.projects LIMIT 5000'),
+      safePgSelect('SELECT id, user_id FROM public.reports LIMIT 5000'),
+      safePgSelect('SELECT id, user_id, action, created_at FROM public.audit_logs ORDER BY created_at DESC LIMIT 5000'),
     ]);
 
-    // 3. Aggregate all unique User IDs
-    const allUserIds = new Set<string>();
-    authUsers.forEach(u => allUserIds.add(u.id));
-    (usersList || []).forEach(u => allUserIds.add(u.id));
-    (profiles || []).forEach(p => allUserIds.add(p.user_id || p.id));
-    if (adminUser?.id) allUserIds.add(adminUser.id);
+    const profiles = mergeByKey([pgProfiles, scProfiles, sbProfiles], (p) => p?.user_id || p?.id);
+    const usersList = mergeByKey([pgUsers, scUsers, sbUsers], (u) => u?.id);
+    const workspaceMembers = mergeByKey([pgMembers, scMembers, sbMembers], (m) => m?.id || `${m?.workspace_id}:${m?.user_id}`);
+    const subscriptions = mergeByKey([pgSubs, scSubs, sbSubs], (s) => s?.user_id || s?.id);
+    const organizations = mergeByKey([pgOrgs, scOrgs, sbOrgs], (o) => o?.id);
+    const workspaces = mergeByKey([pgWorkspaces, scWorkspaces, sbWorkspaces], (w) => w?.id);
+    const datasets = mergeByKey([pgDatasets, scDatasets, sbDatasets], (d) => d?.id);
+    const projects = mergeByKey([pgProjects, scProjects, sbProjects], (p) => p?.id);
+    const reports = mergeByKey([pgReports, scReports, sbReports], (r) => r?.id);
+    const auditLogs = mergeByKey([pgAuditLogs, scAuditLogs, sbAuditLogs], (a) => a?.id);
 
-    // Default system seed identities if database is completely fresh
-    if (allUserIds.size === 0) {
-      if (adminUser?.id) allUserIds.add(adminUser.id);
+    // 3. Aggregate all unique User IDs across every identity & asset table (including local accounts)
+    const allUserIds = new Set<string>();
+    const knownEmails = new Set<string>();
+
+    authUsers.forEach((u) => {
+      if (u?.id) allUserIds.add(u.id);
+      if (u?.email) knownEmails.add(String(u.email).trim().toLowerCase());
+    });
+    usersList.forEach((u) => {
+      if (u?.id) allUserIds.add(u.id);
+      if (u?.email) knownEmails.add(String(u.email).trim().toLowerCase());
+    });
+    profiles.forEach((p) => {
+      const uid = p?.user_id || p?.id;
+      if (uid) allUserIds.add(uid);
+      if (p?.email) knownEmails.add(String(p.email).trim().toLowerCase());
+    });
+    workspaceMembers.forEach((m) => { if (m?.user_id) allUserIds.add(m.user_id); });
+    workspaces.forEach((w) => { if (w?.owner_id) allUserIds.add(w.owner_id); });
+    subscriptions.forEach((s) => { if (s?.user_id) allUserIds.add(s.user_id); });
+    projects.forEach((p) => {
+      if (p?.owner_id) allUserIds.add(p.owner_id);
+      if (p?.user_id) allUserIds.add(p.user_id);
+    });
+    datasets.forEach((d) => { if (d?.user_id) allUserIds.add(d.user_id); });
+
+    // Include real local accounts persisted in ServerStateStore (skipping ephemeral automated security test accounts)
+    const localUsersById = new Map<string, any>();
+    const localUsersMap = ServerStateStore.getLocalUsers();
+    for (const [emailKey, rec] of Object.entries(localUsersMap)) {
+      const normalizedEmail = String(rec?.email || emailKey || "").trim().toLowerCase();
+      if (!normalizedEmail || /^sec_test_[a-f0-9]+@example\.com$/i.test(normalizedEmail)) {
+        continue;
+      }
+      if (rec?.id) {
+        localUsersById.set(rec.id, rec);
+        if (!knownEmails.has(normalizedEmail)) {
+          allUserIds.add(rec.id);
+          knownEmails.add(normalizedEmail);
+        }
+      }
     }
+
+    if (adminUser?.id) allUserIds.add(adminUser.id);
 
     const userDtos: AuthoritativeUserDTO[] = [];
 
     for (const uid of allUserIds) {
       const authRec = authUsers.find(u => u.id === uid);
-      const profileRec = (profiles || []).find(p => p.user_id === uid || p.id === uid);
-      const userRec = (usersList || []).find(u => u.id === uid);
-      const memberRec = (workspaceMembers || []).find(m => m.user_id === uid);
-      const subRec = (subscriptions || []).find(s => s.user_id === uid);
-      const wsRec = (workspaces || []).find(w => w.id === memberRec?.workspace_id || w.owner_id === uid);
-      const orgRec = (organizations || []).find(o => o.id === wsRec?.organization_id);
+      const profileRec = profiles.find(p => p.user_id === uid || p.id === uid);
+      const userRec = usersList.find(u => u.id === uid);
+      const localRec = localUsersById.get(uid);
+      const memberRec = workspaceMembers.find(m => m.user_id === uid);
+      const subRec = subscriptions.find(s => s.user_id === uid);
+      const wsRec = workspaces.find(w => w.id === memberRec?.workspace_id || w.owner_id === uid);
+      const orgRec = organizations.find(o => o.id === wsRec?.organization_id);
 
-      const userDatasets = (datasets || []).filter(d => d.user_id === uid);
-      const userProjects = (projects || []).filter(p => p.user_id === uid);
-      const userReports = (reports || []).filter(r => r.user_id === uid);
-      const userAuditLogs = (auditLogs || []).filter(a => a.user_id === uid);
+      const userDatasets = datasets.filter(d => d.user_id === uid);
+      const userProjects = projects.filter(p => p.user_id === uid || p.owner_id === uid);
+      const userReports = reports.filter(r => r.user_id === uid);
+      const userAuditLogs = auditLogs.filter(a => a.user_id === uid);
 
-      const email = profileRec?.email || userRec?.email || authRec?.email || (adminUser?.id === uid ? adminUser.email : `user_${uid.slice(0, 6)}@vivexa.ai`);
-      const isPrimaryAdmin = email?.toLowerCase() === 'info.vivexa@gmail.com' || email?.toLowerCase() === 'parasbishnoi012@gmail.com';
-      const override = ServerStateStore.getUserOverride(uid);
+      const email =
+        profileRec?.email ||
+        userRec?.email ||
+        authRec?.email ||
+        localRec?.email ||
+        (adminUser?.id === uid ? adminUser.email : `user_${uid.slice(0, 6)}@vivexa.ai`);
+      const isPrimaryAdmin = isConfiguredAdminEmail(email);
+      const override = ServerStateStore.getEffectiveUserOverride(uid, email);
       const storedSettings = ServerStateStore.getUserSettings(uid);
 
       // Exact Storage Calculation from real uploaded dataset bytes (no synthetic minimums)
@@ -153,14 +287,26 @@ export class AdminUserService {
       const reportsCount = userReports.length;
       const notebookSessions = userAuditLogs.filter(a => (a.action || '').toLowerCase().includes('notebook')).length;
 
-      const fullName = override?.full_name || storedSettings?.profile?.full_name || profileRec?.full_name || userRec?.full_name || authRec?.user_metadata?.full_name || email?.split('@')[0] || 'User';
-      const username = storedSettings?.profile?.username || profileRec?.username || (fullName ? fullName.toLowerCase().replace(/\s+/g, '.') : `user.${uid.slice(0, 4)}`);
+      const localFullName = localRec ? `${localRec.firstName || ''} ${localRec.lastName || ''}`.trim() : '';
+      const fullName =
+        override?.full_name ||
+        storedSettings?.profile?.full_name ||
+        profileRec?.full_name ||
+        userRec?.full_name ||
+        authRec?.user_metadata?.full_name ||
+        localFullName ||
+        email?.split('@')[0] ||
+        'User';
+      const username =
+        storedSettings?.profile?.username ||
+        profileRec?.username ||
+        (fullName ? fullName.toLowerCase().replace(/\s+/g, '.') : `user.${uid.slice(0, 4)}`);
 
       const role = override?.role || (isPrimaryAdmin
         ? 'Super Admin'
-        : (profileRec?.role || memberRec?.role || userRec?.role || 'Member'));
+        : (profileRec?.role || memberRec?.role || userRec?.role || localRec?.role || 'Member'));
 
-      const rawPlan = override?.plan || storedSettings?.plan || (subRec?.plan_id || userRec?.plan || profileRec?.plan || (isPrimaryAdmin ? 'enterprise' : 'starter'));
+      const rawPlan = override?.plan || storedSettings?.plan || (subRec?.plan_id || userRec?.plan || profileRec?.plan || (isPrimaryAdmin ? 'enterprise' : 'free'));
       const plan = rawPlan.charAt(0).toUpperCase() + rawPlan.slice(1);
 
       const status = (override?.status || profileRec?.status || userRec?.status || (userRec?.is_active === false ? 'suspended' : 'active')) as 'active' | 'suspended' | 'invited' | 'inactive';
@@ -201,18 +347,18 @@ export class AdminUserService {
         manager: profileRec?.manager || '',
         role,
         plan,
-        workspace: wsRec?.name || storedSettings?.preferences?.workspaceName || profileRec?.company || 'Personal Workspace',
+        workspace: wsRec?.name || storedSettings?.preferences?.workspaceName || profileRec?.company || localRec?.company || 'Personal Workspace',
         workspace_id: wsRec?.id,
-        organization: override?.organization ?? storedSettings?.profile?.company ?? orgRec?.name ?? profileRec?.company ?? '',
+        organization: override?.organization ?? storedSettings?.profile?.company ?? orgRec?.name ?? profileRec?.company ?? localRec?.company ?? '',
         organization_id: orgRec?.id,
         status,
         country: profileRec?.country || storedSettings?.profile?.location || '',
         timezone: storedSettings?.preferences?.displayTimezone || profileRec?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
         language: storedSettings?.preferences?.displayLanguage || profileRec?.language || 'en',
-        created_at: profileRec?.created_at || userRec?.created_at || authRec?.created_at || new Date().toISOString(),
-        last_login: authRec?.last_sign_in_at || profileRec?.updated_at || userRec?.updated_at || new Date().toISOString(),
-        last_activity: profileRec?.updated_at || authRec?.last_sign_in_at || new Date().toISOString(),
-        email_verified: Boolean(authRec?.email_confirmed_at || isPrimaryAdmin),
+        created_at: profileRec?.created_at || userRec?.created_at || authRec?.created_at || localRec?.createdAt || new Date().toISOString(),
+        last_login: authRec?.last_sign_in_at || profileRec?.updated_at || userRec?.updated_at || localRec?.createdAt || new Date().toISOString(),
+        last_activity: profileRec?.updated_at || authRec?.last_sign_in_at || localRec?.createdAt || new Date().toISOString(),
+        email_verified: Boolean(authRec?.email_confirmed_at || isPrimaryAdmin || localRec),
         two_factor_enabled: Boolean(storedSettings?.preferences?.twoFactorEnabled),
         risk_score: typeof profileRec?.risk_score === 'number' ? profileRec.risk_score : 0,
         failed_login_attempts: typeof profileRec?.failed_login_attempts === 'number' ? profileRec.failed_login_attempts : 0,
@@ -240,8 +386,8 @@ export class AdminUserService {
   /**
    * Retrieves a single user DTO by user ID.
    */
-  public static async getUserById(userId: string): Promise<AuthoritativeUserDTO | null> {
-    const allUsers = await this.loadAllUsers();
+  public static async getUserById(userId: string, callerToken?: string): Promise<AuthoritativeUserDTO | null> {
+    const allUsers = await this.loadAllUsers(undefined, callerToken);
     return allUsers.find(u => u.id === userId || u.user_id === userId) || null;
   }
 

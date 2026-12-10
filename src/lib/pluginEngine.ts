@@ -34,38 +34,39 @@ export interface Plugin {
 export const INITIAL_PLUGINS: Plugin[] = [
   {
     id: "p1",
-    name: "Google Gemini Pro AI Agent",
-    author: "Google Cloud",
+    name: "Groq Free Llama 3.3 70B Agent",
+    author: "Meta / Groq Free Tier",
     category: "NLP",
     downloads: "42.5k",
     rating: "4.9",
     installed: true,
     enabled: true,
-    version: "v2.1.0",
+    version: "v3.3.0",
     color: "text-blue-400",
-    desc: "Multimodal Gemini integration for automated text summarization, data extraction, and natural language SQL generation.",
+    desc: "100% free open-weight Meta Llama 3.3 70B integration for automated Python-grounded summarization, data extraction, and SQL generation.",
     permissions: ["Read Datasets", "Generate Reports", "LLM Reasoning"],
     configKeys: [
-      { key: "model", label: "Model Alias", value: "gemini-3.6-flash" },
+      { key: "model", label: "Model Alias", value: "llama-3.3-70b-versatile" },
       { key: "temperature", label: "Temperature", value: "0.2" }
     ],
     hooks: ["dataset_ai_analyst", "executive_reports", "chat_reasoning"]
   },
   {
     id: "p2",
-    name: "OpenAI GPT-4o Connector",
-    author: "OpenAI",
+    name: "Ollama & OpenRouter :free Open-Source Connector",
+    author: "Open-Source Community",
     category: "NLP",
     downloads: "38.2k",
     rating: "4.8",
     installed: true,
     enabled: true,
-    version: "v3.0.1",
+    version: "v2.5.0",
     color: "text-emerald-400",
-    desc: "Connect OpenAI assistant endpoints for custom workspace reasoning and dataset enrichment.",
+    desc: "Connect self-hosted local Ollama (Llama 3.1 / Qwen 2.5 / DeepSeek R1) or free-tier OpenRouter :free endpoints at $0 cost.",
     permissions: ["Read Datasets", "Execute Code"],
     configKeys: [
-      { key: "temperature", label: "Creativity Temp", value: "0.3" }
+      { key: "model", label: "Model Alias", value: "Qwen/Qwen2.5-72B-Instruct" },
+      { key: "temperature", label: "Creativity Temp", value: "0.2" }
     ],
     hooks: ["dataset_ai_analyst", "chat_reasoning"]
   },

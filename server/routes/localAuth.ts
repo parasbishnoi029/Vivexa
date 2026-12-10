@@ -35,9 +35,35 @@ export interface VerifiedLocalUser {
 const SESSION_SIGNING_KEY = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
 const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 
-// In-memory account registry (hashed passwords only — never plaintext)
-const localUsersByEmail = new Map<string, LocalUserRecord>();
+import { ServerStateStore } from "../services/ServerStateStore";
+import { isConfiguredAdminEmail } from "../utils/rbac";
+
+// Account registry backed by persistent ServerStateStore (hashed passwords only — never plaintext)
+const localUsersByEmail = new Map<string, LocalUserRecord>(
+  Object.entries(ServerStateStore.getLocalUsers() || {})
+);
 const revokedTokenIds = new Set<string>();
+
+function syncLocalUsersFromStore(): void {
+  const persisted = ServerStateStore.getLocalUsers() || {};
+  for (const [emailKey, rec] of Object.entries(persisted)) {
+    const normalized = emailKey.trim().toLowerCase();
+    if (normalized && rec && !localUsersByEmail.has(normalized)) {
+      localUsersByEmail.set(normalized, rec as LocalUserRecord);
+    }
+  }
+}
+
+async function findLocalUserByEmail(email: string): Promise<LocalUserRecord | undefined> {
+  await ServerStateStore.ensureHydrated();
+  syncLocalUsersFromStore();
+  return localUsersByEmail.get(email.trim().toLowerCase());
+}
+
+function persistLocalUser(record: LocalUserRecord): void {
+  localUsersByEmail.set(record.email.toLowerCase(), record);
+  ServerStateStore.upsertLocalUser(record.email.toLowerCase(), record);
+}
 
 // Cached Supabase reachability probe (avoids slow timeouts on every request)
 let cachedSupabaseProbe: { checkedAt: number; configured: boolean; reachable: boolean; host: string | null } | null = null;
@@ -171,6 +197,7 @@ export function verifyLocalSessionToken(token: string): VerifiedLocalUser | null
     if (!payload.exp || payload.exp < nowSec) return null;
     if (payload.jti && revokedTokenIds.has(payload.jti)) return null;
 
+    syncLocalUsersFromStore();
     const existing = localUsersByEmail.get(String(payload.email || "").toLowerCase());
     if (existing) {
       return toPublicUser(existing);
@@ -184,7 +211,7 @@ export function verifyLocalSessionToken(token: string): VerifiedLocalUser | null
       firstName: String(payload.firstName || ""),
       lastName: String(payload.lastName || ""),
       company: String(payload.company || "Vivexa Workspace"),
-      role: String(payload.role || "Owner"),
+      role: String(payload.role || "Member"),
       createdAt: String(payload.createdAt || new Date().toISOString()),
     });
   } catch {
@@ -239,7 +266,8 @@ localAuthRouter.post("/register", async (req, res) => {
       return res.status(400).json({ success: false, data: null, error: "Password must be at least 6 characters long." });
     }
 
-    if (localUsersByEmail.has(emailRaw)) {
+    const existingUser = await findLocalUserByEmail(emailRaw);
+    if (existingUser) {
       return res.status(409).json({
         success: false,
         data: null,
@@ -250,6 +278,10 @@ localAuthRouter.post("/register", async (req, res) => {
 
     const { hash, salt } = await hashPassword(password);
     const defaultName = emailRaw.split("@")[0];
+    const existingOverride = ServerStateStore.getUserOverrideByEmail(emailRaw);
+    const assignedRole =
+      existingOverride?.role ||
+      (isConfiguredAdminEmail(emailRaw) ? "Super Admin" : "Member");
     const record: LocalUserRecord = {
       id: `local-${crypto.randomUUID()}`,
       email: emailRaw,
@@ -258,11 +290,11 @@ localAuthRouter.post("/register", async (req, res) => {
       firstName: firstName || defaultName,
       lastName,
       company: company || `${firstName || defaultName}'s Workspace`,
-      role: "Owner",
+      role: assignedRole,
       createdAt: new Date().toISOString(),
     };
 
-    localUsersByEmail.set(emailRaw, record);
+    persistLocalUser(record);
     const { token, expiresAt } = signSessionToken(record);
     const publicUser = toPublicUser(record);
 
@@ -296,7 +328,7 @@ localAuthRouter.post("/login", async (req, res) => {
       return res.status(400).json({ success: false, data: null, error: "Email and password are required." });
     }
 
-    const record = localUsersByEmail.get(emailRaw);
+    const record = await findLocalUserByEmail(emailRaw);
     if (!record) {
       return res.status(404).json({
         success: false,
@@ -376,7 +408,7 @@ localAuthRouter.post("/change-password", async (req, res) => {
       return res.status(400).json({ success: false, data: null, error: "New password must be at least 8 characters." });
     }
 
-    const record = localUsersByEmail.get(verifiedUser.email.toLowerCase());
+    const record = await findLocalUserByEmail(verifiedUser.email);
     if (!record) {
       return res.status(404).json({ success: false, data: null, error: "Local account not found." });
     }
@@ -394,6 +426,7 @@ localAuthRouter.post("/change-password", async (req, res) => {
     const { hash, salt } = await hashPassword(newPassword);
     record.passwordHash = hash;
     record.passwordSalt = salt;
+    persistLocalUser(record);
 
     return res.json({ success: true, data: { updated: true }, error: null });
   } catch (err: any) {

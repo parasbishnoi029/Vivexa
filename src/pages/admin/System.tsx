@@ -125,7 +125,7 @@ export default function AdminSystem() {
           telemetry?.database?.reachable ? "good" : telemetry?.database?.configured ? "error" : "warn"
         )}
         {renderStatusCard(
-          "Gemini AI Service",
+          "Free Open-Source LLM",
           aiStatus,
           <Zap className="h-5 w-5 text-amber-400" />,
           telemetry?.services?.aiEngine?.configured ? "good" : "warn"

@@ -1,9 +1,19 @@
 import express from "express";
+import { isUserAdmin } from "./utils/rbac";
+import { ServerStateStore } from "./services/ServerStateStore";
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || '', supabaseKey || '');
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+const supabaseKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY;
+const supabase = createClient(
+  supabaseUrl || "https://placeholder.supabase.co",
+  supabaseKey || "placeholder",
+  { auth: { persistSession: false, autoRefreshToken: false } }
+);
 
 export type PlanTier = "free" | "student" | "pro" | "enterprise";
 
@@ -144,7 +154,16 @@ export function enforceWorkspaceTokenBudgetMiddleware(req: express.Request, res:
 
 export function resolveUserPlanTier(user: any): PlanTier {
   if (!user) return "free";
-  const plan = String(user.app_metadata?.plan || user.user_metadata?.plan || user.plan || "free").toLowerCase();
+  const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
+  const stored = user.id ? ServerStateStore.getUserSettings(user.id) : null;
+  const plan = String(
+    override?.plan ||
+      stored?.plan ||
+      user.app_metadata?.plan ||
+      user.user_metadata?.plan ||
+      user.plan ||
+      "free"
+  ).toLowerCase();
   if (plan.includes("enterprise")) return "enterprise";
   if (plan.includes("pro")) return "pro";
   if (plan.includes("student") || plan.includes("academic")) return "student";
@@ -217,8 +236,8 @@ export function enforceAiQuotaMiddleware(req: express.Request, res: express.Resp
     return next();
   }
 
-  // Admin bypass
-  if (user.email === 'parasbishnoi012@gmail.com' || user.email === 'info.vivexa@gmail.com') {
+  // Role-based admin bypass
+  if (isUserAdmin(user)) {
     return next();
   }
 

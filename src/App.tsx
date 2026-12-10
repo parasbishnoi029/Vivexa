@@ -44,13 +44,8 @@ const PublicLayout = lazyWithRetry(() => import("./layouts/PublicLayout"));
 // Lazy-loaded pages
 const LandingPage = lazyWithRetry(() => import("./pages/Landing"));
 const FoundersPage = lazyWithRetry(() => import("./pages/public/FoundersPage"));
-const AboutPage = lazyWithRetry(() => import("./pages/public/AboutPage"));
-const PlatformPage = lazyWithRetry(() => import("./pages/public/PlatformPage"));
-const SolutionsPage = lazyWithRetry(() => import("./pages/public/SolutionsPage"));
-const EnterprisePage = lazyWithRetry(() => import("./pages/public/EnterprisePage"));
 const ResourcesPage = lazyWithRetry(() => import("./pages/public/ResourcesPage"));
 const PricingPage = lazyWithRetry(() => import("./pages/public/PricingPage"));
-const ProductTourPage = lazyWithRetry(() => import("./pages/public/ProductTourPage"));
 const BookDemoPage = lazyWithRetry(() => import("./pages/public/BookDemoPage"));
 const TermsPage = lazyWithRetry(() => import("./pages/public/TermsPage"));
 const PrivacyPage = lazyWithRetry(() => import("./pages/public/PrivacyPage"));
@@ -72,12 +67,8 @@ const AdminSystem = lazyWithRetry(() => import("./pages/admin/System"));
 const AdminDatasets = lazyWithRetry(() => import("./pages/admin/Datasets"));
 const AdminProjects = lazyWithRetry(() => import("./pages/admin/Projects"));
 const AdminRoles = lazyWithRetry(() => import("./pages/admin/Roles"));
-const AdminDiagnosticsConsole = lazyWithRetry(() => import("./pages/admin/DiagnosticsConsole"));
-const AdminEmails = lazyWithRetry(() => import("./pages/admin/EmailDashboard"));
 
 const WorkspaceDatasets = lazyWithRetry(() => import("./pages/workspace/Datasets"));
-const AdminInfrastructure = lazyWithRetry(() => import("./pages/admin/Infrastructure"));
-const AdminSecurityLogs = lazyWithRetry(() => import("./pages/admin/SecurityLogs"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const WorkspaceDatasetDetail = lazyWithRetry(() => import("./pages/workspace/DatasetDetail"));
 const AIAnalyst = lazyWithRetry(() => import("./pages/workspace/AIAnalyst"));
@@ -199,19 +190,19 @@ const router = createBrowserRouter([
       },
       {
         path: "/about",
-        element: <Suspense fallback={<PageLoader />}><AboutPage /></Suspense>,
+        element: <Navigate to="/founders" replace />,
       },
       {
         path: "/platform",
-        element: <Suspense fallback={<PageLoader />}><PlatformPage /></Suspense>,
+        element: <Navigate to="/" replace />,
       },
       {
         path: "/solutions",
-        element: <Suspense fallback={<PageLoader />}><SolutionsPage /></Suspense>,
+        element: <Navigate to="/" replace />,
       },
       {
         path: "/enterprise",
-        element: <Suspense fallback={<PageLoader />}><EnterprisePage /></Suspense>,
+        element: <Navigate to="/pricing" replace />,
       },
       {
         path: "/resources",
@@ -227,7 +218,7 @@ const router = createBrowserRouter([
       },
       {
         path: "/product-tour",
-        element: <Suspense fallback={<PageLoader />}><ProductTourPage /></Suspense>,
+        element: <Navigate to="/" replace />,
       },
       {
         path: "/book-demo",
@@ -373,11 +364,11 @@ const router = createBrowserRouter([
       },
       {
         path: "infrastructure",
-        element: <Suspense fallback={<PageLoader />}><AdminInfrastructure /></Suspense>,
+        element: <Navigate to="/admin/system" replace />,
       },
       {
         path: "security",
-        element: <Suspense fallback={<PageLoader />}><AdminSecurityLogs /></Suspense>,
+        element: <Navigate to="/admin/audit-logs" replace />,
       },
       {
         path: "datasets",
@@ -397,11 +388,11 @@ const router = createBrowserRouter([
       },
       {
         path: "errors",
-        element: <Suspense fallback={<PageLoader />}><AdminDiagnosticsConsole /></Suspense>,
+        element: <Navigate to="/admin/system" replace />,
       },
       {
         path: "emails",
-        element: <Suspense fallback={<PageLoader />}><AdminEmails /></Suspense>,
+        element: <Navigate to="/admin/system" replace />,
       },
       {
         path: "*",

@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import * as XLSX from "xlsx";
+import { parseExcelArrayBuffer } from "./excelExport";
 import JSZip from "jszip";
 
 export interface ParsedDatasetResult {
@@ -138,49 +138,15 @@ function decodeTextBuffer(buffer: ArrayBuffer): { text: string; encoding: string
 }
 
 /**
- * Parse Excel file buffer (.xlsx, .xls, .ods)
+ * Parse Excel file buffer (.xlsx) using ExcelJS
  */
-function parseExcelBuffer(
+async function parseExcelBuffer(
   buffer: ArrayBuffer,
   fileName: string,
   fileType: string
-): ParsedDatasetResult {
+): Promise<ParsedDatasetResult> {
   try {
-    const workbook = XLSX.read(buffer, {
-      type: "array",
-      cellDates: true,
-      cellFormula: true,
-      raw: false
-    });
-
-    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
-      throw new Error(`Excel file '${fileName}' contains no sheets.`);
-    }
-
-    const sheetNames = workbook.SheetNames;
-    let selectedSheet = sheetNames[0];
-    let raw2DData: any[][] = [];
-
-    // Search for first non-empty sheet
-    for (const sName of sheetNames) {
-      const sheet = workbook.Sheets[sName];
-      if (sheet && sheet["!ref"]) {
-        const grid = XLSX.utils.sheet_to_json(sheet, {
-          header: 1,
-          defval: null,
-          raw: false
-        }) as any[][];
-        if (grid && grid.length > 0) {
-          selectedSheet = sName;
-          raw2DData = grid;
-          break;
-        }
-      }
-    }
-
-    if (!raw2DData || raw2DData.length === 0) {
-      throw new Error(`Excel worksheet '${selectedSheet}' in '${fileName}' is empty.`);
-    }
+    const { sheetNames, selectedSheet, grid: raw2DData } = await parseExcelArrayBuffer(buffer, fileName);
 
     // Locate header row (first row with non-empty values)
     let headerRowIdx = -1;
@@ -376,7 +342,7 @@ function parseJsonContent(text: string, fileName: string, fileType: string): Par
 /**
  * Parse Parquet buffer (or binary data fallback)
  */
-function parseParquetBuffer(buffer: ArrayBuffer, fileName: string): ParsedDatasetResult {
+async function parseParquetBuffer(buffer: ArrayBuffer, fileName: string): Promise<ParsedDatasetResult> {
   // If text or JSON/CSV content encoded inside parquet buffer, or fallback
   const { text, encoding } = decodeTextBuffer(buffer);
   if (text && text.trim().startsWith("[")) {
@@ -387,7 +353,7 @@ function parseParquetBuffer(buffer: ArrayBuffer, fileName: string): ParsedDatase
   }
   // Try Excel fallback in case extension is mislabelled
   try {
-    return parseExcelBuffer(buffer, fileName, "parquet");
+    return await parseExcelBuffer(buffer, fileName, "parquet");
   } catch (err) {
     throw new Error(`Parquet parser requires valid columnar binary stream or structured tabular buffer for '${fileName}'.`);
   }
@@ -597,7 +563,7 @@ export async function parseDatasetFile(
     if (!arrayBuffer) {
       throw new Error(`Excel parsing requires binary buffer for '${fileName}'.`);
     }
-    return parseExcelBuffer(arrayBuffer, fileName, ext);
+    return await parseExcelBuffer(arrayBuffer, fileName, ext);
   }
 
   // 2. JSON parsing (.json, .jsonl, .ndjson)

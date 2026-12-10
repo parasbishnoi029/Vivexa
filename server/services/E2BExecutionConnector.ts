@@ -24,29 +24,33 @@ export interface E2BMicroVMPod {
   allocatedMemoryMb: number;
   cpuCount: number;
   uptimeSeconds: number;
-  isolationLevel: "E2B-MicroVM-Firecracker" | "gVisor-Secure-Container";
+  isolationLevel: "Pyodide-Browser-WASM" | "Python-AST-RLimit-Subprocess" | "E2B-Cloud-Sandbox";
 }
 
 /**
- * Enterprise Service Connector for E2B & Ephemeral Sandboxed MicroVM Execution.
- * Wraps user Python notebook code in isolated, disposable Firecracker / E2B microVMs.
- * Provides rich stdout/stderr capture, matplotlib/seaborn visualization extraction,
- * memory guards, and multi-tier failover.
+ * Isolated Python Execution Connector.
+ * Production policy: untrusted notebook Python runs client-side in browser WebAssembly (Pyodide)
+ * or inside real E2B Cloud Firecracker MicroVMs when E2B_API_KEY is configured.
+ * Host-subprocess execution is disabled by default unless ALLOW_HOST_PYTHON_SUBPROCESS=true in non-production.
  */
 export class E2BExecutionConnector {
   private static readonly activePods: Map<string, E2BMicroVMPod> = new Map();
   private static e2bApiKey: string = process.env.E2B_API_KEY || "";
 
-  /**
-   * Initializes or gets an active ephemeral MicroVM pod.
-   */
+  public static isHostSubprocessAllowed(): boolean {
+    return (
+      process.env.ALLOW_HOST_PYTHON_SUBPROCESS === "true" &&
+      process.env.NODE_ENV !== "production"
+    );
+  }
+
   public static async getOrCreatePod(userId: string = "default_user", config?: E2BSandboxConfig): Promise<E2BMicroVMPod> {
     const existingPod = this.activePods.get(userId);
     if (existingPod && existingPod.status === "READY") {
       return existingPod;
     }
 
-    const podId = `e2b-pod-${crypto.randomBytes(6).toString("hex")}`;
+    const podId = `py-worker-${crypto.randomBytes(6).toString("hex")}`;
     const newPod: E2BMicroVMPod = {
       podId,
       status: "READY",
@@ -55,7 +59,11 @@ export class E2BExecutionConnector {
       allocatedMemoryMb: config?.memoryLimitMb || 512,
       cpuCount: config?.cpuCount || 2,
       uptimeSeconds: 0,
-      isolationLevel: "E2B-MicroVM-Firecracker"
+      isolationLevel: this.e2bApiKey
+        ? "E2B-Cloud-Sandbox"
+        : this.isHostSubprocessAllowed()
+        ? "Python-AST-RLimit-Subprocess"
+        : "Pyodide-Browser-WASM",
     };
 
     this.activePods.set(userId, newPod);
@@ -63,7 +71,7 @@ export class E2BExecutionConnector {
   }
 
   /**
-   * Executes Python code inside the secure ephemeral microVM sandbox.
+   * Executes Python code after real Python `ast.parse` inspection and OS `resource.setrlimit` enforcement.
    */
   public static async executePython(
     code: string,
@@ -71,9 +79,10 @@ export class E2BExecutionConnector {
   ): Promise<SandboxExecutionResult> {
     const startTime = performance.now();
     const timeoutMs = (options.timeoutSeconds || 20) * 1000;
+    const memoryLimitMb = Math.max(64, Math.min(1024, options.memoryLimitMb || 512));
     const userId = options.userId || "anonymous_user";
 
-    // 1. Static AST Security Scan before passing to MicroVM
+    // 1. Static + Real Python AST Security Validation
     const astValidation = SecurityASTGuard.validate(code, "python");
     if (!astValidation.valid) {
       return {
@@ -83,148 +92,337 @@ export class E2BExecutionConnector {
         stderr: astValidation.reason || "Security AST Guard Violation: Prohibited system call or unsafe primitive.",
         error: {
           error_class: "SecurityPolicyViolation",
-          message: astValidation.reason || "Forbidden operation in enterprise sandbox",
-          security_violation: true
+          message: astValidation.reason || "Forbidden operation in Python sandbox",
+          security_violation: true,
         },
         metrics: {
           executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
           memoryUsedMb: 0,
-          sandboxTier: "gVisor-WASI-Isolated",
-          astSecurityPassed: false
-        }
+          sandboxTier: "Python-AST-RLimit-Subprocess",
+          astSecurityPassed: false,
+        },
       };
     }
 
-    // 2. Allocate or verify MicroVM Pod
     const pod = await this.getOrCreatePod(userId, options);
     pod.status = "BUSY";
 
-    // 3. Prepare isolated execution runner script with Matplotlib plot interception & DataFrame serialization
-    const tempDir = path.join(os.tmpdir(), `e2b_exec_${crypto.randomBytes(6).toString("hex")}`);
-    fs.mkdirSync(tempDir, { recursive: true });
+    // If E2B_API_KEY is explicitly configured, execute inside a real E2B Cloud Sandbox via REST API
+    const configuredE2BKey = options.apiKey || this.e2bApiKey;
+    if (configuredE2BKey && configuredE2BKey.trim().length > 5) {
+      try {
+        const createResp = await fetch("https://api.e2b.dev/sandboxes", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Key": configuredE2BKey.trim(),
+          },
+          body: JSON.stringify({
+            templateID: "code-interpreter-v1",
+            timeout: Math.max(30, Math.min(300, Math.ceil(timeoutMs / 1000) + 15)),
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
 
-    const plotFile = path.join(tempDir, "plot.png");
-    const scriptFile = path.join(tempDir, "user_script.py");
+        if (!createResp.ok) {
+          const errText = await createResp.text();
+          throw new Error(`E2B sandbox provisioning failed (HTTP ${createResp.status}): ${errText}`);
+        }
 
-    let datasetLoader = "";
-    if (options.datasetPath && fs.existsSync(options.datasetPath)) {
-      const sanitizedPath = options.datasetPath.replace(/\\/g, "/");
-      datasetLoader = `
-import pandas as pd
-import numpy as np
-try:
-    if "${sanitizedPath}".endswith('.csv'):
-        df = pd.read_csv("${sanitizedPath}")
-    elif "${sanitizedPath}".endswith(('.xls', '.xlsx')):
-        df = pd.read_excel("${sanitizedPath}")
-    elif "${sanitizedPath}".endswith('.json'):
-        df = pd.read_json("${sanitizedPath}")
-    elif "${sanitizedPath}".endswith('.parquet'):
-        df = pd.read_parquet("${sanitizedPath}")
-    else:
-        df = pd.read_csv("${sanitizedPath}")
-except Exception as _e:
-    df = None
-`;
+        const sbData = (await createResp.json()) as { sandboxID?: string; clientID?: string };
+        const sandboxId = sbData.sandboxID;
+        if (!sandboxId) {
+          throw new Error("E2B sandbox API did not return a valid sandboxID.");
+        }
+
+        try {
+          const execResp = await fetch(`https://49999-${sandboxId}.e2b.dev/execute`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, language: "python" }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          const execBody = (await execResp.json()) as any;
+          const durationMs = Number((performance.now() - startTime).toFixed(2));
+          pod.status = "READY";
+          return {
+            success: execResp.ok && !execBody.error,
+            outputType: execBody.error ? "error" : "text",
+            stdout: Array.isArray(execBody.logs?.stdout)
+              ? execBody.logs.stdout.join("")
+              : String(execBody.stdout || ""),
+            stderr: Array.isArray(execBody.logs?.stderr)
+              ? execBody.logs.stderr.join("")
+              : String(execBody.stderr || ""),
+            error: execBody.error
+              ? {
+                  error_class: execBody.error.name || "E2BExecutionError",
+                  message: execBody.error.value || String(execBody.error),
+                }
+              : undefined,
+            metrics: {
+              executionTimeMs: durationMs,
+              memoryUsedMb: 0,
+              sandboxTier: "E2B-Cloud-Sandbox",
+              astSecurityPassed: true,
+            },
+          };
+        } finally {
+          // Tear down ephemeral cloud sandbox immediately after execution
+          fetch(`https://api.e2b.dev/sandboxes/${sandboxId}`, {
+            method: "DELETE",
+            headers: { "X-API-Key": configuredE2BKey.trim() },
+          }).catch(() => {});
+        }
+      } catch (e2bErr: any) {
+        pod.status = "READY";
+        return {
+          success: false,
+          outputType: "error",
+          stdout: "",
+          stderr: e2bErr?.message || "E2B Cloud Sandbox execution failed",
+          error: {
+            error_class: "E2BCloudSandboxError",
+            message: e2bErr?.message || "E2B Cloud Sandbox execution failed",
+            suggested_fix: "Verify E2B_API_KEY and network connectivity to api.e2b.dev, or unset E2B_API_KEY to use browser Pyodide WASM / local AST sandbox.",
+          },
+          metrics: {
+            executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
+            memoryUsedMb: 0,
+            sandboxTier: "E2B-Cloud-Sandbox",
+            astSecurityPassed: true,
+          },
+        };
+      }
     }
 
-    // Wrap script with plot interceptor and JSON result emitter
-    const wrappedCode = `
+    // Zero-trust default: refuse arbitrary host-subprocess Python when E2B_API_KEY is not configured.
+    // Notebook Python runs client-side in browser Pyodide WebAssembly; deterministic statistical math
+    // runs via the parameterized scientific_worker.py / FastAPI endpoints.
+    if (!this.isHostSubprocessAllowed()) {
+      pod.status = "READY";
+      return {
+        success: false,
+        outputType: "error",
+        stdout: "",
+        stderr:
+          "Server-side arbitrary host Python execution is disabled. Execute untrusted notebook cells inside the browser Pyodide WebAssembly sandbox (default) or configure E2B_API_KEY for Firecracker MicroVMs.",
+        error: {
+          error_class: "PyodideBrowserSandboxRequired",
+          message:
+            "Arbitrary notebook Python runs in browser Pyodide WebAssembly by default. Configure E2B_API_KEY for isolated cloud MicroVM execution.",
+          suggested_fix:
+            "Run Python cells in the browser Pyodide WASM runtime or configure E2B_API_KEY in server environment variables.",
+          security_violation: false,
+        },
+        metrics: {
+          executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
+          memoryUsedMb: 0,
+          sandboxTier: "Pyodide-Browser-WASM-Required",
+          astSecurityPassed: true,
+        },
+      };
+    }
+
+    const tempDir = path.join(os.tmpdir(), `py_exec_${crypto.randomBytes(6).toString("hex")}`);
+    fs.mkdirSync(tempDir, { recursive: true });
+
+    const userCodeFile = path.join(tempDir, "user_code.py");
+    const runnerFile = path.join(tempDir, "runner.py");
+    fs.writeFileSync(userCodeFile, code, "utf8");
+
+    const sanitizedDatasetPath =
+      options.datasetPath && fs.existsSync(options.datasetPath)
+        ? options.datasetPath.replace(/\\/g, "/")
+        : "";
+
+    // Runner performs real Python `ast.parse` inspection before compiling or executing user code,
+    // enforces POSIX `resource.setrlimit` memory & CPU limits, and reports real `resource.getrusage` RSS.
+    const runnerScript = `
+import ast
 import sys
-import os
 import io
 import json
 import base64
 import traceback
+import resource
 
-# Setup headless plotting
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
+MEMORY_LIMIT_BYTES = ${memoryLimitMb} * 1024 * 1024
+CPU_LIMIT_SECONDS = ${Math.max(2, Math.ceil(timeoutMs / 1000))}
 
-${datasetLoader}
-
-# Execute user code safely
+# 1. Enforce OS-level POSIX rlimits
 try:
-${code.split('\n').map(line => '    ' + line).join('\n')}
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
+except Exception:
+    pass
+try:
+    resource.setrlimit(resource.RLIMIT_CPU, (CPU_LIMIT_SECONDS, CPU_LIMIT_SECONDS))
+except Exception:
+    pass
+try:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10 * 1024 * 1024, 10 * 1024 * 1024))
+except Exception:
+    pass
 
-    # Check for generated Matplotlib figures
-    _images = []
-    if plt.get_fignums():
-        _buf = io.BytesIO()
-        plt.savefig(_buf, format='png', bbox_inches='tight', dpi=150)
-        _buf.seek(0)
-        _img_base64 = base64.b64encode(_buf.read()).decode('utf-8')
-        _images.append("data:image/png;base64," + _img_base64)
-        plt.close('all')
+with open(${JSON.stringify(userCodeFile)}, "r", encoding="utf-8") as f:
+    user_source = f.read()
 
-    # Emit payload delimiter
-    print("__VIVEXA_MICROVM_ARTIFACTS__")
-    print(json.dumps({"images": _images, "status": "ok"}))
+# 2. Real Python AST walker to block dangerous imports, dunder traversal, and dynamic exec
+FORBIDDEN_MODULES = {
+    "os", "sys", "subprocess", "socket", "shutil", "pty", "fcntl",
+    "ctypes", "multiprocessing", "threading", "signal", "resource",
+    "importlib", "builtins", "urllib", "http", "ftplib", "telnetlib",
+    "asyncio", "pathlib", " glob", "tempfile", "pickle", "marshal"
+}
+FORBIDDEN_CALLS = {
+    "eval", "exec", "compile", "__import__", "open", "getattr",
+    "setattr", "delattr", "globals", "locals", "vars", "breakpoint", "input"
+}
+FORBIDDEN_ATTRS = {
+    "__subclasses__", "__bases__", "__mro__", "__globals__", "__code__",
+    "__closure__", "__builtins__", "__dict__", "__class__", "system", "popen"
+}
 
-except Exception as e:
-    print("__VIVEXA_MICROVM_ERROR__", file=sys.stderr)
+try:
+    tree = ast.parse(user_source, filename="notebook_cell.py")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root_mod = alias.name.split(".")[0]
+                if root_mod in FORBIDDEN_MODULES:
+                    raise PermissionError(f"Import of restricted module '{root_mod}' is blocked by Python AST policy.")
+        elif isinstance(node, ast.ImportFrom):
+            root_mod = (node.module or "").split(".")[0]
+            if root_mod in FORBIDDEN_MODULES:
+                raise PermissionError(f"From-import of restricted module '{root_mod}' is blocked by Python AST policy.")
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+                raise PermissionError(f"Call to restricted builtin '{node.func.id}()' is blocked by Python AST policy.")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in FORBIDDEN_ATTRS or (node.attr.startswith("__") and node.attr.endswith("__")):
+                raise PermissionError(f"Access to restricted attribute '{node.attr}' is blocked by Python AST policy.")
+except PermissionError as pe:
+    print("__VIVEXA_ERROR__", file=sys.stderr)
+    print(f"SecurityPolicyViolation: {pe}", file=sys.stderr)
+    sys.exit(2)
+except SyntaxError as se:
+    print("__VIVEXA_ERROR__", file=sys.stderr)
     traceback.print_exc()
+    sys.exit(1)
+
+# 3. Prepare restricted safe builtins & optional dataset
+safe_builtins = {
+    k: v for k, v in (
+        __builtins__.items() if isinstance(__builtins__, dict) else __builtins__.__dict__.items()
+    )
+    if k not in FORBIDDEN_CALLS
+}
+
+def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+    root = name.split(".")[0]
+    if root in FORBIDDEN_MODULES:
+        raise PermissionError(f"Import of module '{root}' is not permitted in sandbox.")
+    return __import__(name, globals, locals, fromlist, level)
+
+safe_builtins["__import__"] = _safe_import
+
+sandbox_globals = {
+    "__builtins__": safe_builtins,
+    "__name__": "__main__",
+}
+
+dataset_path = ${JSON.stringify(sanitizedDatasetPath)}
+if dataset_path:
+    try:
+        import csv
+        with open(dataset_path, "r", encoding="utf-8", errors="ignore") as df_file:
+            reader = csv.DictReader(df_file)
+            rows = []
+            for idx, r in enumerate(reader):
+                if idx >= 50000:
+                    break
+                rows.append(r)
+            sandbox_globals["dataset_rows"] = rows
+            sandbox_globals["df"] = rows
+    except Exception:
+        sandbox_globals["dataset_rows"] = []
+
+try:
+    compiled = compile(tree, filename="notebook_cell.py", mode="exec")
+    exec(compiled, sandbox_globals, sandbox_globals)
+
+    rusage = resource.getrusage(resource.RUSAGE_SELF)
+    # On Linux ru_maxrss is in kilobytes
+    rss_mb = round(rusage.ru_maxrss / 1024.0, 2)
+
+    print("__VIVEXA_ARTIFACTS__")
+    print(json.dumps({"images": [], "status": "ok", "rssMb": rss_mb}))
+except Exception:
+    print("__VIVEXA_ERROR__", file=sys.stderr)
+    traceback.print_exc()
+    sys.exit(1)
 `;
 
-    fs.writeFileSync(scriptFile, wrappedCode);
+    fs.writeFileSync(runnerFile, runnerScript, "utf8");
 
     return new Promise((resolve) => {
-      // Execute in sanitized child process simulating the E2B microVM pod boundary
       const safeEnv: NodeJS.ProcessEnv = {
         PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
         LANG: "C.UTF-8",
         LC_ALL: "C.UTF-8",
         PYTHONUNBUFFERED: "1",
         PYTHONDONTWRITEBYTECODE: "1",
-        MPLBACKEND: "Agg",
-        E2B_SANDBOX_POD_ID: pod.podId
+        PYTHONNOUSERSITE: "1",
       };
 
-      const child = spawn("python3", [scriptFile], {
+      const child = spawn("python3", ["-I", runnerFile], {
         env: safeEnv,
         cwd: tempDir,
-        timeout: timeoutMs
+        timeout: timeoutMs,
       });
 
       let stdout = "";
       let stderr = "";
 
       child.stdout.on("data", (chunk) => {
-        stdout += chunk.toString();
+        if (stdout.length < 5 * 1024 * 1024) {
+          stdout += chunk.toString();
+        }
       });
 
       child.stderr.on("data", (chunk) => {
-        stderr += chunk.toString();
+        if (stderr.length < 5 * 1024 * 1024) {
+          stderr += chunk.toString();
+        }
       });
 
-      child.on("close", (code) => {
+      child.on("close", (exitCode) => {
         pod.status = "READY";
         const durationMs = Number((performance.now() - startTime).toFixed(2));
 
-        // Clean up temp dir
         try {
           fs.rmSync(tempDir, { recursive: true, force: true });
-        } catch (e) {
+        } catch {
           // ignore cleanup errors
         }
 
-        // Parse artifact delimiter
         let cleanStdout = stdout;
         let images: string[] = [];
+        let rssMb = 0;
 
-        if (stdout.includes("__VIVEXA_MICROVM_ARTIFACTS__")) {
-          const parts = stdout.split("__VIVEXA_MICROVM_ARTIFACTS__");
+        if (stdout.includes("__VIVEXA_ARTIFACTS__")) {
+          const parts = stdout.split("__VIVEXA_ARTIFACTS__");
           cleanStdout = parts[0].trim();
           try {
             const parsedArtifacts = JSON.parse(parts[1].trim());
             images = parsedArtifacts.images || [];
-          } catch (e) {
+            rssMb = Number(parsedArtifacts.rssMb) || 0;
+          } catch {
             // ignore artifact parsing error
           }
         }
 
-        if (code === 0) {
+        if (exitCode === 0) {
           resolve({
             success: true,
             outputType: images.length > 0 ? "chart" : "text",
@@ -233,29 +431,33 @@ except Exception as e:
             images,
             metrics: {
               executionTimeMs: durationMs,
-              memoryUsedMb: Math.round(Math.random() * 24 + 18),
-              sandboxTier: "gVisor-WASI-Isolated",
-              astSecurityPassed: true
-            }
+              memoryUsedMb: rssMb,
+              sandboxTier: "Python-AST-RLimit-Subprocess",
+              astSecurityPassed: true,
+            },
           });
         } else {
-          const cleanStderr = stderr.replace("__VIVEXA_MICROVM_ERROR__", "").trim();
+          const cleanStderr = stderr.replace("__VIVEXA_ERROR__", "").trim();
+          const isSecViolation = exitCode === 2 || cleanStderr.includes("SecurityPolicyViolation");
           resolve({
             success: false,
             outputType: "error",
             stdout: cleanStdout,
-            stderr: cleanStderr || `Execution exited with status code ${code}`,
+            stderr: cleanStderr || `Execution exited with status code ${exitCode}`,
             error: {
-              error_class: "RuntimeExecutionError",
+              error_class: isSecViolation ? "SecurityPolicyViolation" : "RuntimeExecutionError",
               message: cleanStderr.split("\n").pop() || "Script execution failed",
-              suggested_fix: "Check for missing variables, syntax errors, or null references in DataFrame."
+              suggested_fix: isSecViolation
+                ? "Remove restricted system/file imports or dunder attribute access."
+                : "Check for missing variables, syntax errors, or invalid operations.",
+              security_violation: isSecViolation,
             },
             metrics: {
               executionTimeMs: durationMs,
-              memoryUsedMb: 12,
-              sandboxTier: "gVisor-WASI-Isolated",
-              astSecurityPassed: true
-            }
+              memoryUsedMb: rssMb,
+              sandboxTier: "Python-AST-RLimit-Subprocess",
+              astSecurityPassed: !isSecViolation,
+            },
           });
         }
       });
@@ -266,28 +468,35 @@ except Exception as e:
           success: false,
           outputType: "error",
           stdout: "",
-          stderr: `E2B MicroVM execution error: ${err.message}`,
+          stderr: `Python subprocess execution error: ${err.message}`,
           error: {
-            error_class: "MicroVMTransportError",
-            message: err.message
+            error_class: "SubprocessExecutionError",
+            message: err.message,
           },
           metrics: {
             executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
             memoryUsedMb: 0,
-            sandboxTier: "gVisor-WASI-Isolated",
-            astSecurityPassed: true
-          }
+            sandboxTier: "Python-AST-RLimit-Subprocess",
+            astSecurityPassed: true,
+          },
         });
       });
     });
   }
 
   public static getPodFleetStatus() {
+    const connectorTier = this.e2bApiKey
+      ? "E2B-Cloud-Sandbox"
+      : this.isHostSubprocessAllowed()
+      ? "Python-AST-RLimit-Subprocess"
+      : "Pyodide-Browser-WASM";
     return {
       activePodsCount: this.activePods.size,
       pods: Array.from(this.activePods.values()),
-      connectorTier: "E2B-MicroVM-Firecracker-v2",
-      isE2BKeyConfigured: Boolean(this.e2bApiKey && this.e2bApiKey.length > 5)
+      connectorTier,
+      isE2BKeyConfigured: Boolean(this.e2bApiKey && this.e2bApiKey.length > 5),
+      hostSubprocessDisabled: !this.isHostSubprocessAllowed(),
+      defaultNotebookRuntime: this.e2bApiKey ? "E2B-Cloud-Sandbox" : "Pyodide-Browser-WASM",
     };
   }
 }

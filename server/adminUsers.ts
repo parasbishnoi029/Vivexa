@@ -4,10 +4,28 @@ import path from "path";
 import { sendEmail } from "./emailService";
 import { AdminUserService } from "./services/AdminUserService";
 import { ServerStateStore } from "./services/ServerStateStore";
+import { isUserAdmin, isConfiguredAdminEmail } from "./utils/rbac";
 import { checkSupabaseReachable } from "./routes/localAuth";
 import { arrowFlightEngine } from "./services/arrowFlightEngine";
+import { llmRouter } from "./services/llmRouter";
+import { pgQuery, isPostgresConfigured } from "./db/postgresPool";
 
 export const adminUsersRouter = express.Router();
+
+function extractBearerToken(req: express.Request): string | undefined {
+  const auth = req.headers.authorization;
+  return auth && auth.startsWith("Bearer ") ? auth.slice(7).trim() : undefined;
+}
+
+async function safePgAdminSelect(sql: string): Promise<any[]> {
+  if (!isPostgresConfigured()) return [];
+  try {
+    const res = await pgQuery(sql);
+    return Array.isArray(res?.rows) ? res!.rows : [];
+  } catch {
+    return [];
+  }
+}
 
 const supabase = new Proxy({} as ReturnType<typeof AdminUserService.getAdminClient>, {
   get(_target, prop) {
@@ -22,11 +40,7 @@ const successResponse = (data: any, meta?: any) => {
 };
 
 function isUserAdminRole(user: any): boolean {
-  if (!user) return false;
-  const email = (user.email || '').toLowerCase();
-  if (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') return true;
-  const role = (user.role || user.user_metadata?.role || '').toLowerCase();
-  return role === 'admin' || role === 'super admin' || role === 'superadmin' || role === 'owner' || role === 'cto';
+  return isUserAdmin(user);
 }
 
 // Enforce strict authentication & admin authorization on every /api/v1/admin/* route
@@ -47,7 +61,7 @@ adminUsersRouter.get('/users', async (req: express.Request, res: express.Respons
     const adminUser = (req as any).user;
     if (!adminUser) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const users = await AdminUserService.loadAllUsers(adminUser);
+    const users = await AdminUserService.loadAllUsers(adminUser, extractBearerToken(req));
     return res.json(successResponse(users));
   } catch (err: any) {
     console.error("Admin list users error:", err);
@@ -61,7 +75,7 @@ adminUsersRouter.get('/users/:userId', async (req: express.Request, res: express
     const adminUser = (req as any).user;
     if (!adminUser) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const user = await AdminUserService.getUserById(req.params.userId);
+    const user = await AdminUserService.getUserById(req.params.userId, extractBearerToken(req));
     if (!user) {
       return res.status(404).json(successResponse(null, { error: `User ${req.params.userId} not found` }));
     }
@@ -231,16 +245,22 @@ adminUsersRouter.post('/users/:userId/reset-password', async (req: express.Reque
     }
 
     const cleanEmail = userEmail.trim().toLowerCase();
+    const envOrigin = process.env.PUBLIC_APP_URL || process.env.APP_URL || process.env.VITE_APP_URL;
     let publicOrigin = 'http://localhost:3000';
-    if (req.headers.origin && !req.headers.origin.includes('localhost') && !req.headers.origin.includes('127.0.0.1')) {
-      publicOrigin = req.headers.origin.replace(/\/$/, '');
-    } else if (req.headers.referer) {
+    if (envOrigin && /^https?:\/\//i.test(envOrigin)) {
       try {
-        const refUrl = new URL(req.headers.referer);
-        if (!refUrl.host.includes('localhost') && !refUrl.host.includes('127.0.0.1')) {
-          publicOrigin = refUrl.origin;
-        }
-      } catch (e) {}
+        publicOrigin = new URL(envOrigin).origin;
+      } catch (_) {}
+    } else {
+      const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim()
+        : '';
+      const rawHost = rawFwdHost || (req.get('host') || 'localhost:3000').trim();
+      const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+      const rawProto = typeof req.headers['x-forwarded-proto'] === 'string'
+        ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
+        : req.protocol;
+      publicOrigin = `${rawProto === 'https' ? 'https' : 'http'}://${safeHost}`;
     }
 
     const resetRedirectUrl = `${publicOrigin}/reset-password`;
@@ -258,14 +278,19 @@ adminUsersRouter.post('/users/:userId/reset-password', async (req: express.Reque
     const rawActionLink = linkData.properties.action_link;
     let resetUrl = rawActionLink;
 
+    const configuredSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
     try {
-      const verifyRes = await fetch(rawActionLink, { redirect: 'manual' });
-      const location = verifyRes.headers.get('location');
-      if (location) {
-        if (location.includes('#')) {
-          resetUrl = `${publicOrigin}/reset-password${location.substring(location.indexOf('#'))}`;
-        } else if (location.includes('?')) {
-          resetUrl = `${publicOrigin}/reset-password${location.substring(location.indexOf('?'))}`;
+      const parsedAction = new URL(rawActionLink);
+      const parsedSupabase = configuredSupabaseUrl ? new URL(configuredSupabaseUrl) : null;
+      if (parsedSupabase && parsedAction.origin === parsedSupabase.origin && (parsedAction.protocol === 'https:' || parsedAction.protocol === 'http:')) {
+        const verifyRes = await fetch(rawActionLink, { redirect: 'manual' });
+        const location = verifyRes.headers.get('location');
+        if (location) {
+          if (location.includes('#')) {
+            resetUrl = `${publicOrigin}/reset-password${location.substring(location.indexOf('#'))}`;
+          } else if (location.includes('?')) {
+            resetUrl = `${publicOrigin}/reset-password${location.substring(location.indexOf('?'))}`;
+          }
         }
       }
     } catch (err) {
@@ -287,8 +312,7 @@ adminUsersRouter.post('/users/:userId/reset-password', async (req: express.Reque
     }
 
     return res.json(successResponse({ 
-      message: `Password reset instructions dispatched to ${cleanEmail}.`,
-      reset_url: resetUrl
+      message: `Password reset instructions dispatched to ${cleanEmail}.`
     }));
   } catch (err: any) {
     return res.status(500).json(successResponse(null, { error: err.message }));
@@ -509,14 +533,16 @@ adminUsersRouter.post('/actions', async (req: express.Request, res: express.Resp
     } else if (action === 'verify_services') {
       const dbProbe = await checkSupabaseReachable();
       const catalog = arrowFlightEngine.getCatalog();
-      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+      const llmCatalog = llmRouter.getProviderCatalog();
       details = {
         supabaseConfigured: dbProbe.configured,
         supabaseReachable: dbProbe.reachable,
-        geminiConfigured,
+        freeOpenSourceLlmConfigured: llmCatalog.isAnyConfigured,
+        activeLlmProvider: llmCatalog.activeProvider,
+        activeLlmModel: llmCatalog.activeModel,
         arrowTablesLoaded: Array.isArray(catalog) ? catalog.length : 0,
       };
-      summary = `Verified services: Database ${dbProbe.reachable ? 'reachable' : 'offline/local mode'}, Gemini ${geminiConfigured ? 'configured' : 'not set'}, ${details.arrowTablesLoaded} in-memory Arrow table(s).`;
+      summary = `Verified services: Database ${dbProbe.reachable ? 'reachable' : 'offline/local mode'}, Free Open-Source LLM ${llmCatalog.isAnyConfigured ? `${llmCatalog.activeProvider} (${llmCatalog.activeModel})` : 'not configured'}, ${details.arrowTablesLoaded} in-memory Arrow table(s).`;
     } else if (action === 'audit_rbac') {
       const policies = ServerStateStore.getRolePolicies();
       const users = await AdminUserService.loadAllUsers(adminUser);
@@ -675,21 +701,31 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
     (subscriptions || []).forEach(s => { if (s.user_id) userIds.add(s.user_id); });
     (settings || []).forEach(st => { if (st.user_id) userIds.add(st.user_id); });
 
-    // Core enhancement: Retrieve all authenticated users from auth.users to discover non-synced signups!
+    // Core enhancement: Retrieve all authenticated users from auth.users (Supabase Admin API + direct PostgreSQL)
     const authUsersMap = new Map<string, any>();
     try {
-      const { data: authList, error: authErr } = await supabase.auth.admin.listUsers();
+      const { data: authList, error: authErr } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
       if (!authErr && authList && authList.users) {
-        console.log(`[DIRECTORY SYNC] Loaded ${authList.users.length} accounts from auth.users`);
         (authList.users as any[]).forEach((u: any) => {
           userIds.add(u.id);
           authUsersMap.set(u.id, u);
         });
-      } else if (authErr) {
-        console.warn("[DIRECTORY SYNC] Could not list auth.users during sync:", authErr.message);
       }
-    } catch (err: any) {
-      console.warn("[DIRECTORY SYNC] auth.admin.listUsers exception:", err.message);
+    } catch {
+      // Fall back to direct Postgres auth.users below
+    }
+
+    const pgAuthUsers = await safePgAdminSelect(
+      `SELECT id, email, raw_user_meta_data, created_at, last_sign_in_at, email_confirmed_at
+       FROM auth.users ORDER BY created_at DESC LIMIT 1000`
+    );
+    for (const u of pgAuthUsers) {
+      if (u?.id) {
+        userIds.add(u.id);
+        if (!authUsersMap.has(u.id)) {
+          authUsersMap.set(u.id, { ...u, user_metadata: u.raw_user_meta_data || {} });
+        }
+      }
     }
 
     let repairedProfiles = 0;
@@ -710,11 +746,12 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
 
       const hasUser = (usersList || []).some(u => u.id === uid);
       if (!hasUser) {
+        const isBootstrapAdmin = isConfiguredAdminEmail(email);
         await supabase.from('users').upsert({
           id: uid,
           email,
-          role: (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') ? 'superadmin' : 'user',
-          plan: (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') ? 'enterprise' : 'free',
+          role: isBootstrapAdmin ? 'superadmin' : 'user',
+          plan: isBootstrapAdmin ? 'enterprise' : 'free',
           is_active: true,
           updated_at: new Date().toISOString()
         }, { onConflict: 'id' });
@@ -723,12 +760,13 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
 
       const hasProfile = (profiles || []).some(p => p.user_id === uid || p.id === uid);
       if (!hasProfile) {
+        const isBootstrapAdmin = isConfiguredAdminEmail(email);
         await supabase.from('profiles').upsert({
           user_id: uid,
           full_name: fullName,
           avatar_url: authUser?.user_metadata?.avatar_url || '',
           company: authUser?.user_metadata?.company || 'Vivexa HQ',
-          role: (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') ? 'Super Admin' : 'Analyst',
+          role: isBootstrapAdmin ? 'Super Admin' : 'Analyst',
           country: 'India',
           language: 'en',
           timezone: 'Asia/Kolkata',
@@ -826,7 +864,7 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
           await supabase.from('workspace_members').insert({
             workspace_id: wsId,
             user_id: uid,
-            role: (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') ? 'owner' : 'member',
+            role: isConfiguredAdminEmail(email) ? 'owner' : 'member',
             status: 'active'
           });
           repairedMemberships++;
@@ -837,7 +875,7 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
       if (!hasSub) {
         await supabase.from('subscriptions').insert({
           user_id: uid,
-          plan_id: (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') ? 'enterprise' : 'free',
+          plan_id: isConfiguredAdminEmail(email) ? 'enterprise' : 'free',
           status: 'active',
           renews_at: new Date(Date.now() + 365*24*60*60*1000).toISOString()
         });
@@ -930,7 +968,59 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
   }
 });
 
-// 11. GET /api/v1/admin/stats - Global Enterprise Command Center Statistics
+// 11. GET /api/v1/admin/projects - Global Admin Projects Directory (PostgreSQL + Supabase)
+adminUsersRouter.get('/projects', async (req: express.Request, res: express.Response) => {
+  try {
+    const callerToken = extractBearerToken(req);
+    const scoped = AdminUserService.getUserScopedClient(callerToken);
+    const [sbRes, scRes, pgRows] = await Promise.all([
+      Promise.resolve(supabase.from('projects').select('*').order('created_at', { ascending: false }))
+        .then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+        .catch(() => []),
+      scoped
+        ? Promise.resolve(scoped.from('projects').select('*').order('created_at', { ascending: false }))
+            .then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+            .catch(() => [])
+        : Promise.resolve([]),
+      safePgAdminSelect('SELECT * FROM public.projects ORDER BY created_at DESC LIMIT 1000'),
+    ]);
+    const byId = new Map<string, any>();
+    for (const row of [...pgRows, ...scRes, ...sbRes]) {
+      if (row?.id) byId.set(row.id, { ...(byId.get(row.id) || {}), ...row });
+    }
+    return res.json(successResponse(Array.from(byId.values())));
+  } catch (err: any) {
+    return res.status(500).json(successResponse(null, { error: err.message }));
+  }
+});
+
+// 12. GET /api/v1/admin/datasets - Global Admin Datasets Directory (PostgreSQL + Supabase)
+adminUsersRouter.get('/datasets', async (req: express.Request, res: express.Response) => {
+  try {
+    const callerToken = extractBearerToken(req);
+    const scoped = AdminUserService.getUserScopedClient(callerToken);
+    const [sbRes, scRes, pgRows] = await Promise.all([
+      Promise.resolve(supabase.from('datasets').select('*').order('created_at', { ascending: false }))
+        .then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+        .catch(() => []),
+      scoped
+        ? Promise.resolve(scoped.from('datasets').select('*').order('created_at', { ascending: false }))
+            .then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+            .catch(() => [])
+        : Promise.resolve([]),
+      safePgAdminSelect('SELECT * FROM public.datasets ORDER BY created_at DESC LIMIT 1000'),
+    ]);
+    const byId = new Map<string, any>();
+    for (const row of [...pgRows, ...scRes, ...sbRes]) {
+      if (row?.id) byId.set(row.id, { ...(byId.get(row.id) || {}), ...row });
+    }
+    return res.json(successResponse(Array.from(byId.values())));
+  } catch (err: any) {
+    return res.status(500).json(successResponse(null, { error: err.message }));
+  }
+});
+
+// 13. GET /api/v1/admin/stats - Global Enterprise Command Center Statistics
 adminUsersRouter.get('/stats', async (req: express.Request, res: express.Response) => {
   try {
     const adminUser = (req as any).user;
@@ -938,7 +1028,7 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       return res.status(403).json(successResponse(null, { error: 'Forbidden: Requires Super Administrator privileges.' }));
     }
 
-    // Helper to safely execute any Supabase or PromiseLike query without type errors or crashing
+    const callerToken = extractBearerToken(req);
     const safeQuery = async (queryPromise: any) => {
       try {
         const result = await queryPromise;
@@ -948,8 +1038,8 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       }
     };
 
-    // Run queries in parallel with individual error catch guards
     const [
+      allUsers,
       totalUsersRes,
       activeUsersRes,
       workspaceInvitationsRes,
@@ -960,8 +1050,14 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       datasetsSizeRes,
       aiConversationsRes,
       apiKeysRes,
-      reportsRes
+      reportsRes,
+      pgProjects,
+      pgDatasets,
+      pgWorkspaces,
+      pgOrgs,
+      pgReports
     ] = await Promise.all([
+      AdminUserService.loadAllUsers(adminUser, callerToken),
       safeQuery(supabase.from('profiles').select('*', { count: 'exact', head: true })),
       safeQuery(supabase.from('profiles').select('status, updated_at, role')),
       safeQuery(supabase.from('workspace_invitations').select('id, status')),
@@ -972,27 +1068,30 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       safeQuery(supabase.from('datasets').select('size_bytes')),
       safeQuery(supabase.from('ai_conversations').select('*', { count: 'exact', head: true })),
       safeQuery(supabase.from('api_keys').select('*', { count: 'exact', head: true })),
-      safeQuery(supabase.from('reports').select('*', { count: 'exact', head: true }))
+      safeQuery(supabase.from('reports').select('*', { count: 'exact', head: true })),
+      safePgAdminSelect('SELECT id FROM public.projects'),
+      safePgAdminSelect('SELECT id, size_bytes FROM public.datasets'),
+      safePgAdminSelect('SELECT id FROM public.workspaces'),
+      safePgAdminSelect('SELECT id FROM public.organizations'),
+      safePgAdminSelect('SELECT id FROM public.reports')
     ]);
 
-    // Compute metrics with robust fallbacks
     const activeUsersData = activeUsersRes.data;
-    const totalUsers = totalUsersRes.count || activeUsersData?.length || 0;
-    
-    const activeUsersCount = activeUsersData 
-      ? activeUsersData.filter((p: any) => p.status === 'active').length 
-      : 0;
-    const activeUsers = activeUsersCount;
+    const totalUsers = Math.max(allUsers.length, totalUsersRes.count || 0, activeUsersData?.length || 0);
+    const activeUsers = Math.max(
+      allUsers.filter((u) => u.status !== 'suspended' && u.status !== 'inactive').length,
+      activeUsersData ? activeUsersData.filter((p: any) => p.status === 'active').length : 0
+    );
+    const monthlyActiveUsers = Math.max(
+      allUsers.filter((u) => {
+        const limitDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        return new Date(u.last_activity || u.last_login || u.created_at) >= limitDate;
+      }).length,
+      activeUsersData
+        ? activeUsersData.filter((p: any) => new Date(p.updated_at) >= new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).length
+        : 0
+    );
 
-    const monthlyActiveUsersCount = activeUsersData
-      ? activeUsersData.filter((p: any) => {
-          const limitDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-          return new Date(p.updated_at) >= limitDate;
-        }).length
-      : 0;
-    const monthlyActiveUsers = monthlyActiveUsersCount;
-
-    // Dynamic Invitation Service Detection
     let pendingInvitations: any = 0;
     if (workspaceInvitationsRes.error) {
       const errCode = workspaceInvitationsRes.error.code;
@@ -1008,27 +1107,25 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       pendingInvitations = "Invitation service not configured";
     }
 
-    const organizations = organizationsRes.data?.length || 0;
-    const workspaces = workspacesRes.data?.length || 0;
+    const organizations = Math.max(organizationsRes.data?.length || 0, pgOrgs.length);
+    const workspaces = Math.max(workspacesRes.data?.length || 0, pgWorkspaces.length);
+    const adminAccounts = Math.max(
+      allUsers.filter((u) => ['super admin', 'admin', 'owner'].includes((u.role || '').toLowerCase())).length,
+      activeUsersData ? activeUsersData.filter((p: any) => p.role === 'Super Admin' || p.role === 'Admin' || p.role === 'CTO').length : 0
+    );
 
-    const adminAccountsCount = activeUsersData
-      ? activeUsersData.filter((p: any) => p.role === 'Super Admin' || p.role === 'Admin' || p.role === 'CTO').length
-      : 0;
-    const adminAccounts = adminAccountsCount;
-
-    const datasetsSizeData = datasetsSizeRes.data;
-    const totalStorageBytes = datasetsSizeData
-      ? datasetsSizeData.reduce((acc: number, d: any) => acc + (d.size_bytes || 0), 0)
-      : 0;
+    const sbDatasetBytes = (datasetsSizeRes.data || []).reduce((acc: number, d: any) => acc + (Number(d.size_bytes) || 0), 0);
+    const pgDatasetBytes = pgDatasets.reduce((acc: number, d: any) => acc + (Number(d.size_bytes) || 0), 0);
+    const totalStorageBytes = Math.max(sbDatasetBytes, pgDatasetBytes);
     const storageUsageGB = totalStorageBytes / (1024 * 1024 * 1024);
 
     const aiUsage = aiConversationsRes.count || 0;
     const apiUsage = apiKeysRes.count || 0;
-    const reports = reportsRes.count || 0;
-    const projects = projectsRes.count || 0;
-    const datasets = datasetsRes.count || 0;
+    const reports = Math.max(reportsRes.count || 0, pgReports.length);
+    const projects = Math.max(projectsRes.count || 0, pgProjects.length);
+    const datasets = Math.max(datasetsRes.count || 0, pgDatasets.length);
 
-    const stats = {
+    return res.json(successResponse({
       totalUsers,
       activeUsers,
       monthlyActiveUsers,
@@ -1042,9 +1139,7 @@ adminUsersRouter.get('/stats', async (req: express.Request, res: express.Respons
       reports,
       projects,
       datasets
-    };
-
-    return res.json(successResponse(stats));
+    }));
   } catch (err: any) {
     console.error("Admin stats error:", err);
     return res.status(500).json(successResponse(null, { error: err.message }));

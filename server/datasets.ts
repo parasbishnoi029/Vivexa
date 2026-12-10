@@ -2,7 +2,7 @@ import express from "express";
 import multer from "multer";
 import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { checkDatasetUploadLimit } from "./limits";
 
 const upload = multer({ limits: { fileSize: 100 * 1024 * 1024 } });
@@ -126,30 +126,20 @@ datasetsRouter.post('/upload', upload.single("file"), async (req, res) => {
           parsedCols = parsed.meta.fields ? parsed.meta.fields.length : Object.keys(parsed.data[0] as object || {}).length;
         }
       } else if (['xlsx', 'xls', 'ods'].includes(fileExt)) {
-        const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-        const firstSheet = workbook.SheetNames[0];
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(req.file.buffer as any);
+        const firstSheet = workbook.worksheets[0];
         if (firstSheet) {
-          const sheet = workbook.Sheets[firstSheet];
-          const jsonArrObj = XLSX.utils.sheet_to_json(sheet) as Record<string, any>[];
-          if (jsonArrObj.length > 0) {
-            parsedRows = jsonArrObj.length;
-            parsedCols = Object.keys(jsonArrObj[0] || {}).length;
-          }
-          
-          const gridArr = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null }) as any[][];
-          if (gridArr && gridArr.length > 0) {
-            let maxCols = 0;
-            let nonBlankRows = 0;
-            for (const row of gridArr) {
-              if (Array.isArray(row)) {
-                const nonBlank = row.filter(c => c !== null && c !== undefined && String(c).trim() !== "").length;
-                if (nonBlank > 0) nonBlankRows++;
-                maxCols = Math.max(maxCols, row.length);
-              }
-            }
-            if (parsedRows === 0) parsedRows = Math.max(0, nonBlankRows - 1);
-            if (parsedCols === 0) parsedCols = maxCols;
-          }
+          let maxCols = 0;
+          let nonBlankRows = 0;
+          firstSheet.eachRow({ includeEmpty: false }, (row) => {
+            const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+            const nonBlank = vals.filter(c => c !== null && c !== undefined && String(c).trim() !== "").length;
+            if (nonBlank > 0) nonBlankRows++;
+            maxCols = Math.max(maxCols, vals.length);
+          });
+          parsedRows = Math.max(0, nonBlankRows - 1);
+          parsedCols = maxCols;
         }
       } else if (['json', 'jsonl'].includes(fileExt)) {
         const jsonText = req.file.buffer.toString('utf-8');

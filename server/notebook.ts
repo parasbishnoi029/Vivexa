@@ -2,10 +2,20 @@ import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
-import { GoogleGenAI, Type } from "@google/genai";
+import { llmRouter, LLMProviderType } from "./services/llmRouter";
 import { enforceAiQuotaMiddleware } from "./limits";
 import { SandboxExecutionEngine } from "./services/SandboxExecutionEngine";
 import { E2BExecutionConnector } from "./services/E2BExecutionConnector";
+import { isUserAdmin } from "./utils/rbac";
+
+const Type = {
+  OBJECT: "object",
+  STRING: "string",
+  NUMBER: "number",
+  INTEGER: "integer",
+  BOOLEAN: "boolean",
+  ARRAY: "array",
+} as const;
 
 export const notebookRouter = express.Router();
 
@@ -50,7 +60,7 @@ notebookRouter.post('/run', async (req, res) => {
 
       // Security: Strict multi-tenant isolation check
       const isOwner = ds.user_id === user.id;
-      const isAdmin = user.email === 'parasbishnoi012@gmail.com' || user.email === 'info.vivexa@gmail.com';
+      const isAdmin = isUserAdmin(user);
       let hasAccess = isOwner || isAdmin || ds.is_public;
 
       if (!hasAccess && ds.workspace_id) {
@@ -71,11 +81,17 @@ notebookRouter.post('/run', async (req, res) => {
 
       if (ds.storage_path) {
         datasetName = ds.name || "active_dataset.csv";
-        const tempDir = path.join(process.cwd(), 'temp_data');
+        const tempDir = path.resolve(process.cwd(), 'temp_data');
         if (!fs.existsSync(tempDir)) {
           fs.mkdirSync(tempDir, { recursive: true });
         }
-        datasetPath = path.join(tempDir, `${datasetId}_${datasetName}`);
+        const safeDatasetId = path.basename(String(datasetId || 'ds')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'ds';
+        const safeDatasetName = path.basename(String(datasetName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'active_dataset.csv';
+        const resolvedDatasetPath = path.resolve(tempDir, `${safeDatasetId}_${safeDatasetName}`);
+        if (!resolvedDatasetPath.startsWith(tempDir + path.sep)) {
+          return res.status(400).json(successResponse(null, { error: 'Invalid dataset file path.' }));
+        }
+        datasetPath = resolvedDatasetPath;
 
         if (!fs.existsSync(datasetPath)) {
           const { data: fileData, error: downloadError } = await supabase.storage
@@ -148,7 +164,8 @@ notebookRouter.post('/run', async (req, res) => {
       images: executionResult.images || [],
       variables: executionResult.variables || {},
       error: executionResult.error || null,
-      metrics: executionResult.metrics
+      metrics: executionResult.metrics,
+      useClientPyodide: executionResult.metrics?.sandboxTier === "Pyodide-Browser-WASM-Required"
     }));
 
   } catch (err: any) {
@@ -202,58 +219,59 @@ notebookRouter.post('/copilot', enforceAiQuotaMiddleware, async (req, res) => {
   }
 
   const headerKey = req.headers['x-custom-ai-key'] as string;
-  const apiKey = (headerKey && headerKey.trim().length > 5)
+  const userSuppliedFreeKey = (headerKey && headerKey.trim().length > 5)
     ? headerKey.trim()
     : (customApiKey && customApiKey.trim().length > 5)
     ? customApiKey.trim()
-    : process.env.GEMINI_API_KEY;
+    : undefined;
 
-  if (!apiKey) {
+  // Detect free open-source provider from optional user-supplied free key prefix
+  let inferredProvider: LLMProviderType = "AUTO";
+  if (userSuppliedFreeKey) {
+    if (userSuppliedFreeKey.startsWith("gsk_")) {
+      inferredProvider = "GROQ_FREE";
+    } else if (userSuppliedFreeKey.startsWith("sk-or-")) {
+      inferredProvider = "OPENROUTER_FREE";
+    } else if (userSuppliedFreeKey.startsWith("hf_")) {
+      inferredProvider = "HUGGINGFACE_FREE";
+    } else {
+      return res.status(400).json(successResponse(null, {
+        error: "Only free open-source API keys are accepted: Groq (gsk_...), OpenRouter :free (sk-or-...), or Hugging Face (hf_...). Or leave blank to use the server's free open-source provider / local Ollama."
+      }));
+    }
+  } else if (!llmRouter.hasConfiguredFreeProvider()) {
     return res.status(400).json(successResponse(null, {
-      error: 'No Gemini API key available. Please provide a custom API key in Copilot settings or configure process.env.GEMINI_API_KEY.'
+      error: "No free open-source LLM provider configured. Provide a free Groq (gsk_), OpenRouter (sk-or-), or Hugging Face (hf_) key, or configure GROQ_API_KEY / OPENROUTER_API_KEY / HF_API_KEY / OLLAMA_HOST on the server."
     }));
   }
 
-  const aiClient = new GoogleGenAI({
-    apiKey: apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
-
-  const rawCandidates = [
-    preferredModel,
-    'gemini-3.1-flash-lite',
-    'gemini-flash-latest',
-    'gemini-3.6-flash',
-    'gemini-3.1-pro-preview'
-  ].filter(Boolean) as string[];
-  const candidateModels = Array.from(new Set(rawCandidates));
-
   async function callGenAI(contents: string, responseSchema?: any) {
-    let lastError: any = null;
-    for (const modelName of candidateModels) {
-      try {
-        console.log(`[Notebook Copilot] Invoking model '${modelName}' for mode '${mode}'`);
-        const config: any = { temperature: 0.2 };
-        if (responseSchema) {
-          config.responseMimeType = "application/json";
-          config.responseSchema = responseSchema;
-        }
-        const resp = await aiClient.models.generateContent({
-          model: modelName,
-          contents,
-          config
-        });
-        return { text: resp.text || "", usedModel: modelName };
-      } catch (err: any) {
-        console.warn(`[Notebook Copilot Fallback] Model '${modelName}' failed: ${err.message}. Trying next candidate...`);
-        lastError = err;
-      }
-    }
-    throw lastError || new Error("All Gemini model candidates failed.");
+    const isJson = Boolean(responseSchema);
+    const systemInstruction = isJson
+      ? `Respond with ONLY valid JSON matching this schema (no markdown fences):\n${JSON.stringify(responseSchema)}`
+      : undefined;
+
+    const resp = await llmRouter.generateCompletion({
+      provider: inferredProvider,
+      modelName:
+        typeof preferredModel === "string" &&
+        preferredModel.trim() &&
+        !preferredModel.toLowerCase().includes("gemini") &&
+        !preferredModel.toLowerCase().includes("gpt-4") &&
+        !preferredModel.toLowerCase().includes("gpt-3.5") &&
+        !preferredModel.toLowerCase().includes("gpt-5") &&
+        !preferredModel.toLowerCase().includes("claude")
+          ? preferredModel.trim()
+          : undefined,
+      prompt: contents,
+      systemInstruction,
+      jsonMode: isJson,
+      temperature: 0.2,
+      customApiKey: userSuppliedFreeKey,
+    });
+
+    console.log(`[Notebook Copilot] Succeeded via ${resp.provider} (${resp.model}) for mode '${mode}'`);
+    return { text: resp.text || "", usedModel: `${resp.provider}:${resp.model}` };
   }
 
   try {

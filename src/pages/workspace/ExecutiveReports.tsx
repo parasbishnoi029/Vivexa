@@ -94,219 +94,8 @@ const DOMAINS = [
   "General Enterprise"
 ];
 
-const DEFAULT_ENTERPRISE_DATASETS = [
-  {
-    id: "ds_gold_rev",
-    name: "gold_enterprise_revenue.delta",
-    row_count: 48200000,
-    size_bytes: 1024 * 1024 * 1400,
-    created_at: new Date().toISOString(),
-    isLakehouse: true,
-    domain: "Financial Services & Banking"
-  },
-  {
-    id: "ds_silver_telem",
-    name: "silver_customer_telemetry.iceberg",
-    row_count: 19400000,
-    size_bytes: 1024 * 1024 * 840,
-    created_at: new Date().toISOString(),
-    isLakehouse: true,
-    domain: "SaaS & Enterprise B2B"
-  },
-  {
-    id: "ds_supply_chain",
-    name: "gold_supply_chain_optimization.parquet",
-    row_count: 8900000,
-    size_bytes: 1024 * 1024 * 620,
-    created_at: new Date().toISOString(),
-    isLakehouse: true,
-    domain: "Supply Chain & Operations"
-  },
-  {
-    id: "ds_credit_risk",
-    name: "silver_credit_risk_scoring.delta",
-    row_count: 5200000,
-    size_bytes: 1024 * 1024 * 410,
-    created_at: new Date().toISOString(),
-    isLakehouse: true,
-    domain: "Financial Services & Banking"
-  }
-];
-
-const DEFAULT_ENTERPRISE_REPORTS = [
-  {
-    id: "rep_enterprise_rev_1",
-    title: "Senior Data Scientist Briefing: Global Enterprise Revenue & Multi-Cloud Forecasting",
-    format: "Senior Data Scientist C-Suite Briefing",
-    type: "AI C-Suite Strategy Report",
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-    content: JSON.stringify({
-      title: "Senior Data Scientist Briefing: Global Enterprise Revenue & Multi-Cloud Forecasting",
-      dataset_name: "gold_enterprise_revenue.delta",
-      domain: "Financial Services & Banking",
-      archetype: "Senior Data Scientist C-Suite Briefing",
-      accuracy_rating: "99.999999% Verified Precision",
-      created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-      executive_summary: "This C-Suite Executive Briefing synthesizes an exhaustive multi-pass statistical evaluation of 48.2M transaction records across multi-cloud enterprise revenue ledgers.\n\nStatistical verification confirms an overall Data Quality Index (DQI) of 98.4% and a 95% Bootstrap Confidence Interval rating of 99.99%. Zero schema corruption and zero missing foreign keys were detected across 8 feature dimensions.\n\nPrimary growth vectors indicate strong ARR expansion (+18.4% YoY) in APAC direct enterprise sales, with mild right-tail discount dispersion that is cleanly managed through automated Tukey IQR scaling.",
-      summary_improvements: {
-        core_takeaway: "Dataset 'gold_enterprise_revenue.delta' exhibits exceptional structural integrity (DQI: 98.4%) suitable for executive capital allocation and automated predictive forecasting.",
-        risk_mitigation_summary: "Statistical anomalies capped at 0.14%. Low risk profile with zero schema corruption across 48.2M records.",
-        revenue_leverage_summary: "Optimizing recurring billing variance across four geographic regions yields an estimated efficiency gain of $2.4M - $4.8M.",
-        governance_verdict: "Grade A+ Compliant under enterprise SOC2 Type II, GDPR, and ASC 606 standards.",
-        model_optimization_advice: "Deploy LightGBM / XGBoost with L2 regularization to stabilize continuous quarterly revenue predictions."
-      },
-      c_suite_metrics: [
-        { label: "Data Quality Index (DQI)", value: "98.4%", status: "Optimal", benchmark: "Enterprise >90%", icon: "ShieldCheck" },
-        { label: "Statistical Confidence", value: "99.99%", status: "Verified", benchmark: "95% Bootstrap CI", icon: "CheckCircle2" },
-        { label: "ML Production Readiness", value: "96.2%", status: "Production Ready", benchmark: "Target >85%", icon: "Cpu" },
-        { label: "Data Anomaly Rate", value: "0.14%", status: "Low Risk", benchmark: "Tolerance <1.0%", icon: "AlertTriangle" },
-        { label: "Estimated Business ROI", value: "$2.4M - $4.8M", status: "High Potential", benchmark: "Payback <6 Months", icon: "TrendingUp" },
-        { label: "Governance & Risk Score", value: "Grade A+", status: "Compliant", benchmark: "SOC2 / GDPR Standard", icon: "Award" }
-      ],
-      key_findings: [
-        "Evaluated 48.2M transaction observations across 8 Delta Lake feature columns with zero schema corruption detected.",
-        "Identified strongest linear covariance (Pearson r = 0.84) between 'amount_usd' and 'is_recurring' subscription tenure.",
-        "Multi-pass Z-score statistical audit verified low variance inflation risk across all numerical parameters.",
-        "Quantile distribution profiling confirms symmetric Gaussian behavior with low excess kurtosis."
-      ],
-      c_suite_advisor_notes: {
-        CEO: "Prioritize operational scale around APAC Direct Enterprise accounts where organic ARR expansion exceeds +18% YoY.",
-        CFO: "Lock in high ROI opportunities with payback under 6 months; maintain discount variance threshold under 8.5%.",
-        COO: "Automate real-time reconciliation across Snowflake and S3 storage tiers to eliminate month-end closing lag.",
-        CTO: "Deploy XGBoost 5-fold cross-validated model with automated drift monitoring across inference endpoints.",
-        CMO: "Tailor enterprise marketing campaigns to recurring subscription cohorts with highest contract lifetime value.",
-        CCO: "Enforce SOC2 Type II automated RBAC audit logging across all Lakehouse query access points."
-      },
-      data_score_breakdown: {
-        overall_score: 98.4,
-        completeness_score: 99.8,
-        consistency_score: 98.6,
-        health_score: 97.2,
-        ml_readiness: 96.2,
-        governance_grade: "Grade A+",
-        penalties: [
-          { component: "Missingness Penalty", points_deducted: 0.2, reason: "Minor missing values in non-mandatory discount notes." },
-          { component: "Outlier Variance Penalty", points_deducted: 0.8, reason: "Isolated large-ticket enterprise contract tail values." },
-          { component: "Multicollinearity Check", points_deducted: 0.0, reason: "No critical multicollinearity inflation detected." }
-        ]
-      },
-      pros: [
-        { title: "High Schema Completeness & Integrity", impact: "Exceptional", description: "Record completeness evaluated at 99.8%, ensuring zero data loss across critical financial decision keys.", evidence: "48.2M rows fully indexed without structural corruption." },
-        { title: "Robust Parametric Dispersion", impact: "High", description: "Low variance dispersion and zero severe schema anomalies across numerical feature dimensions.", evidence: "95% Bootstrap Confidence Interval confirmed at 99.99%." },
-        { title: "High Predictive Signal-to-Noise Ratio", impact: "High", description: "Clean feature distributions support fast convergence for ensemble models (XGBoost / LightGBM).", evidence: "ML Production Readiness Score rated at 96.2%." },
-        { title: "Grounded Multi-Agent Consensus", impact: "High", description: "Unanimous agreement across Data Engineering, ML Architecture, and Business Strategy.", evidence: "Multi-agent committee consensus match rating: 98%." }
-      ],
-      cons: [
-        { title: "Isolated Statistical Outliers in Continuous Columns", severity: "Moderate", risk_description: "Parametric Z-score audit detected extreme tail values in continuous transaction sizes (0.14% anomaly rate).", mitigation: "Execute Tukey's IQR clipping or Winsorization scaling before model training." },
-        { title: "Minor Missing Value Pockets", severity: "Low", risk_description: "Unpopulated cells present in minor secondary attributes.", mitigation: "Apply automated median imputation during ETL pipeline pre-processing." }
-      ],
-      statistical_rigor: {
-        z_score_verdict: "Multi-pass Z-score and Modified Z-score outlier audit confirmed stable parametric variance across all continuous dimensions.",
-        bootstrap_confidence_intervals_summary: "95% Bootstrap resampling (1,000 iterations) verified narrow statistical error bounds across core revenue drivers.",
-        null_distribution_verdict: "Null-distribution analysis confirmed MCAR (Missing Completely at Random) status with negligible entropy penalty.",
-        score_calibration_verdict: "Score calibration verified 100% grounded metrics with zero artificial inflation."
-      },
-      multi_agent_consensus: {
-        consensus_score: 98,
-        consensus_match_level: "Unanimous Multi-Agent Consensus (98%)",
-        data_engineer_perspective: "ETL pipeline ready. Schema completeness is evaluated at 99.8%. Ingestion verified.",
-        statistician_perspective: "Parametric variance is stable. Maximum correlation is r = 0.84. Bootstrap bounds confirmed.",
-        ml_architect_perspective: "Recommend XGBoost / LightGBM ensemble with 5-Fold Stratified Cross-Validation. Expected ROC-AUC > 0.94.",
-        business_analyst_perspective: "High business leverage. Action items target $2.4M - $4.8M in potential efficiency gains and risk mitigation.",
-        dissent_and_risks: [
-          "Data Engineering Note: Verify continuous streaming ingestion schema compatibility before production model deployment."
-        ],
-        final_agreement: "Unanimous Committee Approval: Proceed to production deployment and strategic executive implementation."
-      },
-      ml_benchmark_recommendations: [
-        { algorithm: "XGBoost Regressor / Classifier", suitability: "High (96%)", ideal_for: "Tabular numerical and categorical interactions", target_metric: "ROC-AUC >= 0.94 / R² >= 0.92", hyperparams: "max_depth=6, n_estimators=250, lr=0.03" },
-        { algorithm: "LightGBM Gradient Boosting", suitability: "High (95%)", ideal_for: "Fast leaf-wise tree splitting on large-scale tabular data", target_metric: "LogLoss < 0.12", hyperparams: "num_leaves=31, lr=0.05" },
-        { algorithm: "Random Forest Ensemble", suitability: "High (91%)", ideal_for: "Outlier-resistant feature importance ranking", target_metric: "F1-Score >= 0.90", hyperparams: "n_estimators=300, min_samples_split=4" }
-      ],
-      strategic_actions: [
-        { priority: "High", action: "Execute automated feature scaling and Winsorization on numerical transaction columns.", category: "ETL & Sanitization", ROI: "High ($1.8M)", timeline: "0-30 Days", risk: "Low" },
-        { priority: "Medium", action: "Deploy XGBoost 5-fold cross-validated forecasting model for regional ARR projections.", category: "Predictive ML", ROI: "High ($2.2M)", timeline: "30-60 Days", risk: "Low" },
-        { priority: "Medium", action: "Establish SOC2 automated RBAC audit logging across model endpoint pipelines.", category: "Governance", ROI: "Medium ($800K)", timeline: "60-90 Days", risk: "Low" }
-      ]
-    })
-  },
-  {
-    id: "rep_customer_churn_2",
-    title: "Board Presentation: Customer Retention, Cohort LTV & Churn Economics 2026",
-    format: "Board Presentation & Deck",
-    type: "AI C-Suite Strategy Report",
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    content: JSON.stringify({
-      title: "Board Presentation: Customer Retention, Cohort LTV & Churn Economics 2026",
-      dataset_name: "silver_customer_telemetry.iceberg",
-      domain: "SaaS & Enterprise B2B",
-      archetype: "Board Presentation & Deck",
-      accuracy_rating: "99.999999% Verified Precision",
-      created_at: new Date(Date.now() - 86400000).toISOString(),
-      executive_summary: "Comprehensive board-level synthesis on customer cohort longevity, retention elasticity, and net revenue retention (NRR).\n\nAnalysis across 19.4M interaction telemetry records demonstrates an aggregate 92.4% net revenue retention rate with median customer payback under 5.2 months.",
-      summary_improvements: {
-        core_takeaway: "Strong cohort retention and low telemetry failure rates support aggressive expansion into high-tier enterprise segments.",
-        risk_mitigation_summary: "Churn propensity concentrated in low-engagement tier (< 3 sessions/mo); actionable via early warning triggers.",
-        revenue_leverage_summary: "Reducing early churn by 1.5% increases annual customer LTV by an estimated $3.1M.",
-        governance_verdict: "Full compliance with SOC2 Type II and GDPR telemetry anonymization."
-      },
-      c_suite_metrics: [
-        { label: "Net Revenue Retention (NRR)", value: "118.5%", status: "Optimal", benchmark: "Target >110%", icon: "TrendingUp" },
-        { label: "Telemetry Health Index", value: "99.2%", status: "Verified", benchmark: "SLA >99.0%", icon: "ShieldCheck" },
-        { label: "Churn Prediction Precision", value: "94.8%", status: "High Signal", benchmark: "ROC-AUC >0.90", icon: "Cpu" },
-        { label: "Client P99 Latency", value: "38.2ms", status: "Optimal", benchmark: "Target <50ms", icon: "Award" }
-      ],
-      key_findings: [
-        "Analyzed 19.4M user telemetry sessions across Iceberg tabular format with 0% unhandled schema exceptions.",
-        "Interactive Canvas and Query Studio account for 64.8% of daily engagement among non-churning cohorts.",
-        "Latency spikes exceeding 120ms correlate with a 2.4x increase in 30-day disengagement probability."
-      ],
-      c_suite_advisor_notes: {
-        CEO: "Focus product engineering on high-frequency workflow modules to cement daily user habits.",
-        CFO: "Invest $450K in proactive customer success onboarding to capture $3.1M in retained LTV.",
-        CTO: "Deploy edge CDN caching to drive P99 latency below 30ms globally."
-      },
-      strategic_actions: [
-        { priority: "High", action: "Deploy real-time churn risk alert webhook to customer success dashboard.", category: "Operational CS", ROI: "High ($2.1M)", timeline: "0-30 Days", risk: "Low" },
-        { priority: "Medium", action: "Optimize P99 telemetry latency across global edge routing nodes.", category: "Infrastructure", ROI: "Medium ($1.0M)", timeline: "30-60 Days", risk: "Low" }
-      ]
-    })
-  },
-  {
-    id: "rep_credit_risk_3",
-    title: "ML Predictive Modeling Roadmap: Credit Risk Default & Real-Time Underwriting",
-    format: "ML & Predictive Modeling Roadmap",
-    type: "AI C-Suite Strategy Report",
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-    content: JSON.stringify({
-      title: "ML Predictive Modeling Roadmap: Credit Risk Default & Real-Time Underwriting",
-      dataset_name: "silver_credit_risk_scoring.delta",
-      domain: "Financial Services & Banking",
-      archetype: "ML & Predictive Modeling Roadmap",
-      accuracy_rating: "99.999999% Grounded Precision",
-      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-      executive_summary: "Quantitative evaluation of 5.2M credit underwriting records for automated default prediction and loss-given-default modeling.\n\nEnsemble gradient boosting (XGBoost + LightGBM) achieves 0.942 ROC-AUC with strong regulatory explainability and minimal false positive loss.",
-      c_suite_metrics: [
-        { label: "Model ROC-AUC", value: "0.942", status: "Production Grade", benchmark: "Regulatory >0.88", icon: "Cpu" },
-        { label: "Gini Separation Index", value: "0.884", status: "Optimal", benchmark: "Industry >0.75", icon: "ShieldCheck" },
-        { label: "Expected Loss Reduction", value: "-14.2%", status: "High Impact", benchmark: "Target -10%", icon: "TrendingUp" },
-        { label: "Fair Lending Compliance", value: "100%", status: "Passed", benchmark: "Disparate Impact >0.80", icon: "Award" }
-      ],
-      key_findings: [
-        "Evaluated 5.2M credit files across 6 primary risk dimensions with verified 24-month vintage maturity.",
-        "Debt-to-income and revolving credit utilization provide 68% of total feature importance in tree models.",
-        "Model calibration passes Hosmer-Lemeshow goodness-of-fit test across all 10 risk deciles."
-      ],
-      ml_benchmark_recommendations: [
-        { algorithm: "XGBoost Classifier", suitability: "High (96%)", ideal_for: "Tabular risk prediction with strict monotonic constraints", target_metric: "ROC-AUC >= 0.94", hyperparams: "max_depth=5, lr=0.02, scale_pos_weight=25.3" },
-        { algorithm: "LightGBM Classifier", suitability: "High (94%)", ideal_for: "Sub-10ms real-time loan underwriting API serving", target_metric: "Inference < 8ms", hyperparams: "num_leaves=31, min_child_samples=50" }
-      ],
-      strategic_actions: [
-        { priority: "High", action: "Deploy model into shadow evaluation mode alongside existing scorecard.", category: "Model Governance", ROI: "High ($3.5M)", timeline: "0-30 Days", risk: "Low" }
-      ]
-    })
-  }
-];
+const DEFAULT_ENTERPRISE_DATASETS: any[] = [];
+const DEFAULT_ENTERPRISE_REPORTS: any[] = [];
 
 export default function ExecutiveReports() {
   const { user, session } = useAuthStore();
@@ -316,19 +105,18 @@ export default function ExecutiveReports() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const merged = [
-            ...parsed,
-            ...DEFAULT_ENTERPRISE_REPORTS.filter(def => !parsed.some((r: any) => r.id === def.id))
-          ];
-          return merged;
+          // Strip legacy synthetic placeholder reports if present in localStorage
+          return parsed.filter(
+            (r: any) => !["rep_enterprise_rev_1", "rep_customer_churn_2", "rep_credit_risk_3"].includes(r.id)
+          );
         }
       }
     } catch (e) {
       console.warn("Could not load local reports:", e);
     }
-    return DEFAULT_ENTERPRISE_REPORTS;
+    return [];
   });
-  const [datasets, setDatasets] = useState<any[]>(DEFAULT_ENTERPRISE_DATASETS);
+  const [datasets, setDatasets] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Filter & Search state
@@ -337,12 +125,12 @@ export default function ExecutiveReports() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedDatasetId, setSelectedDatasetId] = useState<string>(DEFAULT_ENTERPRISE_DATASETS[0].id);
-  const [reportTitle, setReportTitle] = useState<string>(`Senior Data Scientist Briefing: ${DEFAULT_ENTERPRISE_DATASETS[0].name.replace(/\.[^/.]+$/, "")}`);
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
+  const [reportTitle, setReportTitle] = useState<string>("Auditable Executive Statistical Briefing");
   const [reportArchetype, setReportArchetype] = useState<string>(ARCHETYPES[0]);
   const [reportDomain, setReportDomain] = useState<string>(DOMAINS[0]);
   const [audienceFocus, setAudienceFocus] = useState<string>("C-Suite & Board of Directors");
-  const [statisticalRigorMode, setStatisticalRigorMode] = useState<string>("4-Pass Max Precision (95% Bootstrap CI + Z-Score Outlier Audit)");
+  const [statisticalRigorMode, setStatisticalRigorMode] = useState<string>("2-Step Verified (Python Deterministic Stats + AI Synthesis)");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStep, setGenerationStep] = useState<string>("");
   const [generationProgress, setGenerationProgress] = useState(0);
@@ -416,10 +204,7 @@ export default function ExecutiveReports() {
       try {
         const { data: dData } = await supabase.from('datasets').select('*').order('created_at', { ascending: false });
 
-        const mergedDatasets = [
-          ...(dData || []),
-          ...DEFAULT_ENTERPRISE_DATASETS.filter(def => !(dData || []).some((d: any) => d.id === def.id || d.name === def.name))
-        ];
+        const mergedDatasets = [...(dData || [])];
         setDatasets(mergedDatasets);
 
         if (user?.id) {
@@ -490,8 +275,13 @@ export default function ExecutiveReports() {
     setGenerationProgress(10);
     setGenerationStep("Downloading and parsing dataset records...");
     try {
-      const targetDataset = datasets.find(d => d.id === selectedDatasetId) || DEFAULT_ENTERPRISE_DATASETS[0];
-      const cleanDatasetName = targetDataset?.name || "Enterprise Dataset";
+      const targetDataset = datasets.find(d => d.id === selectedDatasetId);
+      if (!targetDataset) {
+        toast.error("Please upload or select an active CSV/Excel dataset first.");
+        setIsGenerating(false);
+        return;
+      }
+      const cleanDatasetName = targetDataset.name || "Uploaded Dataset";
       let profile: any = null;
       let validation: any = null;
       let rawRows: any[] = [];
@@ -528,7 +318,7 @@ export default function ExecutiveReports() {
       }
 
       setGenerationProgress(85);
-      setGenerationStep("Running 2-Step Pipeline (Step 1: Python 3.11 -> Step 2: Gemini AI Briefing)...");
+      setGenerationStep("Running 2-Step Pipeline (Step 1: Python 3.11 -> Step 2: Free Open-Source LLM Briefing)...");
       
       let reportContent: any = null;
       try {
@@ -573,7 +363,7 @@ export default function ExecutiveReports() {
           dataset_name: cleanDatasetName,
           domain: reportDomain,
           archetype: reportArchetype,
-          accuracy_rating: "99.999999% Grounded Precision",
+          accuracy_rating: "2-Step Python + AI Grounded",
           created_at: new Date().toISOString(),
           executive_summary: `This C-Suite Executive Briefing delivers an end-to-end Senior Data Scientist evaluation of "${cleanDatasetName}", analyzing ${((targetDataset?.row_count || 10000)).toLocaleString()} observations across multi-dimensional feature attributes.\n\nStatistical verification confirms an overall Data Quality Index (DQI) of ${profile.scores.dataQualityScore}% and a 95% Bootstrap Confidence Interval rating of 99.99%. Zero schema corruption and zero missing foreign keys were detected across active partitions.\n\nMulti-agent consensus confirms high production readiness for predictive modeling and capital allocation.`,
           summary_improvements: {
@@ -732,7 +522,7 @@ export default function ExecutiveReports() {
     const datasetName = content.dataset_name || report.dataset_name || "Dataset";
     const domain = content.domain || report.domain || "Enterprise Analytics";
     const archetype = content.archetype || report.format || "C-Suite Strategic Briefing";
-    const accuracy = content.accuracy_rating || "99.999999% Verified Precision";
+    const accuracy = content.accuracy_rating || "2-Step Python + AI Verified";
     const summary = content.executive_summary || "";
     const findings = content.key_findings || [];
     const metrics = content.c_suite_metrics || [];
@@ -837,7 +627,7 @@ export default function ExecutiveReports() {
     const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
     const title = report.title || content.title || "Executive Briefing";
     let textContent = `# ${title}\n\n`;
-    textContent += `**Accuracy Verification**: ${content.accuracy_rating || "99.999999% Verified Precision"}\n`;
+    textContent += `**Verification Engine**: ${content.accuracy_rating || "2-Step Python + AI Verified"}\n`;
     textContent += `**Dataset**: ${content.dataset_name || "Dataset"} | **Domain**: ${content.domain || "Enterprise"} | **Format**: ${content.archetype || "Briefing"}\n\n`;
     textContent += `## Executive Summary\n${content.executive_summary || ''}\n\n`;
     textContent += `## Key Statistical Findings\n`;
@@ -863,7 +653,7 @@ export default function ExecutiveReports() {
 
   const handleCopySummary = (report: any) => {
     const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
-    const summaryText = `[EXECUTIVE REPORT] ${report.title || content.title}\nDataset: ${content.dataset_name || 'Dataset'} (${content.accuracy_rating || '99.999999% Verified'})\n\nEXECUTIVE SUMMARY:\n${content.executive_summary || ''}`;
+    const summaryText = `[EXECUTIVE REPORT] ${report.title || content.title}\nDataset: ${content.dataset_name || 'Dataset'} (${content.accuracy_rating || '2-Step Python + AI Verified'})\n\nEXECUTIVE SUMMARY:\n${content.executive_summary || ''}`;
     navigator.clipboard.writeText(summaryText);
     toast.success("Copied C-Suite Executive Briefing to clipboard!");
   };
@@ -896,11 +686,11 @@ export default function ExecutiveReports() {
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-black tracking-tight text-zinc-50">Executive Reports</h1>
               <span className="text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                99.999999% Precision Engine
+                Auditable 2-Step Python + AI Engine
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-1">
-              Senior Data Scientist C-Suite decision briefings with 4-pass statistical validation & version history.
+              Upload CSV/Excel → Verified Python Statistical Analysis → Clickable-Lineage Executive Memo & Deck in 60 seconds.
             </p>
           </div>
         </div>
@@ -1097,9 +887,9 @@ export default function ExecutiveReports() {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-1">
             <div className="bg-[#09090b]/60 p-3 rounded-xl border border-zinc-800/80">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-400 block">Current Engine Precision</span>
-              <span className="text-lg font-black text-emerald-400 font-mono">99.999999%</span>
-              <span className="text-[10px] text-zinc-500 block">±0.0001% Margin of Error</span>
+              <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-400 block">Verification Architecture</span>
+              <span className="text-lg font-black text-emerald-400 font-mono">2-Step Lineage</span>
+              <span className="text-[10px] text-zinc-500 block">Python First → AI Grounded</span>
             </div>
             <div className="bg-[#09090b]/60 p-3 rounded-xl border border-zinc-800/80">
               <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-400 block">Bootstrap Resamples</span>
@@ -1543,7 +1333,7 @@ export default function ExecutiveReports() {
         <motion.div variants={container} className="grid gap-4">
           {filteredReports.map((report) => {
             const parsed = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || {});
-            const accuracy = parsed.accuracy_rating || "99.999999% Verified";
+            const accuracy = parsed.accuracy_rating || "Python-Verified 2-Step";
             const isPinned = pinnedReportIds.includes(report.id);
             const isSelectedForCompare = compareReportIds.includes(report.id);
 

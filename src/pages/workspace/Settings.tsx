@@ -25,7 +25,7 @@ const TABS = [
   { id: "profile", label: "Profile & Localization", icon: User },
   { id: "workspace", label: "Workspace & Teams", icon: Building },
   { id: "security", label: "Security, SSO & Sessions", icon: Shield, badge: "2FA" },
-  { id: "ai_prefs", label: "AI Copilot Parameters", icon: Sparkles, badge: "Gemini" },
+  { id: "ai_prefs", label: "AI Copilot Parameters", icon: Sparkles, badge: "Open-Source" },
   { id: "apikeys", label: "API Keys & OAuth", icon: Key },
   { id: "usage", label: "Usage & Storage Analytics", icon: BarChart2 },
   { id: "billing", label: "Billing & Plans", icon: Zap },
@@ -114,7 +114,7 @@ export default function WorkspaceSettings() {
   const [newPassword, setNewPassword] = useState("");
 
   // AI Preferences
-  const [aiModel, setAiModel] = useState("gemini-3.1-pro-preview");
+  const [aiModel, setAiModel] = useState("openai/gpt-oss-120b");
   const [creativity, setCreativity] = useState("0.2");
   const [autoSql, setAutoSql] = useState(true);
 
@@ -1585,8 +1585,11 @@ export default function WorkspaceSettings() {
                           toast.success("AI model preference saved");
                         }}
                       >
-                        <option value="gemini-3.6-flash">Gemini 2.5 Flash (Fastest / Code generation)</option>
-                        <option value="gemini-3.1-pro-preview">Gemini 2.5 Pro (Data Science reasoning)</option>
+                        <option value="openai/gpt-oss-120b">GPT-OSS 120B (Groq Free — Deep Data Science, Apache 2.0)</option>
+                        <option value="openai/gpt-oss-20b">GPT-OSS 20B (Groq Free — Fastest, Apache 2.0)</option>
+                        <option value="meta-llama/llama-3.3-70b-instruct:free">Llama 3.3 70B Instruct (OpenRouter :free)</option>
+                        <option value="Qwen/Qwen2.5-72B-Instruct">Qwen 2.5 72B Instruct (Hugging Face Free)</option>
+                        <option value="llama3.1:8b">Llama 3.1 8B (Local Ollama — Zero API Key)</option>
                       </select>
                     </div>
                     <div className="space-y-1.5">

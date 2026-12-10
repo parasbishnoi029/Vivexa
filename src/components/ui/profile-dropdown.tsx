@@ -8,7 +8,7 @@ import { supabase } from "@/lib/supabase";
 
 export function ProfileDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  const { user, signOut } = useAuthStore();
+  const { user, session, signOut } = useAuthStore();
   const { theme, setTheme, systemTheme } = useTheme();
   
   const [profileData, setProfileData] = useState<{
@@ -19,28 +19,104 @@ export function ProfileDropdown() {
   }>({
     full_name: user?.user_metadata?.first_name ? `${user.user_metadata.first_name} ${user.user_metadata.last_name || ''}` : (user?.email?.split('@')[0] || 'User'),
     avatar_url: user?.user_metadata?.avatar_url || '',
-    role: 'User',
-    plan: 'Free'
+    role: user?.app_metadata?.role || user?.user_metadata?.role || 'Member',
+    plan: user?.app_metadata?.plan || user?.user_metadata?.plan || 'Free'
   });
 
-  const [metrics, setMetrics] = useState({ projects: 0, datasets: 0, storage: 0, plan: 'free', role: 'user' });
+  const [metrics, setMetrics] = useState({
+    projects: 0,
+    datasets: 0,
+    storage: 0,
+    plan: user?.app_metadata?.plan || user?.user_metadata?.plan || 'Free',
+    role: user?.app_metadata?.role || user?.user_metadata?.role || 'Member'
+  });
 
   useEffect(() => {
     if (user) {
+      let cancelled = false;
       async function loadProfile() {
         try {
-          const { data: profile } = await supabase.from('profiles').select('*').eq('user_id', user?.id).maybeSingle();
-          const { data: uData } = await supabase.from('users').select('*').eq('id', user?.id).maybeSingle();
-          const { count: pCount } = await supabase.from('projects').select('*', { count: 'exact', head: true }).eq('owner_id', user?.id);
-          const { count: dCount } = await supabase.from('datasets').select('*', { count: 'exact', head: true }).eq('user_id', user?.id);
-          const { data: sData } = await supabase.from('datasets').select('size_bytes').eq('user_id', user?.id);
-          
+          // 1. Fetch authoritative role, plan, and profile overrides from backend RBAC API
+          let serverRole: string | null = null;
+          let serverPlan: string | null = null;
+          let serverProfile: Record<string, any> | null = null;
+
+          let accessToken = session?.access_token;
+          if (!accessToken) {
+            try {
+              const { data } = await supabase.auth.getSession();
+              accessToken = data?.session?.access_token;
+            } catch {
+              // ignore session lookup failure
+            }
+          }
+
+          if (accessToken) {
+            try {
+              const settingsRes = await fetch('/api/v1/user/settings', {
+                headers: { Authorization: `Bearer ${accessToken}` },
+              });
+              if (settingsRes.ok) {
+                const settingsJson = await settingsRes.json();
+                if (settingsJson?.success && settingsJson?.data) {
+                  serverRole =
+                    settingsJson.data.role ||
+                    (settingsJson.data.isAdmin ? 'Super Admin' : null);
+                  serverPlan = settingsJson.data.plan || null;
+                  serverProfile = settingsJson.data.profile || null;
+                }
+              }
+            } catch {
+              // fall back to Supabase metadata if server is unreachable
+            }
+          }
+
+          // 2. Fetch workspace usage metrics and fallback profile fields from Supabase
+          const [profileRes, uDataRes, pCountRes, dCountRes, sDataRes] = await Promise.all([
+            supabase.from('profiles').select('*').eq('user_id', user?.id).maybeSingle(),
+            supabase.from('users').select('*').eq('id', user?.id).maybeSingle(),
+            supabase.from('projects').select('*', { count: 'exact', head: true }).eq('owner_id', user?.id),
+            supabase.from('datasets').select('*', { count: 'exact', head: true }).eq('user_id', user?.id),
+            supabase.from('datasets').select('size_bytes').eq('user_id', user?.id),
+          ]);
+
+          if (cancelled) return;
+
+          const profile = profileRes.data;
+          const uData = uDataRes.data;
+          const pCount = pCountRes.count;
+          const dCount = dCountRes.count;
+          const sData = sDataRes.data;
+
           const storage = sData?.reduce((acc, curr) => acc + (curr.size_bytes || 0), 0) || 0;
-          
-          const fullName = profile?.full_name || uData?.full_name || (user?.user_metadata?.first_name ? `${user.user_metadata.first_name} ${user.user_metadata.last_name || ''}` : '') || user?.email?.split('@')[0] || 'User';
-          const avatarUrl = profile?.avatar_url || uData?.avatar_url || user?.user_metadata?.avatar_url || '';
-          const role = profile?.role || uData?.role || 'User';
-          const plan = uData?.plan || profile?.plan || 'Free';
+
+          const fullName =
+            serverProfile?.full_name ||
+            profile?.full_name ||
+            uData?.full_name ||
+            (user?.user_metadata?.first_name ? `${user.user_metadata.first_name} ${user.user_metadata.last_name || ''}`.trim() : '') ||
+            user?.email?.split('@')[0] ||
+            'User';
+          const avatarUrl =
+            serverProfile?.avatar_url ||
+            profile?.avatar_url ||
+            uData?.avatar_url ||
+            user?.user_metadata?.avatar_url ||
+            '';
+          const role =
+            serverRole ||
+            user?.app_metadata?.role ||
+            profile?.role ||
+            uData?.role ||
+            user?.user_metadata?.role ||
+            'Member';
+          const plan =
+            serverPlan ||
+            user?.app_metadata?.plan ||
+            uData?.plan ||
+            profile?.plan ||
+            user?.user_metadata?.plan ||
+            'Free';
 
           setProfileData({
             full_name: fullName,
@@ -67,10 +143,11 @@ export function ProfileDropdown() {
       };
       window.addEventListener('vivexa:user_profile_updated', handleProfileUpdated);
       return () => {
+        cancelled = true;
         window.removeEventListener('vivexa:user_profile_updated', handleProfileUpdated);
       };
     }
-  }, [user]);
+  }, [user, session?.access_token]);
 
   const initials = profileData.full_name 
     ? profileData.full_name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() 

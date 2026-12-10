@@ -25,121 +25,190 @@ export interface CompiledQueryOutput {
   estimatedComplexity: "O(1)" | "O(N)" | "O(N log N)";
 }
 
+const SAFE_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+const ALLOWED_AGG_FUNCS = new Set(["SUM", "AVG", "COUNT", "MIN", "MAX", "MEDIAN"]);
+const ALLOWED_FILTER_OPS = new Set(["==", "!=", ">", "<", ">=", "<=", "IN", "LIKE"]);
+
+function assertSafeIdentifier(value: string, label: string): string {
+  if (typeof value !== "string" || !SAFE_IDENTIFIER_RE.test(value)) {
+    throw new Error(`Security Violation: Invalid ${label} identifier "${String(value)}".`);
+  }
+  return value;
+}
+
+function serializePythonLiteral(value: any): string {
+  if (value === null || value === undefined) return "None";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => serializePythonLiteral(item)).join(", ")}]`;
+  }
+  throw new Error("Security Violation: Unsupported literal type in query filter.");
+}
+
+function serializeSqlLiteral(value: any): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
+  if (Array.isArray(value)) {
+    return `(${value.map((item) => serializeSqlLiteral(item)).join(", ")})`;
+  }
+  throw new Error("Security Violation: Unsupported SQL literal type in query filter.");
+}
+
 export class DeterministicASTCompilerService {
   /**
    * Compiles a structured QueryASTNode into deterministic Python (Polars/Pandas) and SQL query strings.
+   * Enforces strict identifier, operator, function, and literal validation to eliminate SQL/code injection.
    */
   public static compileAST(ast: QueryASTNode, tableName: string = "df"): CompiledQueryOutput {
-    // 1. Build Polars AST Expression
-    let polarsExpr = `pl.scan_parquet("${tableName}.parquet")`;
+    const safeTable = assertSafeIdentifier(tableName, "table");
 
-    // Filters (Predicate pushdown)
-    if (ast.filters && ast.filters.length > 0) {
-      const polarsFilters = ast.filters.map((f) => {
-        const val = typeof f.value === "string" ? `"${f.value}"` : f.value;
-        if (f.operator === "==") return `pl.col("${f.column}") == ${val}`;
-        if (f.operator === "!=") return `pl.col("${f.column}") != ${val}`;
-        if (f.operator === ">") return `pl.col("${f.column}") > ${val}`;
-        if (f.operator === "<") return `pl.col("${f.column}") < ${val}`;
-        if (f.operator === ">=") return `pl.col("${f.column}") >= ${val}`;
-        if (f.operator === "<=") return `pl.col("${f.column}") <= ${val}`;
-        if (f.operator === "IN" && Array.isArray(f.value)) return `pl.col("${f.column}").is_in(${JSON.stringify(f.value)})`;
-        return `pl.col("${f.column}") == ${val}`;
+    const safeTargetCols = (ast.targetColumns || []).map((c) => assertSafeIdentifier(c, "column"));
+    const safeGroupCols = (ast.groupByColumns || []).map((c) => assertSafeIdentifier(c, "groupBy column"));
+    const safeAggs = (ast.aggregations || []).map((agg) => {
+      const func = String(agg.func || "").toUpperCase() as "SUM" | "AVG" | "COUNT" | "MIN" | "MAX" | "MEDIAN";
+      if (!ALLOWED_AGG_FUNCS.has(func)) {
+        throw new Error(`Security Violation: Disallowed aggregate function "${String(agg.func)}".`);
+      }
+      return {
+        column: assertSafeIdentifier(agg.column, "aggregation column"),
+        func,
+        alias: assertSafeIdentifier(agg.alias, "aggregation alias"),
+      };
+    });
+    const safeFilters = (ast.filters || []).map((f) => {
+      const op = String(f.operator || "");
+      if (!ALLOWED_FILTER_OPS.has(op)) {
+        throw new Error(`Security Violation: Disallowed filter operator "${op}".`);
+      }
+      return {
+        column: assertSafeIdentifier(f.column, "filter column"),
+        operator: op as "==" | "!=" | ">" | "<" | ">=" | "<=" | "IN" | "LIKE",
+        value: f.value,
+      };
+    });
+    const safeOrderBy = (ast.orderBy || []).map((o) => ({
+      column: assertSafeIdentifier(o.column, "orderBy column"),
+      direction: o.direction === "DESC" ? ("DESC" as const) : ("ASC" as const),
+    }));
+
+    let safeLimit: number | undefined;
+    if (ast.limit !== undefined && ast.limit !== null) {
+      const numLimit = Number(ast.limit);
+      if (!Number.isInteger(numLimit) || numLimit < 1 || numLimit > 100000) {
+        throw new Error("Security Violation: LIMIT must be an integer between 1 and 100000.");
+      }
+      safeLimit = numLimit;
+    }
+
+    // 1. Build Polars AST Expression
+    let polarsExpr = `pl.scan_parquet("${safeTable}.parquet")`;
+
+    if (safeFilters.length > 0) {
+      const polarsFilters = safeFilters.map((f) => {
+        if (f.operator === "IN" && Array.isArray(f.value)) {
+          return `pl.col("${f.column}").is_in(${serializePythonLiteral(f.value)})`;
+        }
+        const val = serializePythonLiteral(f.value);
+        const pyOp = f.operator === "LIKE" ? "==" : f.operator;
+        return `pl.col("${f.column}") ${pyOp} ${val}`;
       }).join(" & ");
 
       polarsExpr += `.filter(${polarsFilters})`;
     }
 
-    // Group By & Aggregations
-    if (ast.groupByColumns && ast.groupByColumns.length > 0) {
-      const groupCols = ast.groupByColumns.map((c) => `"${c}"`).join(", ");
-      let aggExprs = "";
-      if (ast.aggregations && ast.aggregations.length > 0) {
-        aggExprs = ast.aggregations.map((agg) => {
-          const fn = agg.func.toLowerCase();
-          return `pl.col("${agg.column}").${fn}().alias("${agg.alias}")`;
-        }).join(", ");
-      }
+    if (safeGroupCols.length > 0) {
+      const groupCols = safeGroupCols.map((c) => `"${c}"`).join(", ");
+      const aggExprs = safeAggs.map((agg) => {
+        const fn = agg.func.toLowerCase();
+        return `pl.col("${agg.column}").${fn}().alias("${agg.alias}")`;
+      }).join(", ");
       polarsExpr += `.group_by([${groupCols}]).agg([${aggExprs}])`;
-    } else if (ast.aggregations && ast.aggregations.length > 0) {
-      const aggExprs = ast.aggregations.map((agg) => {
+    } else if (safeAggs.length > 0) {
+      const aggExprs = safeAggs.map((agg) => {
         const fn = agg.func.toLowerCase();
         return `pl.col("${agg.column}").${fn}().alias("${agg.alias}")`;
       }).join(", ");
       polarsExpr += `.select([${aggExprs}])`;
-    } else if (ast.targetColumns && ast.targetColumns.length > 0) {
-      const cols = ast.targetColumns.map((c) => `"${c}"`).join(", ");
+    } else if (safeTargetCols.length > 0) {
+      const cols = safeTargetCols.map((c) => `"${c}"`).join(", ");
       polarsExpr += `.select([${cols}])`;
     }
 
-    // Order By
-    if (ast.orderBy && ast.orderBy.length > 0) {
-      const orderCol = ast.orderBy[0].column;
-      const isDescending = ast.orderBy[0].direction === "DESC";
+    if (safeOrderBy.length > 0) {
+      const orderCol = safeOrderBy[0].column;
+      const isDescending = safeOrderBy[0].direction === "DESC";
       polarsExpr += `.sort("${orderCol}", descending=${isDescending ? "True" : "False"})`;
     }
 
-    // Limit
-    if (ast.limit) {
-      polarsExpr += `.limit(${ast.limit})`;
+    if (safeLimit !== undefined) {
+      polarsExpr += `.limit(${safeLimit})`;
     }
 
     const pythonPolarsCode = `result_df = ${polarsExpr}.collect(streaming=True)`;
 
     // 2. Build Pandas Code
-    let pandasCode = `df_temp = ${tableName}.copy()\n`;
-    if (ast.filters && ast.filters.length > 0) {
-      const pdFilters = ast.filters.map((f) => {
-        const val = typeof f.value === "string" ? `"${f.value}"` : f.value;
-        return `(df_temp['${f.column}'] ${f.operator} ${val})`;
+    let pandasCode = `df_temp = ${safeTable}.copy()\n`;
+    if (safeFilters.length > 0) {
+      const pdFilters = safeFilters.map((f) => {
+        if (f.operator === "IN" && Array.isArray(f.value)) {
+          return `df_temp['${f.column}'].isin(${serializePythonLiteral(f.value)})`;
+        }
+        const val = serializePythonLiteral(f.value);
+        const pyOp = f.operator === "LIKE" ? "==" : f.operator;
+        return `(df_temp['${f.column}'] ${pyOp} ${val})`;
       }).join(" & ");
       pandasCode += `df_temp = df_temp[${pdFilters}]\n`;
     }
 
-    if (ast.groupByColumns && ast.groupByColumns.length > 0) {
-      const groupCols = JSON.stringify(ast.groupByColumns);
-      if (ast.aggregations && ast.aggregations.length > 0) {
-        const aggDict = ast.aggregations.map((a) => `'${a.column}': '${a.func.toLowerCase()}'`).join(", ");
+    if (safeGroupCols.length > 0) {
+      const groupCols = JSON.stringify(safeGroupCols);
+      if (safeAggs.length > 0) {
+        const aggDict = safeAggs.map((a) => `'${a.column}': '${a.func.toLowerCase()}'`).join(", ");
         pandasCode += `result_df = df_temp.groupby(${groupCols}).agg({${aggDict}}).reset_index()\n`;
       }
-    } else if (ast.targetColumns && ast.targetColumns.length > 0) {
-      pandasCode += `result_df = df_temp[${JSON.stringify(ast.targetColumns)}]\n`;
+    } else if (safeTargetCols.length > 0) {
+      pandasCode += `result_df = df_temp[${JSON.stringify(safeTargetCols)}]\n`;
     }
 
-    if (ast.limit) {
-      pandasCode += `result_df = result_df.head(${ast.limit})\n`;
+    if (safeLimit !== undefined) {
+      pandasCode += `result_df = result_df.head(${safeLimit})\n`;
     }
 
     // 3. Build SQL Query
     let sqlSelect = "*";
-    if (ast.aggregations && ast.aggregations.length > 0) {
-      const groupStr = ast.groupByColumns && ast.groupByColumns.length > 0 ? ast.groupByColumns.join(", ") + ", " : "";
-      const aggStr = ast.aggregations.map((a) => `${a.func}(${a.column}) AS ${a.alias}`).join(", ");
+    if (safeAggs.length > 0) {
+      const groupStr = safeGroupCols.length > 0 ? safeGroupCols.join(", ") + ", " : "";
+      const aggStr = safeAggs.map((a) => `${a.func}(${a.column}) AS ${a.alias}`).join(", ");
       sqlSelect = groupStr + aggStr;
-    } else if (ast.targetColumns && ast.targetColumns.length > 0) {
-      sqlSelect = ast.targetColumns.join(", ");
+    } else if (safeTargetCols.length > 0) {
+      sqlSelect = safeTargetCols.join(", ");
     }
 
-    let sqlQuery = `SELECT ${sqlSelect} FROM ${tableName}`;
+    let sqlQuery = `SELECT ${sqlSelect} FROM ${safeTable}`;
 
-    if (ast.filters && ast.filters.length > 0) {
-      const sqlWhere = ast.filters.map((f) => {
-        const val = typeof f.value === "string" ? `'${f.value}'` : f.value;
-        return `${f.column} ${f.operator} ${val}`;
+    if (safeFilters.length > 0) {
+      const sqlWhere = safeFilters.map((f) => {
+        const sqlOp = f.operator === "==" ? "=" : f.operator;
+        const val = serializeSqlLiteral(f.value);
+        return `${f.column} ${sqlOp} ${val}`;
       }).join(" AND ");
       sqlQuery += ` WHERE ${sqlWhere}`;
     }
 
-    if (ast.groupByColumns && ast.groupByColumns.length > 0) {
-      sqlQuery += ` GROUP BY ${ast.groupByColumns.join(", ")}`;
+    if (safeGroupCols.length > 0) {
+      sqlQuery += ` GROUP BY ${safeGroupCols.join(", ")}`;
     }
 
-    if (ast.orderBy && ast.orderBy.length > 0) {
-      sqlQuery += ` ORDER BY ${ast.orderBy[0].column} ${ast.orderBy[0].direction}`;
+    if (safeOrderBy.length > 0) {
+      sqlQuery += ` ORDER BY ${safeOrderBy[0].column} ${safeOrderBy[0].direction}`;
     }
 
-    if (ast.limit) {
-      sqlQuery += ` LIMIT ${ast.limit}`;
+    if (safeLimit !== undefined) {
+      sqlQuery += ` LIMIT ${safeLimit}`;
     }
 
     return {
@@ -147,7 +216,7 @@ export class DeterministicASTCompilerService {
       pythonPolarsCode,
       pythonPandasCode: pandasCode.trim(),
       sqlQuery,
-      estimatedComplexity: ast.groupByColumns ? "O(N log N)" : "O(N)"
+      estimatedComplexity: safeGroupCols.length > 0 ? "O(N log N)" : "O(N)"
     };
   }
 }

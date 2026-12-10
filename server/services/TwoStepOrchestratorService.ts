@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { llmRouter } from "./llmRouter";
 import {
   PythonCalculationEngine,
   PythonDatasetSummaryResult,
@@ -19,6 +19,11 @@ export interface VerifiedFact {
   value: string;
   rawValue?: number;
   column?: string;
+  formula?: string;
+  pythonCode?: string;
+  sqlQuery?: string;
+  pValue?: number;
+  sampleSize?: number;
 }
 
 export interface Step1PythonOutput {
@@ -60,44 +65,51 @@ export interface TwoStepPipelineEnvelope {
     accuracyScore: number;
     numericDriftDetected: number;
     reconciliationChecks: ReconciliationCheck[];
-    verifiedMetrics: Array<{ label: string; value: string; source: "Python 3.11" }>;
+    verifiedMetrics: Array<{
+      label: string;
+      value: string;
+      source: "Python 3.11";
+      rawValue?: number;
+      column?: string;
+      formula?: string;
+      pythonCode?: string;
+      sqlQuery?: string;
+      pValue?: number;
+      sampleSize?: number;
+    }>;
     insights: string[];
     recommendations: string[];
     caveats: string[];
   };
 }
 
-const VALID_MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] as const;
-
-function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !apiKey.trim()) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
+function getActiveFreeModelLabel(): string {
+  const catalog = llmRouter.getProviderCatalog();
+  return `${catalog.activeProvider}:${catalog.activeModel}`;
 }
 
 /**
- * Extracts explicit percentages (e.g. "98.5%") from AI text and checks whether
- * any major percentage figure contradicts Step 1 Python's verified percentages.
+ * Reconciles Step 1 Python deterministic ledger with Step 2 AI synthesis,
+ * computing an empirical numerical grounding ratio and preserving clickable code/formula lineage.
  */
 function reconcilePythonAndAi(
   step1: Step1PythonOutput,
   step2: Step2AiOutput
 ): TwoStepPipelineEnvelope["final_result"] {
   const checks: ReconciliationCheck[] = [];
-  const verifiedMetrics = step1.verifiedFacts.slice(0, 8).map((f) => ({
+  const verifiedMetrics = step1.verifiedFacts.slice(0, 10).map((f) => ({
     label: f.label,
     value: f.value,
     source: "Python 3.11" as const,
+    rawValue: f.rawValue,
+    column: f.column,
+    formula: f.formula,
+    pythonCode: f.pythonCode,
+    sqlQuery: f.sqlQuery,
+    pValue: f.pValue,
+    sampleSize: f.sampleSize,
   }));
 
-  // Check 1: Python deterministic execution
   const pythonOk = step1.status === "completed" && step1.verifiedFacts.length > 0;
   checks.push({
     check: "Step 1: Python Deterministic Computation",
@@ -107,12 +119,11 @@ function reconcilePythonAndAi(
       : step1.error || "Python calculation did not produce verified metrics.",
   });
 
-  // Check 2: Metric locking
   checks.push({
-    check: "Quantitative Metric Locking",
+    check: "Quantitative Metric Locking & Lineage",
     passed: pythonOk,
     detail: pythonOk
-      ? "All KPIs, intervals, correlations, and error metrics are locked strictly to Python IEEE-754 output."
+      ? "All KPIs, intervals, exact Student-t/F p-values, and error metrics are locked strictly to Python IEEE-754 output with full formula/code lineage."
       : "No quantitative lock available.",
   });
 
@@ -120,32 +131,31 @@ function reconcilePythonAndAi(
     checks.push({
       check: "Step 2: AI Contextual Synthesis",
       passed: false,
-      detail: step2.error || "AI synthesis unavailable; falling back to exact Python ground truth.",
+      detail: step2.error || "AI synthesis unavailable; using exact Step 1 Python deterministic summary.",
     });
     checks.push({
       check: "Final Most-Accurate Selection",
       passed: pythonOk,
-      detail: "Selected Python-only deterministic summary to guarantee zero hallucination.",
+      detail: "Selected Python-only deterministic summary (100% deterministic math, zero generative drift).",
     });
 
     return {
       summary: step1.summary,
       selectionStrategy: "python_only_verified",
-      accuracyScore: pythonOk ? 96.5 : 50.0,
+      accuracyScore: pythonOk ? 100.0 : 0.0,
       numericDriftDetected: 0,
       reconciliationChecks: checks,
       verifiedMetrics,
       insights: step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`),
       recommendations: [
-        "Verify GEMINI_API_KEY configuration in Settings > Secrets to enable Step 2 contextual synthesis.",
+        "Set a free open-source LLM key (GROQ_API_KEY, OPENROUTER_API_KEY, or HF_API_KEY) or run local Ollama (OLLAMA_HOST) to enable Step 2 contextual synthesis at $0 cost.",
       ],
       caveats: [
-        "Displayed result is derived directly from Step 1 Python computations because Step 2 AI synthesis was unavailable.",
+        "Displayed result is derived 100% from Step 1 Python computations because Step 2 open-source LLM synthesis was skipped or unavailable.",
       ],
     };
   }
 
-  // Check 3: Verify AI summary cites or aligns with Python numerical facts
   const pythonNumbers: number[] = step1.verifiedFacts
     .map((f) => f.rawValue)
     .filter((n): n is number => typeof n === "number" && Number.isFinite(n));
@@ -164,7 +174,6 @@ function reconcilePythonAndAi(
     }
   }
 
-  // Detect obvious overconfident fabricated claims like "100% accuracy" or "0% error" when Python disagrees
   let driftCount = 0;
   const lowerAi = aiCombinedText.toLowerCase();
   const completeness = typeof step1.metrics?.completenessPct === "number" ? step1.metrics.completenessPct : null;
@@ -186,30 +195,21 @@ function reconcilePythonAndAi(
     detail:
       driftCount > 0
         ? `Detected ${driftCount} overstated claim(s) in AI prose; numeric ledger locked to Python ground truth.`
-        : `Step 2 (${step2.model}) aligned with ${matchedFactCount}/${Math.max(1, pythonNumbers.length)} Python anchor figures with zero contradictions.`,
+        : `Step 2 (${step2.model}) grounded ${matchedFactCount}/${Math.max(1, pythonNumbers.length)} Python anchor figures with zero contradictions.`,
   });
 
-  // Check 4: Final selection & synthesis
+  // Empirical grounding score based on Python success, citation alignment, and drift penalty
+  const citationRatio = pythonNumbers.length > 0 ? Math.min(1, matchedFactCount / Math.min(4, pythonNumbers.length)) : 1;
   const accuracyScore = Number(
-    Math.max(
-      70,
-      Math.min(
-        99.6,
-        92 +
-          (pythonOk ? 4.5 : 0) +
-          (matchedFactCount > 0 ? Math.min(3.1, matchedFactCount * 0.9) : 0) -
-          driftCount * 6
-      )
-    ).toFixed(1)
+    Math.max(0, Math.min(100, (pythonOk ? 80 : 0) + citationRatio * 20 - driftCount * 15)).toFixed(1)
   );
 
   checks.push({
     check: "Final Reconciled Output",
     passed: true,
-    detail: `Fused Step 1 Python math (${step1.executionMs}ms) + Step 2 ${step2.model} synthesis (${step2.executionMs}ms) -> ${accuracyScore}% fidelity.`,
+    detail: `Fused Step 1 Python math (${step1.executionMs}ms) + Step 2 ${step2.model} synthesis (${step2.executionMs}ms) -> ${accuracyScore}% empirical grounding score.`,
   });
 
-  // Construct final reconciled summary: if AI failed to cite key Python numbers or drifted, prepend verified Python summary anchor
   const finalSummary =
     driftCount > 0 || (pythonNumbers.length > 0 && matchedFactCount === 0)
       ? `${step1.summary}\n\n${step2.summary}`
@@ -236,9 +236,9 @@ function reconcilePythonAndAi(
 
 export class TwoStepOrchestratorService {
   /**
-   * Step 2: Takes an already-computed Step 1 Python output and runs Gemini (`gemini-4-hydrogen`)
-   * to generate strictly grounded executive interpretation, then reconciles both steps into
-   * the most accurate final result.
+   * Step 2: Takes an already-computed Step 1 Python output and runs the active Free Open-Source LLM
+   * (Groq Free / OpenRouter :free / Hugging Face Free / Local Ollama) to generate strictly grounded
+   * executive interpretation, then reconciles both steps into the most accurate final result.
    */
   public static async synthesizeFromPythonStep1(params: {
     taskType: TwoStepTaskType;
@@ -247,18 +247,19 @@ export class TwoStepOrchestratorService {
     domainContext?: string;
   }): Promise<TwoStepPipelineEnvelope> {
     const aiStart = Date.now();
-    const ai = getAiClient();
+    const activeModelLabel = getActiveFreeModelLabel();
 
-    if (!ai) {
+    if (!llmRouter.hasConfiguredFreeProvider()) {
       const step2Err: Step2AiOutput = {
         status: "error",
-        model: VALID_MODELS[0],
+        model: activeModelLabel,
         executionMs: Date.now() - aiStart,
         summary: "",
         insights: [],
         recommendations: [],
         caveats: [],
-        error: "GEMINI_API_KEY is not configured on the server.",
+        error:
+          "No free open-source LLM provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY, HF_API_KEY, or OLLAMA_HOST). Locked strictly to Step 1 Python ground truth.",
       };
       return {
         pipelineVersion: "2.0",
@@ -270,7 +271,7 @@ export class TwoStepOrchestratorService {
       };
     }
 
-    const systemInstruction = `You are Step 2 of Vivexa's 2-Step Precision Analytics Architecture (Step 1: Deterministic Python 3.11 Computation -> Step 2: AI Strategic Synthesis -> Reconciliation).
+    const systemInstruction = `You are Step 2 of Vivexa's 2-Step Precision Analytics Architecture (Step 1: Deterministic Python 3.11 Computation -> Step 2: Free Open-Source LLM Synthesis -> Reconciliation).
 STRICT SCIENTIFIC RULES:
 1. Treat the Step 1 Python JSON ledger as IMMUTABLE GROUND TRUTH.
 2. NEVER invent, alter, exaggerate, or contradict any number from Step 1.
@@ -294,91 +295,68 @@ Full Computed Metrics:
 ${JSON.stringify(params.step1.metrics, null, 2)}
 === END STEP 1 GROUND TRUTH ===
 
-Return the grounded Step 2 synthesis as JSON matching the required schema.`;
+Return ONLY a valid JSON object matching this exact schema:
+{
+  "summary": "Most accurate 2-4 sentence reconciled summary citing exact Step 1 Python figures.",
+  "insights": ["3-4 concise evidence-backed analytical insights citing Python metrics."],
+  "recommendations": ["2-3 concrete, practical next steps grounded in the computed findings."],
+  "caveats": ["1-2 honest statistical caveats or uncertainty limitations."]
+}`;
 
-    let lastErr: any = null;
-    for (const modelName of VALID_MODELS) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: userPrompt,
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                summary: {
-                  type: Type.STRING,
-                  description:
-                    "Most accurate 2-4 sentence reconciled summary citing exact Step 1 Python figures.",
-                },
-                insights: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                  description: "3-4 concise evidence-backed analytical insights citing Python metrics.",
-                },
-                recommendations: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                  description: "2-3 concrete, practical next steps grounded in the computed findings.",
-                },
-                caveats: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                  description: "1-2 honest statistical caveats or uncertainty limitations.",
-                },
-              },
-              required: ["summary", "insights", "recommendations", "caveats"],
-            },
-          },
-        });
+    try {
+      const { data: parsed, meta } = await llmRouter.generateJsonCompletion<{
+        summary?: string;
+        insights?: string[];
+        recommendations?: string[];
+        caveats?: string[];
+      }>({
+        provider: "AUTO",
+        systemInstruction,
+        prompt: userPrompt,
+        temperature: 0.15,
+      });
 
-        const rawText = (response.text || "{}").trim();
-        const parsed = JSON.parse(rawText);
-        const step2: Step2AiOutput = {
-          status: "completed",
-          model: modelName,
-          executionMs: Date.now() - aiStart,
-          summary: String(parsed.summary || "").trim(),
-          insights: Array.isArray(parsed.insights) ? parsed.insights.map(String) : [],
-          recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations.map(String) : [],
-          caveats: Array.isArray(parsed.caveats) ? parsed.caveats.map(String) : [],
-        };
+      const step2: Step2AiOutput = {
+        status: "completed",
+        model: `${meta.provider}:${meta.model}`,
+        executionMs: Date.now() - aiStart,
+        summary: String(parsed?.summary || "").trim(),
+        insights: Array.isArray(parsed?.insights) ? parsed.insights.map(String) : [],
+        recommendations: Array.isArray(parsed?.recommendations) ? parsed.recommendations.map(String) : [],
+        caveats: Array.isArray(parsed?.caveats) ? parsed.caveats.map(String) : [],
+      };
 
-        return {
-          pipelineVersion: "2.0",
-          taskType: params.taskType,
-          generatedAt: new Date().toISOString(),
-          step1_python: params.step1,
-          step2_ai: step2,
-          final_result: reconcilePythonAndAi(params.step1, step2),
-        };
-      } catch (err: any) {
-        lastErr = err;
-        console.warn(`[TwoStepOrchestrator] Model '${modelName}' failed:`, err?.message || err);
-      }
+      return {
+        pipelineVersion: "2.0",
+        taskType: params.taskType,
+        generatedAt: new Date().toISOString(),
+        step1_python: params.step1,
+        step2_ai: step2,
+        final_result: reconcilePythonAndAi(params.step1, step2),
+      };
+    } catch (err: any) {
+      console.warn(`[TwoStepOrchestrator] Free Open-Source LLM synthesis failed:`, err?.message || err);
+
+      const step2Failed: Step2AiOutput = {
+        status: "error",
+        model: activeModelLabel,
+        executionMs: Date.now() - aiStart,
+        summary: "",
+        insights: [],
+        recommendations: [],
+        caveats: [],
+        error: err?.message || "Free open-source LLM synthesis request failed.",
+      };
+
+      return {
+        pipelineVersion: "2.0",
+        taskType: params.taskType,
+        generatedAt: new Date().toISOString(),
+        step1_python: params.step1,
+        step2_ai: step2Failed,
+        final_result: reconcilePythonAndAi(params.step1, step2Failed),
+      };
     }
-
-    const step2Failed: Step2AiOutput = {
-      status: "error",
-      model: VALID_MODELS[0],
-      executionMs: Date.now() - aiStart,
-      summary: "",
-      insights: [],
-      recommendations: [],
-      caveats: [],
-      error: lastErr?.message || "Gemini synthesis request failed.",
-    };
-
-    return {
-      pipelineVersion: "2.0",
-      taskType: params.taskType,
-      generatedAt: new Date().toISOString(),
-      step1_python: params.step1,
-      step2_ai: step2Failed,
-      final_result: reconcilePythonAndAi(params.step1, step2Failed),
-    };
   }
 
   /**
@@ -440,7 +418,7 @@ Return the grounded Step 2 synthesis as JSON matching the required schema.`;
     if (params.skipAiStep) {
       const skippedAi: Step2AiOutput = {
         status: "error",
-        model: VALID_MODELS[0],
+        model: getActiveFreeModelLabel(),
         executionMs: 0,
         summary: "",
         insights: [],
@@ -510,32 +488,79 @@ Return the grounded Step 2 synthesis as JSON matching the required schema.`;
         : 0;
 
     const verifiedFacts: VerifiedFact[] = [
-      { label: "Winning Python Model", value: pyForecast.model_name },
-      { label: "MAPE Error", value: `${pyForecast.mape}%`, rawValue: pyForecast.mape },
-      { label: "sMAPE Error", value: `${pyForecast.smape}%`, rawValue: pyForecast.smape },
-      { label: "RMSE", value: `${pyForecast.rmse.toLocaleString()}`, rawValue: pyForecast.rmse },
-      { label: "MAE", value: `${pyForecast.mae.toLocaleString()}`, rawValue: pyForecast.mae },
-      { label: "R² Fit", value: `${pyForecast.r2}`, rawValue: pyForecast.r2 },
+      {
+        label: "Winning Python Model",
+        value: pyForecast.model_name,
+        formula: "argmin_{M in Models} (0.6 * sMAPE_holdout(M) + 0.4 * RMSE_holdout(M))",
+        pythonCode: "candidates.sort(key=lambda c: (c['smape'] * 0.6 + c['rmse'] * 0.4)); best = candidates[0]",
+        sqlQuery: `-- Out-of-sample walk-forward holdout evaluation on "${params.targetColumn}"`,
+      },
+      {
+        label: "MAPE Error (Walk-Forward Holdout)",
+        value: `${pyForecast.mape}%`,
+        rawValue: pyForecast.mape,
+        formula: "(100 / n_test) * sum(|y_t - y_hat_t| / |y_t|)",
+        pythonCode: "mape = (sum(abs(a - p) / abs(a) for a, p in zip(y_test, y_pred)) / len(y_test)) * 100",
+        sampleSize: params.values.length,
+      },
+      {
+        label: "sMAPE Error (Walk-Forward Holdout)",
+        value: `${pyForecast.smape}%`,
+        rawValue: pyForecast.smape,
+        formula: "(100 / n_test) * sum(|y_t - y_hat_t| / ((|y_t| + |y_hat_t|) / 2))",
+        pythonCode: "smape = (sum(abs(a - p) / ((abs(a) + abs(p)) / 2) for a, p in zip(y_test, y_pred)) / len(y_test)) * 100",
+        sampleSize: params.values.length,
+      },
+      {
+        label: "RMSE (Walk-Forward Holdout)",
+        value: `${pyForecast.rmse.toLocaleString()}`,
+        rawValue: pyForecast.rmse,
+        formula: "sqrt((1 / n_test) * sum((y_t - y_hat_t)^2))",
+        pythonCode: "rmse = math.sqrt(sum((a - p) ** 2 for a, p in zip(y_test, y_pred)) / len(y_test))",
+        sampleSize: params.values.length,
+      },
+      {
+        label: "MAE (Walk-Forward Holdout)",
+        value: `${pyForecast.mae.toLocaleString()}`,
+        rawValue: pyForecast.mae,
+        formula: "(1 / n_test) * sum(|y_t - y_hat_t|)",
+        pythonCode: "mae = sum(abs(a - p) for a, p in zip(y_test, y_pred)) / len(y_test)",
+        sampleSize: params.values.length,
+      },
+      {
+        label: "R² Fit (Holdout)",
+        value: `${pyForecast.r2}`,
+        rawValue: pyForecast.r2,
+        formula: "1 - (SS_res / SS_tot)",
+        pythonCode: "r2 = 1.0 - (sum((a - p)**2 for a, p in zip(y_test, y_pred)) / sum((a - mean_y)**2 for a in y_test))",
+        sampleSize: params.values.length,
+      },
       {
         label: `Projected Horizon (${params.horizon} ${params.freq})`,
         value: endForecast
           ? `${endForecast.value.toLocaleString()} (${deltaPct >= 0 ? "+" : ""}${deltaPct}% vs latest actual)`
           : "N/A",
         rawValue: endForecast?.value,
+        column: params.targetColumn,
+        formula: "y_hat_{T+h} = level_T + h * trend_T + seasonal_{(T+h) mod P}",
+        pythonCode: `pred = final_level + ${params.horizon} * final_trend + seasonals[(n - 1 + ${params.horizon}) % period]`,
       },
       {
         label: `${params.confidenceInterval}% Prediction Band (End)`,
         value: endForecast
           ? `[${endForecast.lower.toLocaleString()}, ${endForecast.upper.toLocaleString()}]`
           : "N/A",
+        column: params.targetColumn,
+        formula: "y_hat_{T+h} ± z_{alpha/2} * sigma_oos * sqrt(1 + 0.08 * h)",
+        pythonCode: "bound = z_score * std_dev_oos * math.sqrt(1.0 + 0.08 * h)",
       },
     ];
 
-    const pythonSummary = `Python 3.11 time-series solver selected '${pyForecast.model_name}' for '${params.targetColumn}' across ${params.values.length} historical ${params.freq.toLowerCase()} observations (latest actual: ${lastHist.toLocaleString()}, earliest: ${firstHist.toLocaleString()}). Backtest error metrics: MAPE ${pyForecast.mape}%, sMAPE ${pyForecast.smape}%, RMSE ${pyForecast.rmse.toLocaleString()}, MAE ${pyForecast.mae.toLocaleString()}, R² ${pyForecast.r2}. Over the next ${params.horizon} periods, the target is projected from ${startForecast?.value.toLocaleString() ?? "N/A"} to ${endForecast?.value.toLocaleString() ?? "N/A"} (${deltaPct >= 0 ? "+" : ""}${deltaPct}%) with a ${params.confidenceInterval}% interval of [${endForecast?.lower.toLocaleString() ?? "N/A"}, ${endForecast?.upper.toLocaleString() ?? "N/A"}].`;
+    const pythonSummary = `Python 3.11 time-series solver selected '${pyForecast.model_name}' for '${params.targetColumn}' across ${params.values.length} historical ${params.freq.toLowerCase()} observations (latest actual: ${lastHist.toLocaleString()}, earliest: ${firstHist.toLocaleString()}). Out-of-sample walk-forward backtest error metrics: MAPE ${pyForecast.mape}%, sMAPE ${pyForecast.smape}%, RMSE ${pyForecast.rmse.toLocaleString()}, MAE ${pyForecast.mae.toLocaleString()}, R² ${pyForecast.r2}. Over the next ${params.horizon} periods, the target is projected from ${startForecast?.value.toLocaleString() ?? "N/A"} to ${endForecast?.value.toLocaleString() ?? "N/A"} (${deltaPct >= 0 ? "+" : ""}${deltaPct}%) with a ${params.confidenceInterval}% interval of [${endForecast?.lower.toLocaleString() ?? "N/A"}, ${endForecast?.upper.toLocaleString() ?? "N/A"}].`;
 
     const step1: Step1PythonOutput = {
       status: "completed",
-      engine: "Python 3.11 Time-Series Engine (Multi-Model Selector)",
+      engine: "Python 3.11 Time-Series Engine (Walk-Forward Backtest Selector)",
       executionMs: pyMs,
       summary: pythonSummary,
       metrics: {
@@ -589,20 +614,47 @@ Return the grounded Step 2 synthesis as JSON matching the required schema.`;
 
     const topDriver = pyPred.featureImportance[0];
     const verifiedFacts: VerifiedFact[] = [
-      { label: "Python ML Engine", value: pyPred.modelEngine },
-      { label: "Task Mode", value: pyPred.taskMode },
+      {
+        label: "Python ML Engine",
+        value: pyPred.modelEngine,
+        formula: pyPred.taskMode === "regression" ? "w = (X^T X + lambda I)^{-1} X^T y" : "P(C_k | x) proportional to P(C_k) * prod_j N(x_j; mu_{kj}, sigma^2_{kj})",
+        pythonCode: pyPred.taskMode === "regression" ? "intercept, weights = solve_ridge(X_train_onehot, y_train, lam=1.0)" : "pred_cls, prob = predict_gaussian_nb(x_std)",
+      },
+      {
+        label: "Task Mode",
+        value: pyPred.taskMode,
+        column: params.targetColumn,
+      },
       {
         label: pyPred.taskMode === "regression" ? "Holdout R²" : "Holdout Accuracy",
         value: String(pyPred.metrics.accuracy),
         rawValue:
           pyPred.taskMode === "regression" ? pyPred.metrics.r2 : pyPred.metrics.accuracyNum,
+        column: params.targetColumn,
+        formula: pyPred.taskMode === "regression" ? "R^2 = 1 - sum((y_i - y_hat_i)^2) / sum((y_i - y_bar)^2)" : "Acc = (TP + TN) / N_test",
+        pythonCode: pyPred.taskMode === "regression" ? "r2 = 1.0 - (ss_res / ss_tot)" : "acc = sum(1 for a, p in zip(y_test, preds) if a == p) / len(y_test)",
+        sampleSize: pyPred.metrics.testSize,
       },
-      { label: "Precision / RMSE", value: String(pyPred.metrics.precision) },
-      { label: "Recall / MAE", value: String(pyPred.metrics.recall) },
+      {
+        label: "Precision / RMSE",
+        value: String(pyPred.metrics.precision),
+        formula: pyPred.taskMode === "regression" ? "RMSE = sqrt((1/N_test) * sum((y_i - y_hat_i)^2))" : "Macro Precision = (1/|C|) * sum_c TP_c / (TP_c + FP_c)",
+        pythonCode: pyPred.taskMode === "regression" ? "rmse = math.sqrt(statistics.fmean((a - p)**2 for a, p in zip(y_test, preds)))" : "prec = statistics.fmean(tp / (tp + fp) for cls in classes)",
+        sampleSize: pyPred.metrics.testSize,
+      },
+      {
+        label: "Recall / MAE",
+        value: String(pyPred.metrics.recall),
+        formula: pyPred.taskMode === "regression" ? "MAE = (1/N_test) * sum(|y_i - y_hat_i|)" : "Macro Recall = (1/|C|) * sum_c TP_c / (TP_c + FN_c)",
+        pythonCode: pyPred.taskMode === "regression" ? "mae = statistics.fmean(abs(a - p) for a, p in zip(y_test, preds))" : "rec = statistics.fmean(tp / (tp + fn) for cls in classes)",
+        sampleSize: pyPred.metrics.testSize,
+      },
       {
         label: "Train / Test Split",
         value: `${pyPred.metrics.trainSize} train / ${pyPred.metrics.testSize} test`,
         rawValue: pyPred.metrics.testSize,
+        formula: "80% Training / 20% Out-of-Sample Holdout (One-Hot Categorical + Z-Score Numeric)",
+        pythonCode: "train_idx = [i for i in range(n) if i % 5 != 0]; test_idx = [i for i in range(n) if i % 5 == 0]",
       },
       ...(topDriver
         ? [
@@ -611,6 +663,8 @@ Return the grounded Step 2 synthesis as JSON matching the required schema.`;
               value: `${topDriver.name} (${topDriver.importance}%)`,
               rawValue: topDriver.importance,
               column: topDriver.name,
+              formula: "Importance_j = (sum_{k in OneHot(j)} |w_k|) / sum_m |w_m| * 100",
+              pythonCode: `importance = round((base_imp['${topDriver.name}'] / sum_w) * 100.0, 1)`,
             },
           ]
         : []),

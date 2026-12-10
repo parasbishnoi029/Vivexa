@@ -1,4 +1,5 @@
 import express from "express";
+import { isUserAdmin } from "./utils/rbac";
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
@@ -456,7 +457,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
 
     // Strict security check: Ensure user owns the dataset or is workspace member
     const isOwner = dataset.user_id === user.id;
-    const isAdmin = user.email === 'parasbishnoi012@gmail.com' || user.email === 'info.vivexa@gmail.com';
+    const isAdmin = isUserAdmin(user);
     let hasAccess = isOwner || isAdmin || dataset.is_public;
 
     if (!hasAccess && dataset.workspace_id) {

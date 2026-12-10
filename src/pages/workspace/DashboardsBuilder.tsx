@@ -15,7 +15,7 @@ import { supabase } from "@/lib/supabase";
 import { parseDatasetFile } from "@/lib/datasetParser";
 import { jsPDF } from "jspdf";
 import pptxgen from "pptxgenjs";
-import * as XLSX from "xlsx";
+import { exportRowsToCsv, exportSheetsToExcel } from "@/lib/excelExport";
 
 import { CustomWidgetModal, CustomWidgetConfig } from "@/components/workspace/CustomWidgetModal";
 import { ChartExpandModal } from "@/components/workspace/ChartExpandModal";
@@ -696,23 +696,25 @@ export default function DashboardsBuilder() {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     setIsExportMenuOpen(false);
     toast.info("Compiling multi-sheet Excel workbook...");
     try {
-      const wb = XLSX.utils.book_new();
-      const wsData = XLSX.utils.json_to_sheet(filteredRows);
-      XLSX.utils.book_append_sheet(wb, wsData, "Filtered_Data");
-
-      const summarySheet = XLSX.utils.json_to_sheet([
-        { Metric: "Total Volume", Value: aggregateStats.total },
-        { Metric: "Average Value", Value: aggregateStats.avg },
-        { Metric: "Record Count", Value: filteredRows.length },
-        { Metric: "Median Value", Value: aggregateStats.median }
-      ]);
-      XLSX.utils.book_append_sheet(wb, summarySheet, "Executive_KPIs");
-
-      XLSX.writeFile(wb, `vivexa_bi_master_${Date.now()}.xlsx`);
+      await exportSheetsToExcel(
+        [
+          { name: "Filtered_Data", rows: filteredRows },
+          {
+            name: "Executive_KPIs",
+            rows: [
+              { Metric: "Total Volume", Value: aggregateStats.total },
+              { Metric: "Average Value", Value: aggregateStats.avg },
+              { Metric: "Record Count", Value: filteredRows.length },
+              { Metric: "Median Value", Value: aggregateStats.median }
+            ]
+          }
+        ],
+        `vivexa_bi_master_${Date.now()}.xlsx`
+      );
       toast.success("Excel workbook exported successfully!");
     } catch (e) {
       toast.error("Failed to generate Excel export.");
@@ -724,16 +726,7 @@ export default function DashboardsBuilder() {
       toast.error("No data available to export.");
       return;
     }
-    const ws = XLSX.utils.json_to_sheet(filteredRows);
-    const csv = XLSX.utils.sheet_to_csv(ws);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `vivexa_table_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportRowsToCsv(filteredRows, `vivexa_table_${Date.now()}.csv`);
     toast.success("Exported table records as CSV.");
   };
 

@@ -5,7 +5,8 @@ import traceback
 import base64
 import types
 import csv
-import subprocess
+import ast
+import resource
 import re
 from io import BytesIO
 
@@ -21,13 +22,28 @@ dataset_file = config.get('datasetPath', '')
 dataset_name = config.get('datasetName', 'active_dataset.csv')
 cell_type = config.get('cellType', 'python')
 code_file = config.get('codePath', '')
+memory_limit_mb = int(config.get('memoryLimitMb', 512))
+
+# Enforce OS-level POSIX resource limits (Memory AS, CPU time, file size)
+try:
+    mem_bytes = max(64, min(1024, memory_limit_mb)) * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
+except Exception:
+    pass
+try:
+    resource.setrlimit(resource.RLIMIT_CPU, (15, 15))
+except Exception:
+    pass
+try:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (10 * 1024 * 1024, 10 * 1024 * 1024))
+except Exception:
+    pass
 
 raw_user_code = ""
 if code_file and os.path.exists(code_file):
     with open(code_file, 'r', encoding='utf-8') as f:
         raw_user_code = f.read()
 
-# Fallback MiniDataFrame shim if real pandas is not installed
 class MiniDataFrame:
     def __init__(self, data, columns=None):
         if isinstance(data, list) and data and isinstance(data[0], list):
@@ -175,7 +191,7 @@ if dataset_file and os.path.exists(dataset_file):
                 df = mini_read_csv(dataset_file)
         else:
             df = pd.read_csv(dataset_file)
-            
+
         rows_cnt = len(df) if hasattr(df, '__len__') else (len(df.rows) if hasattr(df, 'rows') else 0)
         cols_list = list(df.columns) if hasattr(df, 'columns') else []
         metadata = {
@@ -197,12 +213,11 @@ if cell_type == 'sql':
             table_aliases = ["dataset", "df", "workspace_dataset", "monthly_financials", "enterprise_sales_v3", "customer_segment"]
             clean_name = "".join([c if c.isalnum() else "_" for c in dataset_name.split('.')[0]])
             table_aliases.append(clean_name)
-            
-            # Save to sqlite natively to support MiniDataFrame without Pandas
+
             cursor = conn.cursor()
             cols = getattr(df, 'columns', [])
             records = []
-            
+
             if not cols and hasattr(df, 'to_dict'):
                 records = df.to_dict(orient='records')
                 if records and isinstance(records, list):
@@ -214,22 +229,50 @@ if cell_type == 'sql':
                     rows = getattr(df, 'rows', getattr(df, 'values', []))
                     if rows and len(rows) > 0:
                         records = [dict(zip(cols, row)) for row in rows]
-            
+
             if cols and records:
-                cols_def = ", ".join([f'"{str(c)}" TEXT' for c in cols])
-                for alias in table_aliases:
-                    cursor.execute(f'CREATE TABLE "{alias}" ({cols_def})')
+                # Infer numeric vs text column types for accurate SQL comparisons & aggregations
+                col_types = []
+                for c in cols:
+                    is_num = True
+                    non_empty = 0
+                    for rec in records[:200]:
+                        v = rec.get(c)
+                        if v is None or str(v).strip() == "":
+                            continue
+                        non_empty += 1
+                        try:
+                            float(v)
+                        except (ValueError, TypeError):
+                            is_num = False
+                            break
+                    col_types.append("REAL" if (is_num and non_empty > 0) else "TEXT")
+
+                cols_def = ", ".join([f'"{str(c)}" {t}' for c, t in zip(cols, col_types)])
+                for alias in set(table_aliases):
+                    cursor.execute(f'CREATE TABLE IF NOT EXISTS "{alias}" ({cols_def})')
                     placeholders = ", ".join(["?"] * len(cols))
-                    cursor.executemany(
-                        f'INSERT INTO "{alias}" VALUES ({placeholders})',
-                        [[str(rec.get(c, "")) for c in cols] for rec in records]
-                    )
+                    typed_rows = []
+                    for rec in records:
+                        row_vals = []
+                        for c, t in zip(cols, col_types):
+                            v = rec.get(c, None)
+                            if v is None or str(v).strip() == "":
+                                row_vals.append(None)
+                            elif t == "REAL":
+                                try:
+                                    row_vals.append(float(v))
+                                except (ValueError, TypeError):
+                                    row_vals.append(None)
+                            else:
+                                row_vals.append(str(v))
+                        typed_rows.append(row_vals)
+                    cursor.executemany(f'INSERT INTO "{alias}" VALUES ({placeholders})', typed_rows)
                 conn.commit()
 
-            # Execute query natively
             cursor = conn.cursor()
             cursor.execute(raw_user_code)
-            res_cols = [description[0] for description in cursor.description]
+            res_cols = [description[0] for description in cursor.description] if cursor.description else []
             res_rows = cursor.fetchall()
             output_data = [dict(zip(res_cols, row)) for row in res_rows]
             print("VIVEXA_SQL_OUTPUT_START")
@@ -251,86 +294,106 @@ if cell_type == 'sql':
         print("VIVEXA_PYTHON_ERROR_END")
 
 else:
-    # Python Cell Execution with Colab Magic Commands support
     printed_lines = []
-    
     python_code_lines = []
-    SAFE_SHELL_COMMANDS = {'ls', 'head', 'tail', 'wc', 'cat', 'pwd', 'date', 'echo', 'which', 'whoami', 'df', 'free'}
-    APPROVED_PIP_PACKAGES = {
-        'pandas', 'numpy', 'scipy', 'scikit-learn', 'statsmodels', 'duckdb',
-        'polars', 'matplotlib', 'seaborn', 'plotly', 'sympy', 'networkx',
-        'openpyxl', 'xlsxwriter', 'pyarrow', 'fastparquet', 'altair',
-        'spacy', 'nltk', 'torch', 'xgboost', 'lightgbm', 'catboost', 'sqlglot', 'tabulate'
-    }
 
     for line in raw_user_code.split('\n'):
         stripped = line.strip()
-        if stripped.startswith('!pip ') or stripped.startswith('%pip '):
-            pkg_cmd = stripped.replace('!pip ', '').replace('%pip ', '').strip()
-            # Clean package extraction
-            base_pkg = re.split(r'[=<>~ ]+', pkg_cmd.replace('install', '').strip())[0].lower()
-            if base_pkg in APPROVED_PIP_PACKAGES or pkg_cmd.startswith('list') or pkg_cmd.startswith('show'):
-                printed_lines.append(f"[Sandbox Magic] Running pip {pkg_cmd}...")
-                res = subprocess.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", pkg_cmd.replace('install', '').strip()], capture_output=True, text=True)
-                if res.stdout: printed_lines.append(res.stdout.strip())
-                if res.stderr: printed_lines.append(res.stderr.strip())
+        if stripped.startswith('!') or stripped.startswith('%'):
+            if stripped.startswith('%matplotlib') or stripped.startswith('%config'):
+                printed_lines.append(f"[Magic Command] {stripped} enabled.")
             else:
-                printed_lines.append(f"[Security Guard] Package '{base_pkg}' blocked. Approved packages: pandas, numpy, scipy, scikit-learn, duckdb, polars, matplotlib, seaborn, etc.")
-        elif stripped.startswith('!'):
-            sh_cmd = stripped[1:].strip()
-            cmd_root = sh_cmd.split()[0] if sh_cmd else ""
-            if cmd_root in SAFE_SHELL_COMMANDS:
-                printed_lines.append(f"[Sandbox Shell] !{sh_cmd}")
-                cmd_tokens = sh_cmd.split()
-                res = subprocess.run(cmd_tokens, capture_output=True, text=True)
-                if res.stdout: printed_lines.append(res.stdout.strip())
-                if res.stderr: printed_lines.append(res.stderr.strip())
-            else:
-                printed_lines.append(f"[Security Guard] Shell command '{cmd_root}' is restricted in sandbox. Allowed: {', '.join(sorted(SAFE_SHELL_COMMANDS))}")
-        elif stripped.startswith('%matplotlib') or stripped.startswith('%config'):
-            printed_lines.append(f"[Magic Command] {stripped} enabled.")
+                printed_lines.append(f"[Security Guard] Shell/magic command '{stripped}' is disabled in AST-isolated sandbox.")
         else:
             python_code_lines.append(line)
 
     clean_python_code = '\n'.join(python_code_lines)
 
-    import io
-    stdout_buffer = io.StringIO()
-    sys.stdout = stdout_buffer
-
-    locs = {
-        'df': df,
-        'metadata': metadata,
-        'schema': schema,
-        'summary': summary,
-        'column_info': column_info,
-        'plt': plt,
-        'pd': pd,
-        'np': np
+    # Real Python AST verification before compiling or executing user code
+    FORBIDDEN_MODULES = {
+        "os", "sys", "subprocess", "socket", "shutil", "pty", "fcntl",
+        "ctypes", "multiprocessing", "threading", "signal", "resource",
+        "importlib", "builtins", "urllib", "http", "ftplib", "telnetlib",
+        "asyncio", "pathlib", "glob", "tempfile", "pickle", "marshal"
+    }
+    FORBIDDEN_CALLS = {
+        "eval", "exec", "compile", "__import__", "open", "getattr",
+        "setattr", "delattr", "globals", "locals", "vars", "breakpoint", "input"
+    }
+    FORBIDDEN_ATTRS = {
+        "__subclasses__", "__bases__", "__mro__", "__globals__", "__code__",
+        "__closure__", "__builtins__", "__dict__", "__class__", "system", "popen"
     }
 
-    # Auto import popular science libraries if installed
-    for lib in ['pandas', 'numpy', 'seaborn', 'scipy', 'sklearn', 'statsmodels', 'xgboost', 'duckdb', 'plotly', 'polars']:
-        try:
-            locs[lib] = __import__(lib)
-        except Exception:
-            pass
-
     try:
+        parsed_ast = ast.parse(clean_python_code, filename="<notebook_cell>")
+        for node in ast.walk(parsed_ast):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root_mod = alias.name.split(".")[0]
+                    if root_mod in FORBIDDEN_MODULES:
+                        raise PermissionError(f"Import of restricted module '{root_mod}' is blocked by Python AST policy.")
+            elif isinstance(node, ast.ImportFrom):
+                root_mod = (node.module or "").split(".")[0]
+                if root_mod in FORBIDDEN_MODULES:
+                    raise PermissionError(f"From-import of restricted module '{root_mod}' is blocked by Python AST policy.")
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+                    raise PermissionError(f"Call to restricted builtin '{node.func.id}()' is blocked by Python AST policy.")
+            elif isinstance(node, ast.Attribute):
+                if node.attr in FORBIDDEN_ATTRS or (node.attr.startswith("__") and node.attr.endswith("__")):
+                    raise PermissionError(f"Access to restricted attribute '{node.attr}' is blocked by Python AST policy.")
+
+        import io
+        stdout_buffer = io.StringIO()
+        sys.stdout = stdout_buffer
+
+        safe_builtins = {
+            k: v for k, v in (
+                __builtins__.items() if isinstance(__builtins__, dict) else __builtins__.__dict__.items()
+            )
+            if k not in FORBIDDEN_CALLS
+        }
+
+        def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+            root = name.split(".")[0]
+            if root in FORBIDDEN_MODULES:
+                raise PermissionError(f"Import of module '{root}' is not permitted in sandbox.")
+            return __import__(name, globals, locals, fromlist, level)
+
+        safe_builtins["__import__"] = _safe_import
+
+        locs = {
+            '__builtins__': safe_builtins,
+            'df': df,
+            'metadata': metadata,
+            'schema': schema,
+            'summary': summary,
+            'column_info': column_info,
+            'plt': plt,
+            'pd': pd,
+            'np': np
+        }
+
+        for lib in ['math', 'statistics', 'collections', 'itertools', 'datetime', 'json', 're', 'random']:
+            try:
+                locs[lib] = __import__(lib)
+            except Exception:
+                pass
+
         eval_result = None
-        exec(clean_python_code, globals(), locs)
-        
-        # Check if the last non-empty line can be evaluated as an expression
-        code_ast_lines = [l for l in clean_python_code.strip().split('\n') if l.strip() and not l.strip().startswith('#')]
-        if code_ast_lines:
-            last_line = code_ast_lines[-1].strip()
-            if not any(last_line.startswith(kw) for kw in ['import ', 'from ', 'def ', 'class ', 'if ', 'for ', 'while ', 'try:', 'except', 'return', 'raise', 'print(', 'assert']) and '=' not in last_line:
-                try:
-                    eval_val = eval(last_line, globals(), locs)
-                    if eval_val is not None:
-                        eval_result = eval_val
-                except Exception:
-                    pass
+        compiled_cell = compile(parsed_ast, filename="<notebook_cell>", mode="exec")
+        exec(compiled_cell, locs, locs)
+
+        # Evaluate trailing expression if present
+        if parsed_ast.body and isinstance(parsed_ast.body[-1], ast.Expr):
+            try:
+                last_expr = ast.Expression(parsed_ast.body[-1].value)
+                eval_val = eval(compile(last_expr, filename="<notebook_cell>", mode="eval"), locs, locs)
+                if eval_val is not None:
+                    eval_result = eval_val
+            except Exception:
+                pass
 
         printed_text = stdout_buffer.getvalue()
         sys.stdout = sys.__stdout__
@@ -338,7 +401,6 @@ else:
         if printed_lines:
             printed_text = '\n'.join(printed_lines) + ('\n' + printed_text if printed_text else '')
 
-        # Auto-capture figures
         images = []
         try:
             if hasattr(plt, 'get_fignums'):
@@ -350,17 +412,21 @@ else:
                     img_b64 = base64.b64encode(buf.getvalue()).decode('utf-8')
                     images.append(img_b64)
                     plt.close(fig)
-        except Exception as fig_err:
+        except Exception:
             pass
 
-        # Inspect variables for Variable Explorer
         vars_info = {}
+        skip_keys = {
+            '__builtins__', 'pandas', 'numpy', 'seaborn', 'scipy', 'sklearn', 'statsmodels',
+            'xgboost', 'duckdb', 'plotly', 'polars', 'plt', 'pd', 'np',
+            'math', 'statistics', 'collections', 'itertools', 'datetime', 'json', 're', 'random'
+        }
         for k, v in locs.items():
-            if k.startswith('_') or k in ['pandas', 'numpy', 'seaborn', 'scipy', 'sklearn', 'statsmodels', 'xgboost', 'duckdb', 'plotly', 'polars', 'plt', 'pd', 'np']:
+            if k.startswith('_') or k in skip_keys:
                 continue
             try:
                 val_type = type(v).__name__
-                if val_type == 'DataFrame':
+                if val_type in ('DataFrame', 'MiniDataFrame'):
                     val_summary = f"DataFrame ({v.shape[0]}x{v.shape[1]})"
                 elif val_type == 'Series':
                     val_summary = f"Series ({v.shape[0]} items)"
@@ -370,7 +436,7 @@ else:
                     val_summary = f"Dict [{len(v)} keys]"
                 else:
                     val_summary = str(v)[:80]
-                vars_info[k] = { "type": val_type, "summary": val_summary }
+                vars_info[k] = {"type": val_type, "summary": val_summary}
             except Exception:
                 pass
 
@@ -389,12 +455,16 @@ else:
             else:
                 printed_text += ("\n" + str(eval_result))
 
+        rusage = resource.getrusage(resource.RUSAGE_SELF)
+        rss_mb = round(rusage.ru_maxrss / 1024.0, 2)
+
         print("VIVEXA_PYTHON_OUTPUT_START")
         print(json.dumps({
             "stdout": printed_text.strip(),
             "images": images,
             "table_data": table_data,
             "variables": vars_info,
+            "rss_mb": rss_mb,
             "success": True
         }))
         print("VIVEXA_PYTHON_OUTPUT_END")
@@ -403,31 +473,26 @@ else:
         sys.stdout = sys.__stdout__
         exc_type, exc_value, exc_tb = sys.exc_info()
         tb_lines = traceback.format_exception(exc_type, exc_value, exc_tb)
-        
+
         line_no = None
         for frame in traceback.extract_tb(exc_tb):
-            if frame.filename == "<string>":
+            if frame.filename == "<notebook_cell>":
                 line_no = frame.lineno
                 break
-                
+
         error_msg = str(e)
         error_cls = e.__class__.__name__
+        is_sec = isinstance(e, PermissionError)
 
-        pkg_name = None
-        req_pkg = False
         suggested_fix = "Verify variable and column availability in your dataset."
-
-        if "KeyError" in error_cls or "KeyError" in error_msg:
+        if is_sec:
+            suggested_fix = "Remove restricted system modules, file operations, or dunder attribute access."
+        elif "KeyError" in error_cls or "KeyError" in error_msg:
             suggested_fix = f"Column error: {error_msg}. Verify exact column names in df.columns."
         elif "NameError" in error_cls:
             match = re.search(r"name '(\w+)' is not defined", error_msg)
             var_name = match.group(1) if match else "variable"
             suggested_fix = f"NameError: '{var_name}' is not defined. Initialize or import it before referencing."
-        elif "ModuleNotFoundError" in error_cls or "ImportError" in error_cls:
-            match = re.search(r"No module named '([\w\.-]+)'", error_msg)
-            pkg_name = match.group(1) if match else "library"
-            req_pkg = True
-            suggested_fix = f"Missing Python package '{pkg_name}'. Use !pip install {pkg_name} or click Auto-Fix to install."
         elif "SyntaxError" in error_cls:
             suggested_fix = "SyntaxError: Check quotes, parentheses, brackets, or colon matching."
         elif "IndentationError" in error_cls:
@@ -435,12 +500,11 @@ else:
 
         print("VIVEXA_PYTHON_ERROR_START")
         print(json.dumps({
-            "error_class": error_cls,
+            "error_class": "SecurityPolicyViolation" if is_sec else error_cls,
             "message": error_msg,
             "line_number": line_no,
             "traceback": "".join(tb_lines),
             "suggested_fix": suggested_fix,
-            "requires_package_install": req_pkg,
-            "package_name": pkg_name
+            "security_violation": is_sec
         }))
         print("VIVEXA_PYTHON_ERROR_END")

@@ -378,7 +378,7 @@ export default function Forecasting() {
       }
 
       // Benchmark or local dataset path: extract historical series and execute real 2-Step Python -> AI endpoint
-      setGenerationProgress("Step 1: Executing Python 3.11 forecast solver -> Step 2: Gemini AI synthesis...");
+      setGenerationProgress("Step 1: Executing Python 3.11 forecast solver -> Step 2: Free Open-Source LLM synthesis...");
       const dsName = selectedDs?.name || "Enterprise Time Series";
       const rows = generateDeterministicDataset(dsName, 48);
 
@@ -1004,7 +1004,7 @@ export default function Forecasting() {
                 {forecastResult.twoStepPipeline && (
                   <TwoStepResultPanel
                     pipeline={forecastResult.twoStepPipeline}
-                    title="Forecast 2-Step Verification (Python 3.11 -> Gemini AI)"
+                    title="Forecast 2-Step Verification (Python 3.11 -> Free Open-Source LLM)"
                   />
                 )}
 

@@ -1,0 +1,198 @@
+{
+  "rolePolicies": {
+    "Super Admin": [
+      "admin_console",
+      "user_management",
+      "role_management",
+      "billing_management",
+      "api_platform",
+      "audit_logs",
+      "feature_flags",
+      "workspace_settings",
+      "projects_manage",
+      "datasets_manage",
+      "notebooks_execute",
+      "forecasting_run",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Admin": [
+      "admin_console",
+      "user_management",
+      "role_management",
+      "billing_management",
+      "api_platform",
+      "audit_logs",
+      "feature_flags",
+      "workspace_settings",
+      "projects_manage",
+      "datasets_manage",
+      "notebooks_execute",
+      "forecasting_run",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Owner": [
+      "admin_console",
+      "user_management",
+      "role_management",
+      "billing_management",
+      "api_platform",
+      "audit_logs",
+      "feature_flags",
+      "workspace_settings",
+      "projects_manage",
+      "datasets_manage",
+      "notebooks_execute",
+      "forecasting_run",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Manager": [
+      "workspace_settings",
+      "projects_manage",
+      "datasets_manage",
+      "notebooks_execute",
+      "forecasting_run",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Data Scientist": [
+      "projects_manage",
+      "datasets_manage",
+      "notebooks_execute",
+      "forecasting_run",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Analyst": [
+      "projects_manage",
+      "datasets_manage",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Member": [
+      "projects_manage",
+      "datasets_manage",
+      "reports_create",
+      "ai_chat"
+    ],
+    "Viewer": [
+      "reports_create",
+      "ai_chat"
+    ],
+    "Guest": []
+  },
+  "userSettings": {
+    "local-3e51fa74-c412-4025-9257-11f9f034bcec": {
+      "updated_at": "2026-12-10T16:28:59.376Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    },
+    "local-e2cb977c-0afb-4c18-8ed8-30aeadc681bb": {
+      "updated_at": "2026-12-10T16:30:19.938Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    },
+    "local-d07ae3cd-9135-4920-9eff-b2364b1158f1": {
+      "updated_at": "2026-12-10T16:40:44.849Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    },
+    "local-777dd895-8b56-4bc6-a24e-5a349cbc5aef": {
+      "updated_at": "2026-12-10T16:41:20.286Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    },
+    "local-6663e502-a292-4f82-af9f-1c557185a07e": {
+      "updated_at": "2026-12-10T16:43:08.753Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    }
+  },
+  "userOverrides": {
+    "email:parasbishnoi012@gmail.com": {
+      "email": "parasbishnoi012@gmail.com",
+      "role": "Super Admin",
+      "plan": "Enterprise",
+      "status": "active",
+      "updated_at": "2026-12-10T00:00:00.000Z"
+    }
+  },
+  "upgradeRequests": [],
+  "apiKeys": [],
+  "localUsers": {
+    "sec_test_64c4e8a8@example.com": {
+      "id": "local-1db3e14a-3f1c-405b-a0e4-f058f47a0e1f",
+      "email": "sec_test_64c4e8a8@example.com",
+      "passwordHash": "a4333078df6e473c017a7bc293531c9eff99585611c0166adb61b873ac57ab718c010758d396de36502e8d29f0ee8351dc3ac48d85711a1c1a8abfd32459c2bf",
+      "passwordSalt": "2aee641074a3603f58957569e9461ca6",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:26:38.175Z"
+    },
+    "sec_test_d29c2f4e@example.com": {
+      "id": "local-3e51fa74-c412-4025-9257-11f9f034bcec",
+      "email": "sec_test_d29c2f4e@example.com",
+      "passwordHash": "bf4d76303db172eeef1637a3e4a55369a62411c54645729e5d702cedcb13ee0ac02fffcf597b12c0f500d90f26d934664d7975d8e4c8ad10031c4adb7a64c3db",
+      "passwordSalt": "d0e85126ee37f3bff79f823193423a29",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:28:59.133Z"
+    },
+    "sec_test_48bda649@example.com": {
+      "id": "local-e2cb977c-0afb-4c18-8ed8-30aeadc681bb",
+      "email": "sec_test_48bda649@example.com",
+      "passwordHash": "16ea8292397ec5d1a7aa3b3426ccf4d0fe8ffa3d771ba20b52f6fa833b43247b044ca4097b2250ff9daff5effbd6d987b624b38d27600a4bafa73dc34ed0d029",
+      "passwordSalt": "1efa15bc3076b80fc18c5ddf0eaa6987",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:30:19.448Z"
+    },
+    "sec_test_05b1a199@example.com": {
+      "id": "local-d07ae3cd-9135-4920-9eff-b2364b1158f1",
+      "email": "sec_test_05b1a199@example.com",
+      "passwordHash": "8a3b3994cec9db5411c91ae4f5a614f4b44ac879ba5c1a5200fc56703adcdd1d041d8428804ef496bcc44d3669eb7cff6e2cb2139c9d531a7a2eba7b497b926e",
+      "passwordSalt": "4f55c0ce2964e3d5de5f2c704a175c15",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:40:44.606Z"
+    },
+    "sec_test_76054cdc@example.com": {
+      "id": "local-777dd895-8b56-4bc6-a24e-5a349cbc5aef",
+      "email": "sec_test_76054cdc@example.com",
+      "passwordHash": "bd83c6f38093d6b4a1ce5c8af119e9d90b091ceee69f4671476adfd6acd366fd33e28bac9a5ec31b54ddf95c2b2c5bcc2c44fd7e147023a6cc45f610dee5502e",
+      "passwordSalt": "f3d8f7c292068bee26fcf92364b31b87",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:41:20.042Z"
+    },
+    "sec_test_98438466@example.com": {
+      "id": "local-6663e502-a292-4f82-af9f-1c557185a07e",
+      "email": "sec_test_98438466@example.com",
+      "passwordHash": "c48113ee79348ffc84262ed4f7a04e4ea4401f85230d4341573c4a4179110983ec6a9042167dd78dd8f7af102bafc60819ec68f5dddaa7791b944e57d3361a7b",
+      "passwordSalt": "9f2d5f6263a402bbca578190acfa763c",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-10T16:43:08.508Z"
+    }
+  },
+  "dataConnectors": []
+}

@@ -39,7 +39,7 @@ const DEFAULT_PLANS = [
     features: [
       "Up to 50 Datasets (max 2GB each)",
       "Polars Vectorized Memory Engine",
-      "Interactive Gemini AI Analyst Chat",
+      "Interactive Open-Source LLM Analyst Chat",
       "5 Workspace Collaboration Seats",
       "Priority Email & Slack Support"
     ]

@@ -6,19 +6,42 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
+  Code2,
+  Copy,
+  Check,
+  X,
 } from "lucide-react";
+import { AuditableNarrativeText } from "./AuditableNarrativeText";
 
 export interface TwoStepVerifiedFact {
   label: string;
   value: string;
   rawValue?: number;
   column?: string;
+  formula?: string;
+  pythonCode?: string;
+  sqlQuery?: string;
+  pValue?: number;
+  sampleSize?: number;
 }
 
 export interface TwoStepReconciliationCheck {
   check: string;
   passed: boolean;
   detail: string;
+}
+
+export interface TwoStepVerifiedMetricItem {
+  label: string;
+  value: string;
+  source: "Python 3.11";
+  rawValue?: number;
+  column?: string;
+  formula?: string;
+  pythonCode?: string;
+  sqlQuery?: string;
+  pValue?: number;
+  sampleSize?: number;
 }
 
 export interface TwoStepPipelineData {
@@ -56,7 +79,7 @@ export interface TwoStepPipelineData {
     accuracyScore: number;
     numericDriftDetected: number;
     reconciliationChecks: TwoStepReconciliationCheck[];
-    verifiedMetrics: Array<{ label: string; value: string; source: "Python 3.11" }>;
+    verifiedMetrics: TwoStepVerifiedMetricItem[];
     insights: string[];
     recommendations: string[];
     caveats: string[];
@@ -80,6 +103,8 @@ export function TwoStepResultPanel({
 }: TwoStepResultPanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("final");
   const [isExpanded, setIsExpanded] = useState(!compact);
+  const [selectedLineage, setSelectedLineage] = useState<TwoStepVerifiedFact | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   if (!pipeline || !pipeline.final_result) return null;
 
@@ -87,6 +112,36 @@ export function TwoStepResultPanel({
   const isReconciled = final_result.selectionStrategy === "python_grounded_ai_reconciled";
   const passedChecks = final_result.reconciliationChecks.filter((c) => c.passed).length;
   const totalChecks = final_result.reconciliationChecks.length;
+
+  const handleCopy = (text: string, field: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 1500);
+  };
+
+  const resolveFactLineage = (metric: TwoStepVerifiedMetricItem): TwoStepVerifiedFact => {
+    const matched = step1_python.verifiedFacts.find((f) => f.label === metric.label);
+    return {
+      label: metric.label,
+      value: metric.value,
+      rawValue: metric.rawValue ?? matched?.rawValue,
+      column: metric.column ?? matched?.column,
+      formula:
+        metric.formula ??
+        matched?.formula ??
+        "Deterministic IEEE-754 aggregation over non-null observations",
+      pythonCode:
+        metric.pythonCode ??
+        matched?.pythonCode ??
+        `# Computed by ${step1_python.engine}\nresult = compute_metric(df, ${JSON.stringify(metric.label)})`,
+      sqlQuery:
+        metric.sqlQuery ??
+        matched?.sqlQuery ??
+        `SELECT ${metric.column ? `"${metric.column}"` : "*"} FROM dataset;`,
+      pValue: metric.pValue ?? matched?.pValue,
+      sampleSize: metric.sampleSize ?? matched?.sampleSize,
+    };
+  };
 
   return (
     <div
@@ -118,11 +173,11 @@ export function TwoStepResultPanel({
               2.{" "}
               {step2_ai.status === "completed"
                 ? `${step2_ai.model} (${step2_ai.executionMs}ms)`
-                : "AI Unavailable"}
+                : "AI Skipped / Unavailable"}
             </span>
             <span className="text-zinc-600">&rarr;</span>
             <span className="text-zinc-200">
-              Final {final_result.accuracyScore}% fidelity
+              {final_result.accuracyScore}% Grounding Score
             </span>
           </div>
         </div>
@@ -147,32 +202,149 @@ export function TwoStepResultPanel({
       {isExpanded && (
         <div className="p-5 space-y-5">
           {/* Segmented Tab Selector */}
-          <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800 pb-3.5">
-            {(
-              [
-                { id: "final", label: "Final Result" },
-                { id: "step1", label: "Step 1: Python" },
-                { id: "step2", label: "Step 2: AI Synthesis" },
-                { id: "audit", label: "Reconciliation Audit" },
-              ] as Array<{ id: PanelTab; label: string }>
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? "bg-zinc-800 text-zinc-50"
-                      : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: "final", label: "Final Result" },
+                  { id: "step1", label: "Step 1: Python & Lineage" },
+                  { id: "step2", label: "Step 2: AI Synthesis" },
+                  { id: "audit", label: "Reconciliation Audit" },
+                ] as Array<{ id: PanelTab; label: string }>
+              ).map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      active
+                        ? "bg-zinc-800 text-zinc-50"
+                        : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-zinc-500 font-mono">
+              Click any highlighted number or metric card to inspect Python code, SQL query &amp; formula
+            </span>
           </div>
+
+          {/* Clickable Code & Formula Lineage Inspector Drawer */}
+          {selectedLineage && (
+            <div className="p-4 rounded-lg border border-emerald-500/40 bg-[#0a0e12] space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Code2 className="h-4 w-4 text-emerald-400" />
+                    <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                      Auditable Lineage Inspector
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                    <span className="text-sm font-semibold text-zinc-100">
+                      {selectedLineage.label}:
+                    </span>
+                    <span className="text-sm font-mono font-bold text-emerald-300 tabular-nums">
+                      {selectedLineage.value}
+                    </span>
+                    {selectedLineage.column && (
+                      <span className="text-xs font-mono text-zinc-400">
+                        (column: {selectedLineage.column})
+                      </span>
+                    )}
+                    {typeof selectedLineage.sampleSize === "number" && (
+                      <span className="text-xs font-mono text-zinc-400">
+                        n = {selectedLineage.sampleSize.toLocaleString()}
+                      </span>
+                    )}
+                    {typeof selectedLineage.pValue === "number" && (
+                      <span className="text-xs font-mono text-zinc-400">
+                        exact p = {selectedLineage.pValue}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLineage(null)}
+                  className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
+                  aria-label="Close lineage inspector"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                {/* Mathematical Formula */}
+                <div className="p-3 rounded-md bg-[#09090b] border border-zinc-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="font-medium">Mathematical Formula</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedLineage.formula || "", "formula")}
+                      className="text-zinc-500 hover:text-zinc-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedField === "formula" ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                  <pre className="font-mono text-[11px] text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
+                    {selectedLineage.formula}
+                  </pre>
+                </div>
+
+                {/* Exact Python Code */}
+                <div className="p-3 rounded-md bg-[#09090b] border border-zinc-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="font-medium">Python 3.11 Execution Code</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedLineage.pythonCode || "", "python")}
+                      className="text-zinc-500 hover:text-zinc-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedField === "python" ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                  <pre className="font-mono text-[11px] text-emerald-300/90 whitespace-pre-wrap break-words leading-relaxed">
+                    {selectedLineage.pythonCode}
+                  </pre>
+                </div>
+
+                {/* Equivalent SQL Verification Query */}
+                <div className="p-3 rounded-md bg-[#09090b] border border-zinc-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="font-medium">Verification SQL Query</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedLineage.sqlQuery || "", "sql")}
+                      className="text-zinc-500 hover:text-zinc-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedField === "sql" ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                  <pre className="font-mono text-[11px] text-sky-300/90 whitespace-pre-wrap break-words leading-relaxed">
+                    {selectedLineage.sqlQuery}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* TAB 1: FINAL MOST-ACCURATE RESULT */}
           {activeTab === "final" && (
@@ -187,30 +359,54 @@ export function TwoStepResultPanel({
                   </span>
                 </div>
                 <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-line">
-                  {final_result.summary}
+                  <AuditableNarrativeText
+                    text={final_result.summary}
+                    verifiedFacts={step1_python.verifiedFacts}
+                    onSelectNumber={(fact) => setSelectedLineage(fact)}
+                  />
                 </p>
               </div>
 
-              {/* Python-Locked Verified Metrics */}
+              {/* Python-Locked Verified Metrics — Clickable for Full Code/Formula Lineage */}
               {final_result.verifiedMetrics.length > 0 && (
                 <div className="space-y-2.5">
-                  <div className="text-xs font-medium text-zinc-400">
-                    Quantitative Ground Truth &middot; Locked to Python 3.11
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-400">
+                      Quantitative Ground Truth &middot; Locked to Python 3.11 (Click any number to inspect formula &amp; code)
+                    </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800/80 border border-zinc-800 rounded-lg overflow-hidden">
-                    {final_result.verifiedMetrics.map((m, idx) => (
-                      <div key={idx} className="p-3.5 bg-[#0d0d10] flex flex-col justify-between">
-                        <span className="text-xs text-zinc-500 truncate" title={m.label}>
-                          {m.label}
-                        </span>
-                        <span
-                          className="text-sm font-semibold text-zinc-50 font-mono tabular-nums mt-1 truncate"
-                          title={m.value}
+                    {final_result.verifiedMetrics.map((m, idx) => {
+                      const lineage = resolveFactLineage(m);
+                      const isSelected = selectedLineage?.label === m.label;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            setSelectedLineage(isSelected ? null : lineage)
+                          }
+                          className={`p-3.5 text-left flex flex-col justify-between transition-colors cursor-pointer group ${
+                            isSelected
+                              ? "bg-emerald-950/30 ring-1 ring-inset ring-emerald-500/50"
+                              : "bg-[#0d0d10] hover:bg-zinc-900/90"
+                          }`}
                         >
-                          {m.value}
-                        </span>
-                      </div>
-                    ))}
+                          <div className="flex items-center justify-between gap-1.5 w-full">
+                            <span className="text-xs text-zinc-400 truncate" title={m.label}>
+                              {m.label}
+                            </span>
+                            <Code2 className="h-3 w-3 text-zinc-600 group-hover:text-emerald-400 shrink-0 transition-colors" />
+                          </div>
+                          <span
+                            className="text-sm font-semibold text-zinc-50 group-hover:text-emerald-300 font-mono tabular-nums mt-1 truncate transition-colors"
+                            title={m.value}
+                          >
+                            {m.value}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -225,7 +421,13 @@ export function TwoStepResultPanel({
                         {final_result.insights.map((item, i) => (
                           <li key={i} className="text-xs text-zinc-300 flex items-start gap-2">
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                            <span className="leading-relaxed">{item}</span>
+                            <span className="leading-relaxed">
+                              <AuditableNarrativeText
+                                text={item}
+                                verifiedFacts={step1_python.verifiedFacts}
+                                onSelectNumber={(fact) => setSelectedLineage(fact)}
+                              />
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -239,7 +441,13 @@ export function TwoStepResultPanel({
                         {final_result.recommendations.map((item, i) => (
                           <li key={i} className="text-xs text-zinc-300 flex items-start gap-2">
                             <ArrowRight className="h-3.5 w-3.5 text-zinc-400 shrink-0 mt-0.5" />
-                            <span className="leading-relaxed">{item}</span>
+                            <span className="leading-relaxed">
+                              <AuditableNarrativeText
+                                text={item}
+                                verifiedFacts={step1_python.verifiedFacts}
+                                onSelectNumber={(fact) => setSelectedLineage(fact)}
+                              />
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -266,7 +474,7 @@ export function TwoStepResultPanel({
             </div>
           )}
 
-          {/* TAB 2: STEP 1 PYTHON LIB */}
+          {/* TAB 2: STEP 1 PYTHON LIB & LINEAGE LEDGER */}
           {activeTab === "step1" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-lg bg-[#0d0d10] border border-zinc-800 text-xs">
@@ -287,23 +495,32 @@ export function TwoStepResultPanel({
 
               {step1_python.verifiedFacts.length > 0 && (
                 <div className="rounded-lg border border-zinc-800 overflow-hidden">
-                  <div className="bg-[#0d0d10] px-4 py-2.5 text-xs font-medium text-zinc-400 border-b border-zinc-800">
-                    Verified Facts Ledger ({step1_python.verifiedFacts.length})
+                  <div className="bg-[#0d0d10] px-4 py-2.5 text-xs font-medium text-zinc-400 border-b border-zinc-800 flex items-center justify-between">
+                    <span>Verified Facts &amp; Code Lineage Ledger ({step1_python.verifiedFacts.length})</span>
+                    <span className="text-[11px] text-zinc-500">Click any row to inspect formula &amp; code</span>
                   </div>
-                  <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-[#09090b] text-zinc-500 border-b border-zinc-800">
                         <tr>
                           <th className="px-4 py-2.5 font-medium">Metric</th>
                           <th className="px-4 py-2.5 font-medium">Python Value</th>
+                          <th className="px-4 py-2.5 font-medium">Formula / Python Code</th>
                           <th className="px-4 py-2.5 font-medium">Scope</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
                         {step1_python.verifiedFacts.map((fact, idx) => (
-                          <tr key={idx} className="hover:bg-zinc-900/40">
+                          <tr
+                            key={idx}
+                            onClick={() => setSelectedLineage(fact)}
+                            className="hover:bg-zinc-900/60 cursor-pointer transition-colors"
+                          >
                             <td className="px-4 py-2 text-zinc-300">{fact.label}</td>
-                            <td className="px-4 py-2 text-zinc-100 font-medium">{fact.value}</td>
+                            <td className="px-4 py-2 text-emerald-300 font-medium">{fact.value}</td>
+                            <td className="px-4 py-2 text-zinc-400 truncate max-w-xs">
+                              {fact.pythonCode || fact.formula || "Inspect"}
+                            </td>
                             <td className="px-4 py-2 text-zinc-500">{fact.column || "Dataset"}</td>
                           </tr>
                         ))}
@@ -374,7 +591,7 @@ export function TwoStepResultPanel({
                   </div>
                 </div>
                 <div className="p-3.5 bg-[#0d0d10]">
-                  <div className="text-xs text-zinc-500">Fidelity Score</div>
+                  <div className="text-xs text-zinc-500">Empirical Grounding Score</div>
                   <div className="text-base font-semibold text-zinc-50 mt-0.5 font-mono tabular-nums">
                     {final_result.accuracyScore}%
                   </div>

@@ -3,6 +3,8 @@
  * Manages the isolated in-browser Pyodide worker, dataset injection, variable inspection, and security policy.
  */
 
+import { useAuthStore } from "@/stores/authStore";
+
 export interface PyodideExecutionResult {
   id: string;
   success: boolean;
@@ -118,8 +120,13 @@ class PyodideSandboxManager {
       this.activePendingCallbacks.set(cellId, (result) => {
         if (!isTimedOut) {
           clearTimeout(timeoutId);
-          // If the worker threw an uncaught error or security exception, attempt server container failover
-          if (!result.success && result.error && /worker|wasm|csp|script-src|security/i.test(result.error)) {
+          // Never bypass a WASM security block to the backend server
+          if (result.securityBlocked) {
+            resolve(result);
+            return;
+          }
+          // Only fall back if browser WebAssembly/Worker itself failed to initialize
+          if (!result.success && result.error && /worker|wasm|csp|script-src|loadpyodide/i.test(result.error)) {
             this.executeServerContainer(cellId, code, dataset).then(resolve).catch(() => resolve(result));
             return;
           }
@@ -136,14 +143,16 @@ class PyodideSandboxManager {
       } catch (postErr) {
         clearTimeout(timeoutId);
         this.activePendingCallbacks.delete(cellId);
-        console.warn("Pyodide postMessage failed, falling back to server container:", postErr);
+        console.warn("Pyodide postMessage failed, falling back to server AST sandbox:", postErr);
         this.executeServerContainer(cellId, code, dataset).then(resolve);
       }
     });
   }
 
   /**
-   * Automated fallback: executes Python in an isolated server-side sandboxed container.
+   * Optional enterprise cloud failover: executes Python in an isolated E2B Firecracker MicroVM
+   * only if E2B_API_KEY is configured on the server and client browser blocks WebAssembly/Workers.
+   * Arbitrary host-subprocess execution is disabled on the server by default.
    */
   public async executeServerContainer(
     cellId: string,
@@ -152,37 +161,53 @@ class PyodideSandboxManager {
   ): Promise<PyodideExecutionResult> {
     const startTime = performance.now();
     try {
+      const token = useAuthStore.getState().session?.access_token;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
       const resp = await fetch("/api/v1/enterprise-compute/python/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ code, dataset: dataset?.slice(0, 1000) })
       });
 
-      if (resp.ok) {
-        const resData = await resp.json();
-        const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+      const resData = await resp.json().catch(() => ({}));
+      const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+
+      if (resp.ok && resData.success !== false) {
         return {
           id: cellId,
-          success: resData.success !== false,
-          stdout: resData.stdout || (resData.success ? "Execution completed in enterprise server container." : undefined),
+          success: true,
+          stdout: resData.stdout || "Execution completed in isolated cloud sandbox.",
           stderr: resData.stderr,
           result: resData.data ? JSON.stringify(resData.data) : undefined,
           figures: resData.images || [],
           variables: resData.variables || {},
-          error: resData.error || undefined,
-          executionTime: `${duration}s (Server Container Fallback)`,
-          securityBlocked: false,
+          executionTime: `${duration}s (${resData.engine || "E2B-Cloud-Sandbox"})`,
+          securityBlocked: Boolean(resData.metrics?.astSecurityPassed === false),
         };
       }
+
+      return {
+        id: cellId,
+        success: false,
+        error:
+          resData.error ||
+          "Browser Pyodide WebAssembly worker could not initialize and server E2B MicroVM is not configured. Enable WebAssembly/Workers in your browser or configure E2B_API_KEY.",
+        executionTime: `${duration}s (${resData.engine || "Pyodide-Browser-WASM-Required"})`,
+        securityBlocked: Boolean(resData.metrics?.astSecurityPassed === false),
+      };
     } catch (err: any) {
-      console.warn("Server container fallback failed:", err);
+      console.warn("E2B cloud sandbox failover unavailable:", err);
     }
 
     const duration = ((performance.now() - startTime) / 1000).toFixed(2);
     return {
       id: cellId,
       success: false,
-      error: "Both client WebAssembly sandbox and server container worker were unavailable.",
+      error: "Client Pyodide WebAssembly worker was unavailable and no E2B Cloud MicroVM is configured.",
       executionTime: `${duration}s`,
     };
   }

@@ -154,7 +154,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
   const datasetName = parsedContent.dataset_name || report.dataset_name || "Enterprise Data Lakehouse";
   const domain = parsedContent.domain || report.domain || "Enterprise Strategy & Analytics";
   const archetype = parsedContent.archetype || report.format || "C-Suite Strategic Briefing";
-  const accuracyRating = parsedContent.accuracy_rating || "99.999999% Verified Precision";
+  const accuracyRating = parsedContent.accuracy_rating || "Python-Verified 2-Step Analysis";
   const summary = parsedContent.executive_summary || "High-precision automated dataset synthesis, statistical audit, and predictive risk governance report.";
   const findings = parsedContent.key_findings || [];
   const metrics = parsedContent.c_suite_metrics || [

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { useAuthStore } from '@/stores/authStore';
 
 export type UserRole =
   | 'Super Admin'
@@ -80,7 +81,7 @@ export const ROLE_PERMISSIONS: Record<string, PermissionKey[]> = {
 export function normalizeRole(roleString?: string | null): string {
   if (!roleString) return 'Member';
   const lower = roleString.toLowerCase();
-  if (lower === 'superadmin' || lower === 'super admin') return 'Super Admin';
+  if (lower === 'superadmin' || lower === 'super admin' || lower === 'owner') return 'Super Admin';
   if (lower === 'admin') return 'Admin';
   if (lower === 'manager') return 'Manager';
   if (lower === 'data scientist' || lower === 'datascientist') return 'Data Scientist';
@@ -97,16 +98,49 @@ export function hasPermission(roleName: string | undefined | null, permission: P
   return permissions.includes(permission);
 }
 
-export function isAdminRole(roleName?: string | null, email?: string | null): boolean {
-  if (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') return true;
+export function isAdminRole(roleName?: string | null, _email?: string | null): boolean {
   if (!roleName) return false;
   const norm = normalizeRole(roleName);
   return norm === 'Admin' || norm === 'Super Admin';
 }
 
-export async function getUserRoleFromDb(userId: string, email?: string): Promise<string> {
-  if (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') return 'Super Admin';
+export async function getUserRoleFromDb(
+  userId: string,
+  _email?: string,
+  accessTokenOverride?: string
+): Promise<string> {
+  // 1. Authoritative server RBAC check (/api/v1/user/settings -> /api/v1/auth/me)
+  try {
+    const storeState = useAuthStore.getState();
+    let accessToken = accessTokenOverride || storeState.session?.access_token;
+    if (!accessToken) {
+      const { data: { session } } = await supabase.auth.getSession();
+      accessToken = session?.access_token;
+    }
 
+    if (accessToken) {
+      for (const endpoint of ['/api/v1/user/settings', '/api/v1/auth/me']) {
+        const res = await fetch(endpoint, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && json?.data) {
+            if (json.data.isAdmin && !isAdminRole(json.data.role)) {
+              return 'Super Admin';
+            }
+            if (json.data.role) {
+              return normalizeRole(json.data.role);
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("getUserRoleFromDb server check warning:", e);
+  }
+
+  // 2. Fallback to Supabase tables & session metadata
   try {
     const { data: userData } = await supabase.from('users').select('role').eq('id', userId).maybeSingle();
     if (userData?.role) {

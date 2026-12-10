@@ -6,7 +6,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
+import { exportRowsToCsv, exportSheetsToExcel } from '@/lib/excelExport';
 import jsPDF from 'jspdf';
 import { DatasetProfile } from '@/lib/dataEngine';
 
@@ -21,28 +21,27 @@ interface Props {
 export default function ExportPackModal({ rows, columns, datasetName = "Dataset", profile, onClose }: Props) {
   
   const handleExportCSV = () => {
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "CleanedDataset");
-    XLSX.writeFile(wb, `${datasetName}_cleaned.csv`);
+    exportRowsToCsv(rows, `${datasetName}_cleaned.csv`);
     toast.success("CSV dataset exported successfully");
   };
 
-  const handleExportExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Data");
+  const handleExportExcel = async () => {
+    const sheets: Array<{ name: string; rows: Record<string, any>[] }> = [
+      { name: "Data", rows }
+    ];
     if (profile) {
-      const summarySheet = XLSX.utils.json_to_sheet(profile.columns.map(c => ({
-        Column: c.name,
-        Type: c.type,
-        Nulls: c.nullCount,
-        NullPct: `${c.nullPercentage}%`,
-        Uniques: c.uniqueCount
-      })));
-      XLSX.utils.book_append_sheet(wb, summarySheet, "DataDictionary");
+      sheets.push({
+        name: "DataDictionary",
+        rows: profile.columns.map(c => ({
+          Column: c.name,
+          Type: c.type,
+          Nulls: c.nullCount,
+          NullPct: `${c.nullPercentage}%`,
+          Uniques: c.uniqueCount
+        }))
+      });
     }
-    XLSX.writeFile(wb, `${datasetName}_workbook.xlsx`);
+    await exportSheetsToExcel(sheets, `${datasetName}_workbook.xlsx`);
     toast.success("Excel Workbook exported successfully");
   };
 

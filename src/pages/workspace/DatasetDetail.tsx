@@ -268,7 +268,7 @@ export default function DatasetDetail() {
         throw new Error(json.error || "2-step summary pipeline failed.");
       }
       setTwoStepPipeline(json.data.twoStepPipeline);
-      toast.success("2-Step Dataset Summary verified (Python 3.11 -> Gemini AI)");
+      toast.success("2-Step Dataset Summary verified (Python 3.11 -> Free Open-Source LLM)");
     } catch (err: any) {
       toast.error(err.message || "Failed to run 2-step summary.");
     } finally {
@@ -706,7 +706,7 @@ export default function DatasetDetail() {
                   <div>
                     <h3 className="text-sm font-bold text-zinc-50 flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-zinc-200" />
-                      2-Step Verified Dataset Summary (Python 3.11 &rarr; Gemini AI)
+                      2-Step Verified Dataset Summary (Python 3.11 &rarr; Free Open-Source LLM)
                     </h3>
                     <p className="text-xs text-zinc-400 mt-0.5">
                       Run Step 1 deterministic Python calculations first, then Step 2 AI synthesis anchored to Python ground truth.

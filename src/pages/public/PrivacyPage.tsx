@@ -310,9 +310,9 @@ export default function PrivacyPage() {
                           <td className="px-4 py-2 text-zinc-400">United States / European Union (Configurable)</td>
                         </tr>
                         <tr>
-                          <td className="px-4 py-2 font-bold text-zinc-50">Google Vertex AI / Gemini API</td>
-                          <td className="px-4 py-2">Zero-Data-Retention Intelligence Generation</td>
-                          <td className="px-4 py-2 text-zinc-400">United States</td>
+                          <td className="px-4 py-2 font-bold text-zinc-50">Open-Source LLM Providers (Groq / OpenRouter :free / HF / Local Ollama)</td>
+                          <td className="px-4 py-2">Open-Weight Synthesis Grounded in Python 3.11 Output (Self-Hostable Locally)</td>
+                          <td className="px-4 py-2 text-zinc-400">User-Configured Free Tier / Local Machine</td>
                         </tr>
                       </tbody>
                     </table>

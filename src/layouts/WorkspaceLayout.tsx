@@ -58,37 +58,37 @@ export interface NavSection {
 export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
   {
     id: "core",
-    title: "Data & Projects",
+    title: "Core Workflow (60s)",
     accentColor: "text-zinc-300",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
-      { to: "/workspace", label: "Dashboard", icon: LayoutDashboard, description: "Workspace overview & active projects" },
-      { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Analytical initiatives & milestones" },
-      { to: "/workspace/datasets", label: "Datasets", icon: Database, description: "Upload, profile, clean & validate data" },
+      { to: "/workspace/datasets", label: "1. Upload CSV / Excel", icon: Database, description: "Upload, profile, clean & validate tabular datasets" },
+      { to: "/workspace/ai", label: "2. Verified Analysis", icon: Bot, description: "2-Step Python statistical verification + AI grounding" },
+      { to: "/workspace/reports", label: "3. Executive Memo & Deck", icon: FileText, description: "Clickable-lineage briefings & board PPTX/PDF decks" },
     ]
   },
   {
     id: "ai_ml",
-    title: "Analysis & Models",
+    title: "Modeling & Notebooks",
     accentColor: "text-zinc-300",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
-      { to: "/workspace/ai", label: "AI Analyst", icon: Bot, description: "Statistical analysis & verification audit" },
-      { to: "/workspace/ai/chat", label: "AI Chat", icon: MessageSquare, description: "Conversational dataset analyst" },
-      { to: "/workspace/forecasting", label: "Forecasting", icon: BarChart3, description: "Holt-Winters, Fourier & regression forecasts" },
-      { to: "/workspace/predictions", label: "Predictions & ML", icon: Activity, description: "Supervised Python ML modeling" },
+      { to: "/workspace/forecasting", label: "Forecasting", icon: BarChart3, description: "Walk-forward validated time-series forecasts" },
+      { to: "/workspace/predictions", label: "Predictions & ML", icon: Activity, description: "One-hot Ridge & classification models" },
+      { to: "/workspace/notebooks", label: "Python & SQL Studio", icon: TerminalSquare, description: "Browser WASM Python + SQLite Arrow SQL sandbox" },
+      { to: "/workspace/ai/chat", label: "Analyst Chat", icon: MessageSquare, description: "Grounded Q&A over verified Python stats" },
     ]
   },
   {
     id: "studio",
-    title: "Studio & Output",
+    title: "Workspace",
     accentColor: "text-zinc-300",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
-      { to: "/workspace/notebooks", label: "Notebooks", icon: TerminalSquare, description: "Interactive Python & SQL analytical sandbox" },
-      { to: "/workspace/dashboards", label: "BI Dashboards", icon: BarChart3, description: "Interactive charts & custom widgets" },
-      { to: "/workspace/reports", label: "Executive Reports", icon: FileText, description: "Exportable analytical slide decks & briefs" },
-      { to: "/workspace/settings", label: "Settings", icon: Settings, description: "Profile, workspace & API preferences" },
+      { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
+      { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
+      { to: "/workspace/dashboards", label: "BI Dashboards", icon: BarChart3, description: "Interactive metric views" },
+      { to: "/workspace/settings", label: "Settings", icon: Settings, description: "Profile, workspace & API keys" },
     ]
   }
 ];
@@ -128,7 +128,7 @@ const NavItem = ({ to, icon: Icon, children, disabled = false, onClick, isMobile
 };
 
 export default function WorkspaceLayout() {
-  const { user } = useAuthStore();
+  const { user, session } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
   const [isSidebarOpen, setSidebarOpen] = useState(true);
@@ -686,10 +686,44 @@ export default function WorkspaceLayout() {
     async function fetchUserMeta() {
       if (!user) return;
       try {
+        const token = session?.access_token;
+        if (token) {
+          const res = await fetch('/api/v1/user/settings', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.success && json?.data) {
+              const resolvedRole = json.data.isAdmin && !isAdminRole(json.data.role) ? 'Super Admin' : (json.data.role || 'Member');
+              const resolvedPlan = json.data.plan || 'Free';
+              setUserRole(resolvedRole);
+              setUserPlan(resolvedPlan);
+              const currentUser = useAuthStore.getState().user;
+              if (
+                currentUser &&
+                (currentUser.app_metadata?.role !== resolvedRole ||
+                  currentUser.app_metadata?.plan !== resolvedPlan)
+              ) {
+                useAuthStore.setState({
+                  user: {
+                    ...currentUser,
+                    app_metadata: {
+                      ...(currentUser.app_metadata || {}),
+                      role: resolvedRole,
+                      plan: resolvedPlan,
+                    },
+                  },
+                });
+              }
+              return;
+            }
+          }
+        }
+
         const { data: uData } = await supabase.from('users').select('role, plan').eq('id', user.id).maybeSingle();
         const { data: pData } = await supabase.from('profiles').select('role, plan').eq('user_id', user.id).maybeSingle();
         
-        const role = pData?.role || uData?.role || 'User';
+        const role = pData?.role || uData?.role || user.user_metadata?.role || 'User';
         const plan = uData?.plan || pData?.plan || 'Free';
         
         setUserRole(role);
@@ -699,7 +733,7 @@ export default function WorkspaceLayout() {
       }
     }
     fetchUserMeta();
-  }, [user]);
+  }, [user, session?.access_token]);
 
   useEffect(() => {
     async function checkPendingInvitation() {

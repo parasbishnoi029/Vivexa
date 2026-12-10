@@ -406,7 +406,7 @@ export default function AIAnalyst() {
         setSelectedFeatureCol(profile.numericColumns[0]);
       }
 
-      setStatusText("Running 2-Step Pipeline (Step 1: Python 3.11 Statistics -> Step 2: Gemini AI Synthesis)...");
+      setStatusText("Running 2-Step Pipeline (Step 1: Python 3.11 Statistics -> Step 2: Free Open-Source LLM Synthesis)...");
       const res = await fetch('/api/v1/gemini/batch-analyze', {
         method: 'POST',
         headers: {
@@ -419,7 +419,7 @@ export default function AIAnalyst() {
           dataset_name: ds.name,
           rows: profile.totalRows,
           cols: profile.totalCols,
-          model: 'gemini-4-hydrogen'
+          model: 'openai/gpt-oss-120b'
         })
       });
 
@@ -881,7 +881,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
               {/* 2-Step Python -> AI Reconciled Verification Panel */}
               <TwoStepResultPanel
                 pipeline={twoStepPipeline || analysisResult?.twoStepPipeline}
-                title="AI Analyst 2-Step Verification (Python 3.11 -> Gemini AI -> Final)"
+                title="AI Analyst 2-Step Verification (Python 3.11 -> Free Open-Source LLM -> Final)"
               />
 
               {/* Executive Summary & Key Findings */}

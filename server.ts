@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import http from "http";
 import helmet from "helmet";
@@ -17,11 +18,13 @@ import { aiRouter } from "./server/routes/ai";
 import { sharingRouter } from "./server/routes/sharing";
 import { enterpriseComputeRouter } from "./server/routes/enterpriseCompute";
 import { llmApiRouter } from "./server/routes/llm";
+import { llmRouter } from "./server/services/llmRouter";
 import os from "os";
 import fs from "fs";
 import { spawnSync } from "child_process";
 import { localAuthRouter, verifyLocalSessionToken, checkSupabaseReachable } from "./server/routes/localAuth";
 import { ServerStateStore } from "./server/services/ServerStateStore";
+import { isUserAdmin } from "./server/utils/rbac";
 import { backgroundWorkerQueue } from "./server/services/backgroundWorker";
 import { twoStepPipelineRouter } from "./server/routes/twoStepPipeline";
 import { 
@@ -37,8 +40,14 @@ const enterpriseDB = arrowFlightEngine;
 
 const sqlParser = new SqlParser();
 
-// Ensure temp directory exists
-const upload = multer({ dest: '/tmp/vivexa_uploads/' });
+// Ensure temp directory exists with strict upload limits
+const upload = multer({
+  dest: '/tmp/vivexa_uploads/',
+  limits: {
+    fileSize: 50 * 1024 * 1024, // 50 MB max
+    files: 1,
+  },
+});
 
 import path from "path";
 import crypto from "crypto";
@@ -53,16 +62,32 @@ import { forecastRouter } from "./server/forecast";
 import { notebookRouter } from "./server/notebook";
 import { projectsRouter } from "./server/projects";
 import { vulnerabilityRouter } from "./server/routes/vulnerability";
-import { servicesTopologyRouter } from "./server/routes/servicesTopology";
+import { connectorsRouter } from "./server/routes/connectors";
 import { sendEmail } from "./server/emailService";
 import { rateLimiterMiddleware, getUserUsage, resetUserUsage, SERVER_PLAN_LIMITS, resolveUserPlanTier } from "./server/limits";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || '', supabaseKey || '');
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+const supabaseAnonKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
+const safeSupabaseUrl = supabaseUrl || "https://placeholder.supabase.co";
+const supabase = createClient(safeSupabaseUrl, supabaseKey || "placeholder", {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+const supabaseAuthClient =
+  supabaseAnonKey && supabaseAnonKey !== supabaseKey
+    ? createClient(safeSupabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : supabase;
 
 async function startServer() {
   if (!isMainThread) return;
+
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEV_DEMO_AUTH === "true") {
+    throw new Error(
+      "FATAL SECURITY CONFIGURATION: ALLOW_DEV_DEMO_AUTH=true is prohibited when NODE_ENV=production. Refusing to boot."
+    );
+  }
 
   const app = express();
   app.set('trust proxy', 1);
@@ -89,6 +114,7 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
 
@@ -105,25 +131,33 @@ async function startServer() {
   });
 
   app.use('/api/', globalApiLimiter);
-  app.use(express.json());
-
-  // --- MOUNT CORE AI ROUTER ---
-  app.use('/api/v1/ai', aiRouter);
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
   const successResponse = (data: any, meta?: any) => {
     return { success: true, data, meta: meta || null, error: null };
   };
 
-  // Hybrid Auth Middleware: Handles both Supabase Auth JWT and Vivexa API Keys (vx_live_ / vx_test_)
+  // Hybrid Auth Middleware: Handles Supabase Auth JWT, Server-Signed Local Sessions (vx_sess_), and Vivexa API Keys (vx_live_ / vx_test_)
+  const PUBLIC_AUTH_PATHS = new Set([
+    '/auth/status',
+    '/auth/register',
+    '/auth/login',
+    '/auth/logout',
+    '/auth/forgot-password',
+    '/auth/welcome',
+    '/auth/send-verification',
+    '/auth/verify-recovery',
+  ]);
   const requireAuth = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    // Whitelist public endpoints
+    // Whitelist explicitly public endpoints only (keeps /auth/me protected)
     const reqPath = req.path;
     if (
       reqPath.startsWith('/organization/invitations/validate') ||
       reqPath.startsWith('/organization/invitations/public-info') ||
       reqPath.includes('/invitations/validate') ||
       reqPath.includes('/invitations/public-info') ||
-      reqPath.startsWith('/auth/') ||
+      PUBLIC_AUTH_PATHS.has(reqPath) ||
       reqPath === '/health' ||
       reqPath === '/book-demo'
     ) {
@@ -168,7 +202,6 @@ async function startServer() {
         return res.status(401).json(successResponse(null, { error: 'Unauthorized: API key expired' }));
       }
 
-      // Asynchronously update last_used_at
       supabase.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyData.id).then();
 
       (req as any).user = { id: keyData.user_id, email: keyData.users?.email || 'api.user@vivexa.ai' };
@@ -176,7 +209,7 @@ async function startServer() {
       return next();
     }
 
-    // 1.5. Local Server Signed Session Token (vx_sess_...)
+    // 2. Local Server Signed Session Token (vx_sess_...)
     if (token.startsWith('vx_sess_')) {
       const verifiedLocalUser = verifyLocalSessionToken(token);
       if (!verifiedLocalUser) {
@@ -186,55 +219,67 @@ async function startServer() {
       return next();
     }
 
-    // 2. Demo User Support
-    if (token === 'demo-token-12345' || token.startsWith('demo-')) {
+    // 3. Explicit Local Dev Demo Token (Strictly gated behind ALLOW_DEV_DEMO_AUTH=true and never allowed in production)
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_DEV_DEMO_AUTH === 'true' &&
+      token === 'demo-token-12345'
+    ) {
       (req as any).user = {
         id: 'demo-user-id-12345',
         email: 'enterprise.demo@vivexa.ai',
-        user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Owner' }
+        user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Workspace', role: 'Owner' }
       };
       return next();
     }
 
-    // 3. Supabase JWT Authentication
+    // 4. Supabase JWT Authentication
     try {
-      const { data: { user }, error } = await supabase.auth.getUser(token);
-      
+      let authResult = await supabase.auth.getUser(token);
+      if ((authResult.error || !authResult.data?.user) && supabaseAuthClient !== supabase) {
+        authResult = await supabaseAuthClient.auth.getUser(token);
+      }
+      const { data: { user }, error } = authResult;
       if (error || !user) {
-        // Fallback for demo / preview tokens
-        if (token && token.length > 5 && process.env.NODE_ENV !== 'production') {
-          (req as any).user = {
-            id: 'demo-user-id-12345',
-            email: 'enterprise.demo@vivexa.ai',
-            user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Owner' }
-          };
-          return next();
-        }
         return res.status(401).json(successResponse(null, { error: 'Unauthorized: Invalid authentication session' }));
       }
-      
       (req as any).user = user;
       next();
-    } catch (authErr: any) {
-      if (process.env.NODE_ENV !== 'production') {
-        (req as any).user = {
-          id: 'demo-user-id-12345',
-          email: 'enterprise.demo@vivexa.ai',
-          user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Owner' }
-        };
-        return next();
-      }
+    } catch {
       return res.status(401).json(successResponse(null, { error: 'Unauthorized: Authentication service unavailable' }));
     }
   };
 
-  const requireAdmin = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const requireAdmin = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const user = (req as any).user;
-    if (!user || (user.email !== 'info.vivexa@gmail.com' && user.email !== 'parasbishnoi012@gmail.com')) {
-      return res.status(403).json(successResponse(null, { error: 'Forbidden: Admin access required' }));
+    if (!user) {
+      return res.status(401).json(successResponse(null, { error: 'Unauthorized: Sign in required' }));
     }
-    next();
+
+    if (isUserAdmin(user)) {
+      return next();
+    }
+
+    if (supabaseUrl && supabaseKey) {
+      try {
+        const [{ data: profileByUserId }, { data: profileById }] = await Promise.all([
+          supabase.from('profiles').select('role').eq('user_id', user.id).maybeSingle(),
+          supabase.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+        ]);
+        const profileRole = profileByUserId?.role || profileById?.role;
+        if (profileRole && isUserAdmin({ ...user, role: profileRole })) {
+          return next();
+        }
+      } catch {
+        // fallback to denial if profile lookup fails
+      }
+    }
+
+    return res.status(403).json(successResponse(null, { error: 'Forbidden: Admin role required' }));
   };
+
+  // --- MOUNT CORE AI ROUTER (PROTECTED BY REQUIREAUTH) ---
+  app.use('/api/v1/ai', requireAuth, aiRouter);
 
   const apiRouter = express.Router();
   apiRouter.use(express.json());
@@ -351,13 +396,20 @@ async function startServer() {
       database: {
         status: dbStatus,
         error: dbError,
-        configured: !!(supabaseUrl && supabaseKey)
+        configured: !!(supabaseUrl && supabaseKey),
+        persistence: ServerStateStore.getPersistenceInfo(),
+      },
+      compute: {
+        scientificWorkerUrlConfigured: Boolean(process.env.SCIENTIFIC_WORKER_URL),
+        notebookDefaultRuntime: process.env.E2B_API_KEY ? "E2B-Cloud-Sandbox" : "Pyodide-Browser-WASM",
+        hostPythonSubprocessDisabled: !(process.env.ALLOW_HOST_PYTHON_SUBPROCESS === "true" && process.env.NODE_ENV !== "production"),
       },
       services: {
         apiKeys: "operational",
         aiAnalyst: "operational",
         forecast: "operational",
-        notebook: "operational"
+        notebook: "operational",
+        connectors: "operational"
       }
     });
   });
@@ -369,25 +421,17 @@ function getPublicOrigin(req: express.Request): string {
     return envUrl.replace(/\/+$/, '');
   }
 
-  let origin = '';
-  if (req.headers.origin && typeof req.headers.origin === 'string') {
-    origin = req.headers.origin.replace(/\/+$/, '');
-  } else if (req.headers.referer && typeof req.headers.referer === 'string') {
-    try {
-      origin = new URL(req.headers.referer).origin;
-    } catch (e) {
-      origin = req.headers.referer.replace(/\/+$/, '');
-    }
-  } else {
-    const fwdHost = req.headers['x-forwarded-host'] as string;
-    const fwdProto = (req.headers['x-forwarded-proto'] as string) || 'https';
-    if (fwdHost) {
-      origin = `${fwdProto}://${fwdHost}`;
-    } else {
-      const host = req.get('host') || 'localhost:3000';
-      origin = `${req.protocol}://${host}`;
-    }
-  }
+  // Derive trusted public origin from environment or validated request Host (never arbitrary Origin/Referer)
+  const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
+    ? req.headers['x-forwarded-host'].split(',')[0].trim()
+    : '';
+  const rawHost = rawFwdHost || (req.get('host') || 'localhost:3000').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+  const rawProto = typeof req.headers['x-forwarded-proto'] === 'string'
+    ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
+    : req.protocol;
+  const safeProto = rawProto === 'https' ? 'https' : 'http';
+  let origin = `${safeProto}://${safeHost}`;
 
   // Convert ais-dev- to ais-pre- so email recipients do not encounter Google Cloud IAM 403 Forbidden
   try {
@@ -401,7 +445,36 @@ function getPublicOrigin(req: express.Request): string {
   return origin || 'http://localhost:3000';
 }
 
+function isAllowedSupabaseRecoveryLink(actionLink: string): boolean {
+  if (!actionLink || typeof actionLink !== 'string' || !supabaseUrl) return false;
+  try {
+    const target = new URL(actionLink);
+    const allowed = new URL(supabaseUrl);
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') return false;
+    if (target.origin !== allowed.origin) return false;
+    const host = target.hostname.toLowerCase();
+    // Block loopback, link-local metadata, and private IPv4 literals
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Promise<string> {
+  if (!isAllowedSupabaseRecoveryLink(actionLink)) {
+    throw new Error('Rejected untrusted recovery link origin.');
+  }
   try {
     const verifyRes = await fetch(actionLink, { redirect: 'manual' });
     const location = verifyRes.headers.get('location');
@@ -420,12 +493,12 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   return `${publicOrigin}/api/v1/auth/verify-recovery?link=${encodeURIComponent(actionLink)}`;
 }
 
-  // Public Auth: Verify Recovery Proxy Route
+  // Public Auth: Verify Recovery Proxy Route (strictly restricted to configured Supabase origin)
   apiRouter.get('/auth/verify-recovery', async (req, res) => {
     try {
-      const link = req.query.link as string;
+      const link = typeof req.query.link === 'string' ? req.query.link : '';
       const publicOrigin = getPublicOrigin(req);
-      if (!link) {
+      if (!link || !isAllowedSupabaseRecoveryLink(link)) {
         return res.redirect(`${publicOrigin}/forgot-password`);
       }
       const targetUrl = await resolveRecoveryUrl(link, publicOrigin);
@@ -501,8 +574,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
       }
 
       return res.json(successResponse({
-        message: "Password reset instructions dispatched successfully to your email.",
-        reset_url: resetUrl
+        message: "Password reset instructions dispatched successfully to your email."
       }));
     } catch (err: any) {
       console.error('[AUTH API] Forgot password handler error:', err);
@@ -549,11 +621,20 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
       }
 
       const publicOrigin = getPublicOrigin(req);
+      let safeRedirectTo = `${publicOrigin}/workspace`;
+      if (typeof redirectTo === 'string' && redirectTo.trim()) {
+        try {
+          const parsedRedirect = new URL(redirectTo, publicOrigin);
+          if (parsedRedirect.origin === publicOrigin) {
+            safeRedirectTo = parsedRedirect.toString();
+          }
+        } catch (_) {}
+      }
       console.log(`[AUTH API] Generating verification link for: ${email}`);
       const { data, error } = await supabase.auth.admin.generateLink({
         type: 'signup',
         email: email.trim().toLowerCase(),
-        options: { redirectTo: redirectTo || `${publicOrigin}/workspace` }
+        options: { redirectTo: safeRedirectTo }
       } as any);
 
       if (error || !data?.properties?.action_link) {
@@ -654,18 +735,34 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   // Protected Email Trigger: Send In-App / System notification to email
   apiRouter.post('/notifications/send-email', async (req, res) => {
     try {
+      const user = (req as any).user;
       const { recipient, title, message, action_url } = req.body;
-      if (!recipient || !recipient.includes('@')) {
+      const cleanRecipient = typeof recipient === 'string' ? recipient.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanRecipient)) {
         return res.status(400).json(successResponse(null, { error: 'Valid recipient email is required' }));
+      }
+      if (!isUserAdmin(user) && cleanRecipient !== String(user?.email || '').toLowerCase()) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You may only send notification emails to your own verified address.' }));
+      }
+
+      const publicOrigin = getPublicOrigin(req);
+      let safeActionUrl = `${publicOrigin}/workspace/notifications`;
+      if (typeof action_url === 'string' && action_url.trim()) {
+        try {
+          const parsedAction = new URL(action_url, publicOrigin);
+          if ((parsedAction.protocol === 'https:' || parsedAction.protocol === 'http:') && parsedAction.origin === publicOrigin) {
+            safeActionUrl = parsedAction.toString();
+          }
+        } catch (_) {}
       }
 
       const emailResult = await sendEmail({
-        recipient: recipient.trim().toLowerCase(),
+        recipient: cleanRecipient,
         template: 'default',
         subject: title || 'Vivexa System Alert',
         data: {
           message: message,
-          action_url: action_url || `${req.protocol}://${req.get('host')}/workspace/notifications`
+          action_url: safeActionUrl
         }
       });
 
@@ -730,14 +827,14 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     }
   });
 
-  // Protected Sharing API: Share Project
+  // Protected Sharing API: Share Project (enforces ownership/workspace membership/admin)
   apiRouter.post('/projects/:id/share', async (req, res) => {
     try {
       const user = (req as any).user;
       const { id } = req.params;
-      const { email } = req.body;
+      const cleanEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-      if (!email || !email.includes('@')) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return res.status(400).json(successResponse(null, { error: 'Valid email address is required' }));
       }
 
@@ -752,12 +849,26 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         return res.status(404).json(successResponse(null, { error: 'Project not found' }));
       }
 
-      const origin = req.headers.referer || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-      const cleanOrigin = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-      const projectUrl = `${cleanOrigin}/workspace/projects/${project.id}`;
+      let canShare = isUserAdmin(user) || project.owner_id === user.id || project.user_id === user.id;
+      if (!canShare && project.workspace_id) {
+        const { data: membership } = await supabase
+          .from('workspace_members')
+          .select('id')
+          .eq('workspace_id', project.workspace_id)
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .maybeSingle();
+        if (membership) canShare = true;
+      }
+      if (!canShare) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to share this project.' }));
+      }
+
+      const cleanOrigin = getPublicOrigin(req);
+      const projectUrl = `${cleanOrigin}/workspace/projects/${encodeURIComponent(String(project.id))}`;
 
       const emailResult = await sendEmail({
-        recipient: email.trim().toLowerCase(),
+        recipient: cleanEmail,
         template: 'project_shared',
         subject: `Collaborative Project Shared: "${project.name}" on Vivexa`,
         data: {
@@ -778,10 +889,10 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         action: 'PROJECT_SHARED',
         resource_type: 'PROJECT',
         resource_id: id,
-        payload: { shared_with: email }
+        payload: { shared_with: cleanEmail }
       });
 
-      return res.json(successResponse({ message: `Project successfully shared with ${email}.` }));
+      return res.json(successResponse({ message: `Project successfully shared with ${cleanEmail}.` }));
     } catch (err: any) {
       console.error('[PROJECTS API] Share project error:', err);
       return res.status(500).json(successResponse(null, { error: err.message || 'Internal Server Error' }));
@@ -794,7 +905,40 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.use('/llm', llmApiRouter);
 
   apiRouter.get('/auth/me', (req, res) => {
-    res.json(successResponse((req as any).user));
+    const user = (req as any).user;
+    const override = ServerStateStore.getEffectiveUserOverride(user?.id, user?.email);
+    const stored = user?.id ? ServerStateStore.getUserSettings(user.id) : null;
+    const isAdmin = isUserAdmin(user);
+    const resolvedRole =
+      override?.role ||
+      (isAdmin ? "Super Admin" : null) ||
+      user?.user_metadata?.role ||
+      user?.role ||
+      "Member";
+    const resolvedPlan =
+      override?.plan ||
+      stored?.plan ||
+      user?.user_metadata?.plan ||
+      "Free";
+
+    res.json(
+      successResponse({
+        ...user,
+        role: resolvedRole,
+        plan: resolvedPlan,
+        isAdmin,
+        user_metadata: {
+          ...(user?.user_metadata || {}),
+          role: resolvedRole,
+          plan: resolvedPlan,
+        },
+        app_metadata: {
+          ...(user?.app_metadata || {}),
+          role: resolvedRole,
+          plan: resolvedPlan,
+        },
+      })
+    );
   });
 
   // --- REAL SYSTEM TELEMETRY & RUNTIME ENDPOINTS ---
@@ -827,7 +971,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     return cachedPythonInfo;
   };
 
-  apiRouter.get('/telemetry/metrics', async (_req, res) => {
+  apiRouter.get('/telemetry/metrics', requireAdmin, async (_req, res) => {
     try {
       const cpuCores = os.cpus().length || 1;
       const loadAvg = os.loadavg();
@@ -862,7 +1006,8 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
       const dbLatencyMs = dbProbe.reachable ? Math.max(1, Date.now() - dbStart) : null;
 
       const pythonInfo = checkPythonRuntime();
-      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+      const llmCatalog = llmRouter.getProviderCatalog();
+      const freeLlmConfigured = llmCatalog.isAnyConfigured;
       const allJobs = backgroundWorkerQueue.getAllJobs();
       const arrowCatalog = arrowFlightEngine.getCatalog();
 
@@ -905,8 +1050,11 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         services: {
           apiServer: { status: "Operational", uptimeSeconds: uptimeSec },
           aiEngine: {
-            status: geminiConfigured ? "Operational" : "API Key Missing",
-            configured: geminiConfigured,
+            status: freeLlmConfigured ? "Operational" : "Free Open-Source Key Needed",
+            configured: freeLlmConfigured,
+            activeProvider: llmCatalog.activeProvider,
+            activeModel: llmCatalog.activeModel,
+            policy: "FREE_OPEN_SOURCE_ONLY",
           },
           pythonRuntime: {
             status: pythonInfo.available ? "Operational" : "Unavailable",
@@ -929,7 +1077,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     }
   });
 
-  apiRouter.get('/telemetry/microvm/pods', async (_req, res) => {
+  apiRouter.get('/telemetry/microvm/pods', requireAdmin, async (_req, res) => {
     try {
       const procMem = process.memoryUsage();
       const uptimeSec = Math.floor(process.uptime());
@@ -941,7 +1089,8 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
       const completedJobs = allJobs.filter((j: any) => j.status === "COMPLETED").length;
       const arrowCatalog = arrowFlightEngine.getCatalog();
       const pythonInfo = checkPythonRuntime();
-      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+      const llmCatalog = llmRouter.getProviderCatalog();
+      const freeLlmConfigured = llmCatalog.isAnyConfigured;
 
       const services = [
         {
@@ -986,14 +1135,16 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
           detail: pythonInfo.version || "python3 binary not detected",
         },
         {
-          id: "gemini-ai-gateway",
-          name: "Gemini AI Service",
-          type: "External Model API",
-          status: geminiConfigured ? "Configured" : "Not Configured",
+          id: "open-source-llm-gateway",
+          name: "Free Open-Source LLM Service",
+          type: "Open-Weight Model Router ($0 Cost)",
+          status: freeLlmConfigured ? "Configured" : "Not Configured",
           cpuPercent: 0,
           memoryMb: 0,
           uptimeSeconds: uptimeSec,
-          detail: geminiConfigured ? "Server-side API key present" : "GEMINI_API_KEY not set",
+          detail: freeLlmConfigured
+            ? `${llmCatalog.activeProvider} (${llmCatalog.activeModel})`
+            : "Set GROQ_API_KEY, OPENROUTER_API_KEY, HF_API_KEY, or OLLAMA_HOST",
         },
       ];
 
@@ -1008,16 +1159,17 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     try {
       const user = (req as any).user;
       const stored = ServerStateStore.getUserSettings(user.id);
-      const override = ServerStateStore.getUserOverride(user.id);
+      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
 
       let dbProfile: any = null;
       let dbSettings: any = null;
       try {
-        const [pRes, sRes] = await Promise.all([
+        const [pByUserIdRes, pByIdRes, sRes] = await Promise.all([
+          supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle(),
           supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
           supabase.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
         ]);
-        dbProfile = pRes.data || null;
+        dbProfile = pByUserIdRes.data || pByIdRes.data || null;
         dbSettings = sRes.data || null;
       } catch {
         // fallback to server state store
@@ -1029,6 +1181,50 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         dbProfile?.plan ||
         user?.user_metadata?.plan ||
         "Free";
+
+      const isAdmin = isUserAdmin(user);
+      const resolvedRole =
+        override?.role ||
+        (isAdmin ? "Super Admin" : null) ||
+        dbProfile?.role ||
+        user?.user_metadata?.role ||
+        "Member";
+
+      // Best-effort alignment of Supabase users/profiles/subscriptions tables when an authoritative override exists
+      if (override && user?.id && !String(user.id).startsWith("local-")) {
+        const usersSync: Record<string, any> = {};
+        const profilesSync: Record<string, any> = {};
+        if (override.role) {
+          const lower = override.role.toLowerCase();
+          usersSync.role = lower.includes("super") ? "superadmin" : lower.includes("admin") ? "admin" : override.role;
+          profilesSync.role = override.role;
+        }
+        if (override.plan) {
+          usersSync.plan = override.plan.toLowerCase();
+        }
+        const syncTasks: Promise<any>[] = [];
+        if (Object.keys(usersSync).length > 0) {
+          syncTasks.push(Promise.resolve(supabase.from("users").update(usersSync).eq("id", user.id)));
+        }
+        if (Object.keys(profilesSync).length > 0) {
+          syncTasks.push(Promise.resolve(supabase.from("profiles").update(profilesSync).eq("user_id", user.id)));
+        }
+        if (override.plan) {
+          syncTasks.push(
+            Promise.resolve(
+              supabase
+                .from("subscriptions")
+                .upsert(
+                  { user_id: user.id, plan_id: override.plan.toLowerCase(), status: "active", updated_at: new Date().toISOString() },
+                  { onConflict: "user_id" }
+                )
+            )
+          );
+        }
+        if (syncTasks.length > 0) {
+          Promise.all(syncTasks).catch(() => {});
+        }
+      }
 
       return res.json(successResponse({
         theme: stored?.theme || dbSettings?.theme || "dark",
@@ -1046,7 +1242,8 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
           ...(stored?.preferences || {}),
         },
         plan,
-        role: override?.role || dbProfile?.role || user?.user_metadata?.role || "Member",
+        role: resolvedRole,
+        isAdmin,
       }));
     } catch (err: any) {
       return res.status(500).json(successResponse(null, { error: err.message }));
@@ -1063,14 +1260,27 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         patch.theme = theme;
       }
       if (profile && typeof profile === "object") {
+        // Security: Never allow self-service modification of privileged fields like `role` or `plan`
         const allowedProfileFields = [
-          "full_name", "username", "company", "department", "role",
+          "full_name", "username", "company", "department",
           "designation", "phone", "location", "website", "portfolio", "bio", "avatar_url"
         ];
+        const urlFields = new Set(["website", "portfolio", "avatar_url"]);
         const cleanProfile: Record<string, string> = {};
         for (const key of allowedProfileFields) {
           if (typeof profile[key] === "string") {
-            cleanProfile[key] = profile[key].trim().slice(0, key === "bio" ? 1000 : 240);
+            const trimmed = profile[key].trim().slice(0, key === "bio" ? 1000 : 240);
+            if (urlFields.has(key) && trimmed.length > 0) {
+              try {
+                const parsedUrl = new URL(trimmed);
+                if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+                  continue;
+                }
+              } catch {
+                continue;
+              }
+            }
+            cleanProfile[key] = trimmed;
           }
         }
         patch.profile = cleanProfile;
@@ -1120,7 +1330,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
         return res.status(400).json(successResponse(null, { error: "Please select a valid plan (Starter, Pro, Team, or Enterprise)." }));
       }
 
-      const override = ServerStateStore.getUserOverride(user.id);
+      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
       const storedSettings = ServerStateStore.getUserSettings(user.id);
       const currentPlan = override?.plan || storedSettings?.plan || user?.user_metadata?.plan || "Free";
 
@@ -1169,7 +1379,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.get('/user/billing', async (req, res) => {
     try {
       const user = (req as any).user;
-      const override = ServerStateStore.getUserOverride(user.id);
+      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
       const stored = ServerStateStore.getUserSettings(user.id);
       const localRequests = ServerStateStore.getUpgradeRequestsForUser(user.id, user.email);
 
@@ -1215,7 +1425,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.use('/notebook', notebookRouter);
   apiRouter.use('/projects', projectsRouter);
   apiRouter.use('/vulnerability', vulnerabilityRouter);
-  apiRouter.use('/services', servicesTopologyRouter);
+  apiRouter.use('/connectors', connectorsRouter);
   apiRouter.use('/pipeline', twoStepPipelineRouter);
 
   app.use('/api/v1', apiRouter);

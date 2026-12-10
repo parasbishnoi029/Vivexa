@@ -9,7 +9,8 @@ import { createAuditLog } from "@/lib/auditLogs";
 import { useAuthStore } from "@/stores/authStore";
 
 export default function AdminDatasets() {
-  const { user } = useAuthStore();
+  const { user, session } = useAuthStore();
+  const token = session?.access_token;
   const [datasets, setDatasets] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -18,17 +19,24 @@ export default function AdminDatasets() {
   const loadDatasets = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('datasets')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const [serverRows, sbRes] = await Promise.all([
+        token
+          ? fetch('/api/v1/admin/datasets', { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((j) => (j?.success && Array.isArray(j.data) ? j.data : []))
+              .catch(() => [])
+          : Promise.resolve([]),
+        supabase
+          .from('datasets')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ]);
 
-      if (error) {
-        console.error("Error fetching datasets:", error);
-        setDatasets([]);
-      } else {
-        setDatasets(data || []);
+      const merged = new Map<string, any>();
+      for (const d of [...(sbRes.data || []), ...serverRows]) {
+        if (d?.id) merged.set(d.id, { ...(merged.get(d.id) || {}), ...d });
       }
+      setDatasets(Array.from(merged.values()));
     } catch (err) {
       console.error(err);
       setDatasets([]);
@@ -39,7 +47,7 @@ export default function AdminDatasets() {
 
   useEffect(() => {
     loadDatasets();
-  }, []);
+  }, [token]);
 
   const handleDeleteDataset = async (dataset: any) => {
     if (!confirm(`Are you sure you want to delete dataset "${dataset.name}"? This action removes dataset metadata and physical parquet files.`)) return;

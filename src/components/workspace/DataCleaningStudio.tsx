@@ -10,7 +10,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
+import { exportRowsToCsv } from '@/lib/excelExport';
 import { createNotification } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
 import { 
@@ -133,10 +133,7 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
 
   const handleDownloadCleanedCSV = () => {
     if (!cleanedResult) return;
-    const ws = XLSX.utils.json_to_sheet(cleanedResult.cleanedRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "CleanedData");
-    XLSX.writeFile(wb, `${datasetName}_cleaned.csv`);
+    exportRowsToCsv(cleanedResult.cleanedRows, `${datasetName}_cleaned.csv`);
     toast.success("Downloaded cleaned CSV dataset");
   };
 

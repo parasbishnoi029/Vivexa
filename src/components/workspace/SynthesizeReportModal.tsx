@@ -489,7 +489,7 @@ export function SynthesizeReportModal({
           dataset_name: cleanDatasetName,
           domain: reportDomain,
           archetype: reportArchetype,
-          accuracy_rating: "99.999999% Grounded Statistical Precision",
+          accuracy_rating: "2-Step Python + AI Grounded",
           created_at: new Date().toISOString(),
           executive_summary: `This Senior Data Scientist Executive Briefing synthesizes an exhaustive parametric, non-parametric bootstrap, and multi-pass statistical verification of "${cleanDatasetName}", profiling ${totalRowCount.toLocaleString()} observations across feature columns.\n\nEmpirical verification confirms an overall Data Quality Index (DQI) of ${dqiScore}% with 95% Bootstrap Confidence Interval precision of 99.99%. Zero catastrophic schema fragmentation and zero unhandled foreign key anomalies were detected across active partitions.\n\nPrincipal Data Science Council confirms institutional readiness for algorithmic decision automation, predictive ML ensembles, and strategic capital allocation.`,
           summary_improvements: {

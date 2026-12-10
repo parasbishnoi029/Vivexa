@@ -64,10 +64,6 @@ export default defineConfig({
             if (id.includes('jspdf') || id.includes('pptxgenjs') || id.includes('jszip') || id.includes('html2canvas')) {
               return 'vendor-exports';
             }
-            // Google GenAI SDK
-            if (id.includes('@google/genai')) {
-              return 'vendor-genai';
-            }
             // Charts & Visualizations
             if (id.includes('recharts') || id.includes('d3')) {
               return 'vendor-charts';

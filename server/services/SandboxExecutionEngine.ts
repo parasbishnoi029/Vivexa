@@ -1,4 +1,4 @@
-import { spawn, ChildProcess } from "child_process";
+import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
 import os from "os";
@@ -31,31 +31,23 @@ export interface SandboxExecutionResult {
   metrics: {
     executionTimeMs: number;
     memoryUsedMb: number;
-    sandboxTier: "gVisor-WASI-Isolated" | "Secure-ChildProcess-DroppedCaps" | "AST-Enforced-MicroKernel";
+    sandboxTier: "Python-AST-RLimit-Subprocess" | "E2B-Cloud-Sandbox" | "Pyodide-Browser-WASM-Required" | "SQLite-In-Memory-Engine" | "Markdown-Renderer";
     astSecurityPassed: boolean;
   };
 }
 
 /**
- * High-Security Static AST & Security Guard for Python & SQL execution.
- * Intercepts unauthorized host calls, network socket spawning, filesystem traversal,
- * shell injections, and environment variable snooping.
+ * Pre-execution Static AST & Security Guard for Python & SQL execution.
+ * Works alongside the in-kernel Python `ast.parse` inspector and POSIX `resource.setrlimit` enforcer.
  */
 export class SecurityASTGuard {
-  // Prohibited Python modules and system primitives
   private static readonly FORBIDDEN_PYTHON_PATTERNS = [
-    { pattern: /\bos\.(system|popen|spawn|fork|exec|kill|remove|rmdir|unlink)\b/, reason: "Host system process or destructive filesystem commands are forbidden" },
-    { pattern: /\bsubprocess\.(Popen|run|call|check_call|check_output)\b/, reason: "Subprocess execution is restricted in tenant sandbox" },
-    { pattern: /\b(socket|urllib\.request|requests|http\.client|ftplib)\b/, reason: "Raw network socket access is isolated to approved data connectors" },
-    { pattern: /\b(ctypes|win32api|posix)\b/, reason: "Low-level C FFI / OS binding memory manipulation is restricted" },
-    { pattern: /\b(shutil\.rmtree|shutil\.move)\b/, reason: "Destructive bulk filesystem operations are blocked" },
-    { pattern: /\b(eval|exec)\s*\(\s*["'](?:\s*__import__|os|subprocess|sys|shutil)/, reason: "Dynamic code execution escaping sandbox boundary is blocked" },
-    { pattern: /\b__subclasses__\b/, reason: "Python reflection and sandbox escape primitives are strictly blocked" },
-    { pattern: /\b(open\s*\(\s*["']\/(etc|var|proc|sys|root|home|usr|boot))/, reason: "Unauthorized host directory traversal (/etc, /proc, /sys) is blocked" },
-    { pattern: /\b(GEMINI_API_KEY|DATABASE_URL|SUPABASE_KEY|VITE_SUPABASE_ANON_KEY|PRIVATE_KEY|AWS_SECRET_ACCESS_KEY)\b/, reason: "Environment secret inspection is strictly prohibited" }
+    { pattern: /\b(os|subprocess|pty|fcntl|ctypes|win32api|posix|shutil|socket|urllib|http\.client|ftplib|importlib|builtins|pathlib|pickle|marshal)\b/, reason: "Restricted system, network, or reflection module import/reference is forbidden" },
+    { pattern: /\b(eval|exec|compile|__import__|getattr|setattr|delattr|globals|locals|vars|open|breakpoint|input)\s*\(/, reason: "Dynamic code evaluation, reflection, or direct file opening is blocked in sandbox" },
+    { pattern: /__(subclasses|bases|mro|globals|code|closure|builtins|dict|class|import)__/, reason: "Python dunder attribute traversal and sandbox escape primitives are strictly blocked" },
+    { pattern: /\b(GROQ_API_KEY|OPENROUTER_API_KEY|HF_API_KEY|HUGGINGFACE_API_KEY|GEMINI_API_KEY|DATABASE_URL|SUPABASE_KEY|VITE_SUPABASE_ANON_KEY|PRIVATE_KEY|AWS_SECRET_ACCESS_KEY|SESSION_SECRET)\b/, reason: "Environment secret inspection is strictly prohibited" }
   ];
 
-  // Prohibited SQL patterns (destructive DDL/DML, file reading, command execution)
   private static readonly FORBIDDEN_SQL_PATTERNS = [
     { pattern: /\b(DROP|ALTER|TRUNCATE)\s+(TABLE|DATABASE|SCHEMA|VIEW|USER|ROLE)\b/i, reason: "Destructive DDL operations are not permitted in analytical queries" },
     { pattern: /\b(GRANT|REVOKE)\b/i, reason: "Permission modification is prohibited" },
@@ -64,9 +56,6 @@ export class SecurityASTGuard {
     { pattern: /\bINTO\s+OUTFILE\b/i, reason: "Disk exfiltration is blocked" }
   ];
 
-  /**
-   * Scans source code for dangerous patterns before execution.
-   */
   public static validate(code: string, type: "python" | "sql" | "markdown"): { valid: boolean; reason?: string } {
     if (type === "markdown") return { valid: true };
 
@@ -89,42 +78,49 @@ export class SecurityASTGuard {
 }
 
 /**
- * High-Security Sandbox Execution Engine.
- * Manages isolated directory mounting, environment stripping, dropped privileges,
- * strict execution timeouts, memory watchdogs, package whitelisting, and AST enforcement.
+ * Python & SQL Subprocess Execution Engine with real Python `ast.parse` validation,
+ * environment secret stripping, POSIX `resource.setrlimit` caps, and honest telemetry.
  */
 export class SandboxExecutionEngine {
-  private static readonly DEFAULT_TIMEOUT_MS = 15000; // 15 seconds
-  private static readonly MAX_BUFFER_BYTES = 5 * 1024 * 1024; // 5MB buffer cap
+  private static readonly DEFAULT_TIMEOUT_MS = 15000;
+  private static readonly MAX_BUFFER_BYTES = 5 * 1024 * 1024;
 
-  // Approved Enterprise Data Science & Analytics Python Packages Whitelist
   private static readonly APPROVED_PACKAGES = new Set([
     "pandas", "numpy", "scipy", "scikit-learn", "statsmodels", "duckdb",
     "polars", "matplotlib", "seaborn", "plotly", "sympy", "networkx",
     "openpyxl", "xlsxwriter", "pyarrow", "fastparquet", "altair",
-    "spacy", "nltk", "torch", "xgboost", "lightgbm", "catboost",
-    "dbt-core", "sqlglot", "tabulate", "tqdm", "pydantic", "rich",
-    "scikit-image", "statsmodels", "optuna", "shap", "umap-learn"
+    "tabulate", "tqdm", "pydantic"
   ]);
 
-  /**
-   * Securely installs an approved data science package in an isolated subprocess.
-   * Enforces strict package name validation, environment stripping, and timeout watchdogs.
-   */
+  public static isHostPythonSubprocessAllowed(): boolean {
+    return (
+      process.env.ALLOW_HOST_PYTHON_SUBPROCESS === "true" &&
+      process.env.NODE_ENV !== "production"
+    );
+  }
+
   public static async installPackage(
     packageName: string
   ): Promise<{ success: boolean; message: string; packageName: string; durationMs: number }> {
     const startTime = Date.now();
     const cleanPkg = (packageName || "").trim().toLowerCase();
 
-    // 1. Strict regex validation for package name + optional version specifier
+    if (!this.isHostPythonSubprocessAllowed()) {
+      return {
+        success: false,
+        message: "Server-side pip installation is disabled for security. Use browser Pyodide micropip inside notebook cells or build packages into the production Docker scientific image.",
+        packageName: cleanPkg,
+        durationMs: Date.now() - startTime,
+      };
+    }
+
     const packageRegex = /^[a-zA-Z0-9_-]+(?:(==|>=|<=|~=|>|<)[a-zA-Z0-9._-]+)?$/;
     if (!packageRegex.test(cleanPkg)) {
       return {
         success: false,
         message: "Invalid package name format. Shell characters and command injections are blocked.",
         packageName: cleanPkg,
-        durationMs: Date.now() - startTime
+        durationMs: Date.now() - startTime,
       };
     }
 
@@ -132,9 +128,9 @@ export class SandboxExecutionEngine {
     if (!this.APPROVED_PACKAGES.has(basePkgName)) {
       return {
         success: false,
-        message: `Package '${basePkgName}' is not in the enterprise sandbox approved list. Approved packages include pandas, numpy, scipy, scikit-learn, duckdb, polars, matplotlib, seaborn, plotly, etc.`,
+        message: `Package '${basePkgName}' is not in the approved list.`,
         packageName: cleanPkg,
-        durationMs: Date.now() - startTime
+        durationMs: Date.now() - startTime,
       };
     }
 
@@ -143,7 +139,7 @@ export class SandboxExecutionEngine {
       const child = spawn("python3", ["-m", "pip", "install", "--no-cache-dir", cleanPkg], {
         env: safeEnv,
         cwd: os.tmpdir(),
-        timeout: 45000 // 45 seconds timeout
+        timeout: 45000,
       });
 
       let stdout = "";
@@ -162,16 +158,16 @@ export class SandboxExecutionEngine {
         if (code === 0) {
           resolve({
             success: true,
-            message: `Successfully installed ${cleanPkg} into isolated runtime.`,
+            message: `Successfully installed ${cleanPkg}.`,
             packageName: cleanPkg,
-            durationMs
+            durationMs,
           });
         } else {
           resolve({
             success: false,
             message: stderr || stdout || `pip exited with code ${code}`,
             packageName: cleanPkg,
-            durationMs
+            durationMs,
           });
         }
       });
@@ -181,16 +177,12 @@ export class SandboxExecutionEngine {
           success: false,
           message: `Package installer error: ${err.message}`,
           packageName: cleanPkg,
-          durationMs: Date.now() - startTime
+          durationMs: Date.now() - startTime,
         });
       });
     });
   }
 
-  /**
-   * Sanitizes the environment variables passed to the child process.
-   * Strips all database URLs, API keys, and enterprise secrets.
-   */
   private static getSanitizedEnv(): NodeJS.ProcessEnv {
     const safeEnv: NodeJS.ProcessEnv = {
       PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
@@ -198,17 +190,17 @@ export class SandboxExecutionEngine {
       LC_ALL: "C.UTF-8",
       PYTHONUNBUFFERED: "1",
       PYTHONDONTWRITEBYTECODE: "1",
-      MPLBACKEND: "Agg", // Headless matplotlib
-      VIVEXA_SANDBOX_TIER: "SECURE_EPHEMERAL_WASI"
+      PYTHONNOUSERSITE: "1",
+      MPLBACKEND: "Agg",
+      VIVEXA_SANDBOX_TIER: "PYTHON_AST_RLIMIT_SUBPROCESS",
     };
 
-    // Explicitly ensure NO secrets leak into Python sandbox process
-    const blockedPrefixes = ["VITE_", "GEMINI_", "SUPABASE_", "DATABASE_", "AWS_", "SECRET_", "KEY_", "TOKEN_"];
+    const blockedPrefixes = ["VITE_", "GEMINI_", "SUPABASE_", "DATABASE_", "AWS_", "SECRET_", "KEY_", "TOKEN_", "SESSION_"];
     for (const key of Object.keys(process.env)) {
-      if (blockedPrefixes.some(prefix => key.toUpperCase().startsWith(prefix))) {
+      if (blockedPrefixes.some((prefix) => key.toUpperCase().startsWith(prefix))) {
         continue;
       }
-      if (["NODE_ENV", "USER", "SHELL", "TMPDIR"].includes(key)) {
+      if (["NODE_ENV", "TMPDIR"].includes(key)) {
         safeEnv[key] = process.env[key];
       }
     }
@@ -216,9 +208,6 @@ export class SandboxExecutionEngine {
     return safeEnv;
   }
 
-  /**
-   * Executes code safely within the multi-layered sandbox.
-   */
   public static async execute(
     code: string,
     options: SandboxExecutionOptions = {}
@@ -226,8 +215,8 @@ export class SandboxExecutionEngine {
     const startTime = performance.now();
     const cellType = options.cellType || "python";
     const timeoutMs = options.timeoutMs || this.DEFAULT_TIMEOUT_MS;
+    const memoryLimitMb = Math.max(64, Math.min(1024, options.memoryLimitMb || 512));
 
-    // Handle Markdown cells with zero compute overhead
     if (cellType === "markdown") {
       return {
         success: true,
@@ -236,14 +225,13 @@ export class SandboxExecutionEngine {
         stderr: "",
         metrics: {
           executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
-          memoryUsedMb: 0.1,
-          sandboxTier: "AST-Enforced-MicroKernel",
-          astSecurityPassed: true
-        }
+          memoryUsedMb: 0,
+          sandboxTier: "Markdown-Renderer",
+          astSecurityPassed: true,
+        },
       };
     }
 
-    // Step 1: Pre-Execution AST & Security Inspection
     const securityCheck = SecurityASTGuard.validate(code, cellType);
     if (!securityCheck.valid) {
       return {
@@ -253,20 +241,43 @@ export class SandboxExecutionEngine {
         stderr: securityCheck.reason || "Security policy violation.",
         error: {
           error_class: "SecuritySandboxViolation",
-          message: securityCheck.reason || "Execution terminated by Vivexa Security Kernel.",
-          suggested_fix: "Remove unauthorized system modules or destructive keywords.",
-          security_violation: true
+          message: securityCheck.reason || "Execution blocked by Python AST Security Guard.",
+          suggested_fix: "Remove restricted system modules, file operations, or destructive keywords.",
+          security_violation: true,
         },
         metrics: {
           executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
-          memoryUsedMb: 0.1,
-          sandboxTier: "gVisor-WASI-Isolated",
-          astSecurityPassed: false
-        }
+          memoryUsedMb: 0,
+          sandboxTier: cellType === "sql" ? "SQLite-In-Memory-Engine" : "Pyodide-Browser-WASM-Required",
+          astSecurityPassed: false,
+        },
       };
     }
 
-    // Step 2: Prepare Isolated Ephemeral Workspace
+    if (cellType === "python" && !this.isHostPythonSubprocessAllowed()) {
+      return {
+        success: false,
+        outputType: "error",
+        stdout: "",
+        stderr:
+          "Arbitrary host-subprocess Python execution is disabled by Vivexa zero-trust policy. Notebook Python runs in your browser via Pyodide WebAssembly by default, or inside isolated E2B Firecracker MicroVMs when E2B_API_KEY is configured.",
+        error: {
+          error_class: "PyodideBrowserSandboxRequired",
+          message:
+            "Untrusted user Python must execute client-side in browser Pyodide WebAssembly or inside an E2B Cloud MicroVM (set E2B_API_KEY).",
+          suggested_fix:
+            "Run notebook cells in the default in-browser Pyodide WASM kernel, or configure E2B_API_KEY for server-side Firecracker MicroVMs.",
+          security_violation: false,
+        },
+        metrics: {
+          executionTimeMs: Number((performance.now() - startTime).toFixed(2)),
+          memoryUsedMb: 0,
+          sandboxTier: "Pyodide-Browser-WASM-Required",
+          astSecurityPassed: true,
+        },
+      };
+    }
+
     const runnerId = `sbx_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const tempDir = path.join(os.tmpdir(), "vivexa_sandboxes", runnerId);
     if (!fs.existsSync(tempDir)) {
@@ -284,18 +295,18 @@ export class SandboxExecutionEngine {
         JSON.stringify({
           datasetPath: options.datasetPath || "",
           datasetName: options.datasetName || "active_dataset.csv",
-          cellType: cellType,
-          codePath: codePath
+          cellType,
+          codePath,
+          memoryLimitMb,
         }),
         "utf-8"
       );
 
-      // Step 3: Spawn sandboxed process with resource controls & timeout watchdog
-      const child = spawn("python3", [masterScriptPath, configPath], {
+      const child = spawn("python3", ["-I", masterScriptPath, configPath], {
         cwd: tempDir,
         env: this.getSanitizedEnv(),
         stdio: ["ignore", "pipe", "pipe"],
-        detached: false
+        detached: false,
       });
 
       let stdout = "";
@@ -306,7 +317,9 @@ export class SandboxExecutionEngine {
         isTimedOut = true;
         try {
           child.kill("SIGKILL");
-        } catch (_) {}
+        } catch {
+          // ignore
+        }
       }, timeoutMs);
 
       child.stdout.on("data", (chunk: Buffer) => {
@@ -321,15 +334,14 @@ export class SandboxExecutionEngine {
         }
       });
 
-      const exitCode: number = await new Promise((resolve) => {
-        child.on("close", (code) => resolve(code ?? 0));
+      await new Promise<number>((resolve) => {
+        child.on("close", (c) => resolve(c ?? 0));
         child.on("error", () => resolve(1));
       });
 
       clearTimeout(timeoutWatchdog);
 
       const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
-      const memoryEstimateMb = Math.min(128, Math.max(12, Number((stdout.length / 1024 / 1024 * 1.5).toFixed(1))));
 
       if (isTimedOut) {
         return {
@@ -339,39 +351,38 @@ export class SandboxExecutionEngine {
           stderr: `Execution exceeded maximum execution limit of ${timeoutMs / 1000}s.`,
           error: {
             error_class: "SandboxTimeoutExceeded",
-            message: `Kernel process was terminated by sandbox watchdog after ${timeoutMs / 1000} seconds.`,
-            suggested_fix: "Optimize loops or reduce query dataset slice."
+            message: `Process was terminated by watchdog after ${timeoutMs / 1000} seconds.`,
+            suggested_fix: "Optimize loops or reduce query dataset slice.",
           },
           metrics: {
             executionTimeMs,
-            memoryUsedMb: memoryEstimateMb,
-            sandboxTier: "gVisor-WASI-Isolated",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: 0,
+            sandboxTier: cellType === "sql" ? "SQLite-In-Memory-Engine" : "Python-AST-RLimit-Subprocess",
+            astSecurityPassed: true,
+          },
         };
       }
 
-      // Step 4: Parse Kernel JSON markers
       if (cellType === "sql") {
-        return this.parseSqlOutput(stdout, stderr, executionTimeMs, memoryEstimateMb);
+        return this.parseSqlOutput(stdout, stderr, executionTimeMs);
       } else {
-        return this.parsePythonOutput(stdout, stderr, executionTimeMs, memoryEstimateMb);
+        return this.parsePythonOutput(stdout, stderr, executionTimeMs);
       }
     } finally {
-      // Step 5: Clean up ephemeral sandbox directory
       try {
         if (fs.existsSync(tempDir)) {
           fs.rmSync(tempDir, { recursive: true, force: true });
         }
-      } catch (_) {}
+      } catch {
+        // ignore cleanup errors
+      }
     }
   }
 
   private static parseSqlOutput(
     stdout: string,
     stderr: string,
-    executionTimeMs: number,
-    memoryUsedMb: number
+    executionTimeMs: number
   ): SandboxExecutionResult {
     const sqlStart = stdout.indexOf("VIVEXA_SQL_OUTPUT_START");
     const sqlEnd = stdout.indexOf("VIVEXA_SQL_OUTPUT_END");
@@ -389,10 +400,10 @@ export class SandboxExecutionEngine {
           variables: {},
           metrics: {
             executionTimeMs,
-            memoryUsedMb,
-            sandboxTier: "Secure-ChildProcess-DroppedCaps",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: 0,
+            sandboxTier: "SQLite-In-Memory-Engine",
+            astSecurityPassed: true,
+          },
         };
       } catch (e) {
         return {
@@ -402,14 +413,14 @@ export class SandboxExecutionEngine {
           stderr: String(e),
           error: {
             error_class: "JSONParseError",
-            message: "Failed to parse SQL table result buffer."
+            message: "Failed to parse SQL table result buffer.",
           },
           metrics: {
             executionTimeMs,
-            memoryUsedMb,
-            sandboxTier: "Secure-ChildProcess-DroppedCaps",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: 0,
+            sandboxTier: "SQLite-In-Memory-Engine",
+            astSecurityPassed: true,
+          },
         };
       }
     }
@@ -428,33 +439,34 @@ export class SandboxExecutionEngine {
           error: errPayload,
           metrics: {
             executionTimeMs,
-            memoryUsedMb,
-            sandboxTier: "Secure-ChildProcess-DroppedCaps",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: 0,
+            sandboxTier: "SQLite-In-Memory-Engine",
+            astSecurityPassed: true,
+          },
         };
-      } catch (_) {}
+      } catch {
+        // fall through
+      }
     }
 
     return {
       success: true,
       outputType: "text",
       stdout: stdout || "SQL query executed successfully with zero rows returned.",
-      stderr: stderr,
+      stderr,
       metrics: {
         executionTimeMs,
-        memoryUsedMb,
-        sandboxTier: "Secure-ChildProcess-DroppedCaps",
-        astSecurityPassed: true
-      }
+        memoryUsedMb: 0,
+        sandboxTier: "SQLite-In-Memory-Engine",
+        astSecurityPassed: true,
+      },
     };
   }
 
   private static parsePythonOutput(
     stdout: string,
     stderr: string,
-    executionTimeMs: number,
-    memoryUsedMb: number
+    executionTimeMs: number
   ): SandboxExecutionResult {
     const pyStart = stdout.indexOf("VIVEXA_PYTHON_OUTPUT_START");
     const pyEnd = stdout.indexOf("VIVEXA_PYTHON_OUTPUT_END");
@@ -480,12 +492,12 @@ export class SandboxExecutionEngine {
           variables: payload.variables || {},
           metrics: {
             executionTimeMs,
-            memoryUsedMb,
-            sandboxTier: "gVisor-WASI-Isolated",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: Number(payload.rss_mb) || 0,
+            sandboxTier: "Python-AST-RLimit-Subprocess",
+            astSecurityPassed: true,
+          },
         };
-      } catch (e) {
+      } catch {
         // Fallback to raw text output
       }
     }
@@ -496,6 +508,7 @@ export class SandboxExecutionEngine {
       const jsonText = stdout.substring(pyErrStart + "VIVEXA_PYTHON_ERROR_START".length, pyErrEnd).trim();
       try {
         const errPayload = JSON.parse(jsonText);
+        const isSec = Boolean(errPayload.security_violation);
         return {
           success: false,
           outputType: "error",
@@ -504,29 +517,34 @@ export class SandboxExecutionEngine {
           error: errPayload,
           metrics: {
             executionTimeMs,
-            memoryUsedMb,
-            sandboxTier: "gVisor-WASI-Isolated",
-            astSecurityPassed: true
-          }
+            memoryUsedMb: 0,
+            sandboxTier: "Python-AST-RLimit-Subprocess",
+            astSecurityPassed: !isSec,
+          },
         };
-      } catch (_) {}
+      } catch {
+        // fall through
+      }
     }
 
     return {
       success: stderr.length === 0,
       outputType: stderr.length > 0 ? "error" : "text",
       stdout: stdout || "Kernel finished execution.",
-      stderr: stderr,
-      error: stderr.length > 0 ? {
-        error_class: "ExecutionError",
-        message: stderr
-      } : undefined,
+      stderr,
+      error:
+        stderr.length > 0
+          ? {
+              error_class: "ExecutionError",
+              message: stderr,
+            }
+          : undefined,
       metrics: {
         executionTimeMs,
-        memoryUsedMb,
-        sandboxTier: "gVisor-WASI-Isolated",
-        astSecurityPassed: true
-      }
+        memoryUsedMb: 0,
+        sandboxTier: "Python-AST-RLimit-Subprocess",
+        astSecurityPassed: true,
+      },
     };
   }
 }

@@ -1,5 +1,5 @@
 import express from "express";
-import { GoogleGenAI, Type } from "@google/genai";
+import { llmRouter } from "./services/llmRouter";
 import { enforceAiQuotaMiddleware } from "./limits";
 import { PythonASTStaticValidatorService } from "./services/PythonASTStaticValidatorService";
 import { SemanticMetricDictionaryService } from "./services/SemanticMetricDictionaryService";
@@ -8,23 +8,22 @@ import { AdaptiveChunkingSummarizationService } from "./services/AdaptiveChunkin
 import { DeterministicASTCompilerService, QueryASTNode } from "./services/DeterministicASTCompilerService";
 import { TwoStepOrchestratorService, Step1PythonOutput } from "./services/TwoStepOrchestratorService";
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    }
-  }
-});
+// Standard JSON Schema type tokens (replaces proprietary SDK Type enum)
+const Type = {
+  OBJECT: "object",
+  STRING: "string",
+  NUMBER: "number",
+  INTEGER: "integer",
+  BOOLEAN: "boolean",
+  ARRAY: "array",
+} as const;
 
 const STANDARD_FALLBACK_MODELS = [
-  'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite'
+  "AUTO",
 ];
 
 const ENTERPRISE_FALLBACK_MODELS = [
-  'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite'
+  "AUTO",
 ];
 
 interface CallGeminiOptions {
@@ -34,60 +33,62 @@ interface CallGeminiOptions {
   preferredModel?: string;
 }
 
+function flattenContentsToPrompt(contents: any): string {
+  if (typeof contents === "string") return contents;
+  if (Array.isArray(contents)) {
+    return contents
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item?.parts && Array.isArray(item.parts)) {
+          const role = item.role ? `[${String(item.role).toUpperCase()}] ` : "";
+          return role + item.parts.map((p: any) => (typeof p === "string" ? p : p?.text || "")).join("\n");
+        }
+        return item?.text ? String(item.text) : JSON.stringify(item);
+      })
+      .join("\n\n");
+  }
+  if (contents && typeof contents === "object") {
+    if (typeof contents.text === "string") return contents.text;
+    return JSON.stringify(contents);
+  }
+  return String(contents ?? "");
+}
+
+/**
+ * Routes all AI Analyst requests strictly through the Free Open-Source LLM Router
+ * (Groq Free Tier, OpenRouter :free, Hugging Face Free Inference, or Local Ollama).
+ */
 async function callGeminiWithFallback(options: CallGeminiOptions) {
-  const validModelsSet = new Set([
-    'gemini-4-hydrogen',
-    'gemini-3.5-flash-lite'
-  ]);
+  const prompt = flattenContentsToPrompt(options.contents);
+  const cfg = options.config || {};
+  const isJson = cfg.responseMimeType === "application/json" || Boolean(cfg.responseSchema);
 
-  const baseCandidates = options.candidateModels && options.candidateModels.length > 0
-    ? options.candidateModels
-    : STANDARD_FALLBACK_MODELS;
-
-  let modelsToTry: string[] = [];
-
-  if (options.preferredModel && validModelsSet.has(options.preferredModel)) {
-    modelsToTry.push(options.preferredModel);
+  let systemInstruction = typeof cfg.systemInstruction === "string" ? cfg.systemInstruction : "";
+  if (isJson) {
+    const schemaHint = cfg.responseSchema
+      ? `\n\nRequired JSON Schema:\n${JSON.stringify(cfg.responseSchema)}`
+      : "";
+    systemInstruction =
+      `${systemInstruction ? systemInstruction + "\n\n" : ""}` +
+      `IMPORTANT: Respond with ONLY a valid JSON object matching the requested schema. Do not wrap in markdown fences or include prose outside the JSON.${schemaHint}`;
   }
 
-  for (const m of baseCandidates) {
-    if (validModelsSet.has(m) && !modelsToTry.includes(m)) {
-      modelsToTry.push(m);
-    }
-  }
+  const res = await llmRouter.generateCompletion({
+    provider: "AUTO",
+    prompt,
+    systemInstruction: systemInstruction || undefined,
+    jsonMode: isJson,
+    temperature: typeof cfg.temperature === "number" ? cfg.temperature : 0.2,
+  });
 
-  if (modelsToTry.length === 0) {
-    modelsToTry = [...STANDARD_FALLBACK_MODELS];
-  }
-
-  let lastError: any = null;
-
-  for (const modelName of modelsToTry) {
-    try {
-      // Strip deprecated sampling params (temperature/topP/topK/candidateCount) on Gemini 4 models
-      let safeConfig = options.config ? { ...options.config } : undefined;
-      if (safeConfig && modelName.startsWith('gemini-4-')) {
-        delete safeConfig.temperature;
-        delete safeConfig.topP;
-        delete safeConfig.topK;
-        delete safeConfig.candidateCount;
-      }
-
-      console.log(`[Gemini Engine] Executing Step-2 request with model: '${modelName}'`);
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: options.contents,
-        config: safeConfig
-      });
-      console.log(`[Gemini Engine] Step-2 request succeeded using model: '${modelName}'`);
-      return response;
-    } catch (err: any) {
-      console.warn(`[Gemini Engine Fallback] Model '${modelName}' failed: ${err.message || err}. Switching candidate...`);
-      lastError = err;
-    }
-  }
-
-  throw lastError || new Error("All Gemini fallback model candidates exhausted.");
+  console.log(
+    `[Free Open-Source LLM Engine] Request succeeded via ${res.provider} (${res.model}) in ${res.latencyMs}ms`
+  );
+  return {
+    text: res.text,
+    provider: res.provider,
+    model: res.model,
+  };
 }
 
 export const aiAnalystRouter = express.Router();
@@ -382,7 +383,7 @@ function buildGroundedFallbackExecutiveReport(profile: any, validation: any, dat
     dataset_name: dsName,
     domain: domain || "General Enterprise",
     archetype: archetype || "Senior Data Scientist Deep-Dive",
-    accuracy_rating: "99.999999% Verified Grounded Precision",
+    accuracy_rating: "Python-Verified Deterministic Baseline",
     created_at: new Date().toISOString(),
     executive_summary: `This C-Suite Executive Briefing synthesizes a multi-pass Senior Data Scientist analysis of "${dsName}", evaluating ${totalRows.toLocaleString()} observations across ${totalCols} feature dimensions (${numCols.length} numerical, ${catCols.length} categorical attributes).\n\nStatistical verification confirms an overall Data Quality Index (DQI) of ${dqi}% and a 95% Bootstrap Confidence Interval rating of ${confidence}%. Multi-agent consensus validation across Data Engineering, Applied Statistics, Machine Learning Architecture, and Executive Business Operations confirms high production readiness for predictive modeling and strategic capital allocation.\n\nPrimary value drivers center on strong parametric stability across numerical dimensions and low missingness entropy. Minor variance risk in continuous distributions is isolated and easily mitigated with automated median imputation and Tukey IQR outlier scaling.`,
     summary_improvements: {

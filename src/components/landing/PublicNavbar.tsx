@@ -4,8 +4,7 @@ import { ArrowRight, Menu, X } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 
 const NAV_LINKS = [
-  { to: "/platform", label: "Platform" },
-  { to: "/solutions", label: "Solutions" },
+  { to: "/#workflow", label: "60s Audit" },
   { to: "/pricing", label: "Pricing" },
   { to: "/resources", label: "Docs" },
   { to: "/founders", label: "Founders" },

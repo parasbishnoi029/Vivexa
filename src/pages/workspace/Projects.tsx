@@ -280,7 +280,7 @@ export default function Projects() {
   };
 
   const handleAIRefineProject = async (id: string, name: string) => {
-    const toastId = toast.loading(`Refining project "${name}" with Gemini AI...`);
+    const toastId = toast.loading(`Refining project "${name}" with Free Open-Source LLM...`);
     try {
       const { session } = useAuthStore.getState();
       const res = await fetch(`/api/v1/projects/${id}/refine-ai`, {
@@ -450,7 +450,7 @@ export default function Projects() {
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); handleAIRefineProject(project.id, project.name); }}
                           className="h-8 w-8 rounded-full text-zinc-500 hover:text-cyan-400 hover:bg-cyan-400/10 transition-colors"
-                          title="Refine with AI (Gemini)"
+                          title="Refine with Free Open-Source LLM"
                         >
                           <Wand2 className="h-3.5 w-3.5" />
                         </Button>

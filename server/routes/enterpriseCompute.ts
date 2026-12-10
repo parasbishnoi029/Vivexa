@@ -10,7 +10,23 @@ import { PythonCalculationEngine } from '../services/PythonCalculationEngine';
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
-const upload = multer({ dest: '/tmp/vivexa_uploads/' });
+const upload = multer({
+  dest: '/tmp/vivexa_uploads/',
+  limits: {
+    fileSize: 50 * 1024 * 1024, // 50 MB max upload size
+    files: 1,
+  },
+});
+
+function resolveAuthenticatedTenantId(req: express.Request): string {
+  const user = (req as any).user;
+  return String(
+    user?.organization_id ||
+    user?.user_metadata?.organization_id ||
+    user?.id ||
+    'default_tenant'
+  );
+}
 
 export const enterpriseComputeRouter = express.Router();
 
@@ -22,12 +38,34 @@ enterpriseComputeRouter.post('/dataset/upload', upload.single('file'), (req, res
 
   const filePath = req.file.path;
   const tableName = 't_' + Math.random().toString(36).substring(2, 9);
+  const authenticatedTenantId = resolveAuthenticatedTenantId(req);
 
   let rowCount = 0;
   const columns: string[] = [];
   const bufferedRows: Record<string, any>[] = [];
 
-  const stream = fs.createReadStream(filePath).pipe(csvParser());
+  const cleanupTempFile = () => {
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch (_) {}
+  };
+
+  const readStream = fs.createReadStream(filePath);
+  const stream = readStream.pipe(csvParser());
+
+  readStream.on('error', () => {
+    cleanupTempFile();
+    if (!res.headersSent) {
+      res.status(400).json({ success: false, error: 'Failed to read uploaded CSV stream.' });
+    }
+  });
+
+  stream.on('error', () => {
+    cleanupTempFile();
+    if (!res.headersSent) {
+      res.status(400).json({ success: false, error: 'Malformed CSV file upload.' });
+    }
+  });
 
   stream.on('headers', (headers: string[]) => {
     columns.push(...headers.map(h => h.replace(/[^a-zA-Z0-9_]/g, '')));
@@ -36,28 +74,28 @@ enterpriseComputeRouter.post('/dataset/upload', upload.single('file'), (req, res
   stream.on('data', (data: any) => {
     rowCount++;
     if (bufferedRows.length < 50000) {
-      bufferedRows.push({ ...data, tenant_id: 'demo_tenant' });
+      bufferedRows.push({ ...data, tenant_id: authenticatedTenantId });
     }
   });
 
   stream.on('end', () => {
-    try {
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } catch (_) {}
+    cleanupTempFile();
 
-    // Ingest into in-memory Arrow Engine
-    arrowFlightEngine.registerTable(tableName, bufferedRows);
+    // Ingest into tenant-isolated Arrow/SQL Engine
+    arrowFlightEngine.registerTable(tableName, bufferedRows, { tenantId: authenticatedTenantId });
 
-    return res.json({
-      success: true,
-      data: {
-        table_name: tableName,
-        columns: columns,
-        processed_rows: rowCount,
-        engine: 'Apache-Arrow-Vectorized-Engine',
-        message: 'File successfully streamed and ingested into Arrow Columnar Engine.'
-      }
-    });
+    if (!res.headersSent) {
+      return res.json({
+        success: true,
+        data: {
+          table_name: tableName,
+          columns: columns,
+          processed_rows: rowCount,
+          engine: 'SQLite-Arrow-IPC-Engine',
+          message: 'File successfully streamed and ingested into SQLite + Apache Arrow IPC engine.'
+        }
+      });
+    }
   });
 });
 
@@ -68,7 +106,7 @@ enterpriseComputeRouter.post('/sql/query', async (req, res) => {
   if (!sql) return res.status(400).json({ success: false, error: "Missing SQL query." });
 
   try {
-    const tenantId = (req as any).user?.organization_id || "demo_tenant";
+    const tenantId = resolveAuthenticatedTenantId(req);
     const result = await arrowFlightEngine.executeQuery(sql, tenantId);
 
     return res.json({
@@ -91,12 +129,13 @@ enterpriseComputeRouter.post('/sql/query', async (req, res) => {
   }
 });
 
-// 2b. Arrow Flight SQL Protocol Wire Endpoints
+// 2b. Arrow Flight SQL Protocol Wire Endpoints (Tenant derived strictly from authenticated user)
 enterpriseComputeRouter.post('/flight/query', async (req, res) => {
-  const { sql, tenantId = "demo_tenant" } = req.body;
+  const { sql } = req.body;
   if (!sql) return res.status(400).json({ success: false, error: "Missing SQL query for Flight SQL descriptor." });
 
   try {
+    const tenantId = resolveAuthenticatedTenantId(req);
     const result = await arrowFlightEngine.executeQuery(sql, tenantId);
     return res.json({
       success: true,
@@ -104,55 +143,66 @@ enterpriseComputeRouter.post('/flight/query', async (req, res) => {
       data: result
     });
   } catch (err: any) {
-    return res.status(400).json({ success: false, error: err.message });
+    const isForbidden =
+      err?.message?.startsWith("Access Denied:") || err?.message?.startsWith("Security Policy:");
+    return res.status(isForbidden ? 403 : 400).json({ success: false, error: err.message });
   }
 });
 
 enterpriseComputeRouter.get('/flight/info/:table', (req, res) => {
   try {
-    const info = arrowFlightEngine.getFlightInfo(req.params.table);
+    const tenantId = resolveAuthenticatedTenantId(req);
+    const info = arrowFlightEngine.getFlightInfo(req.params.table, tenantId);
     return res.json({ success: true, flightInfo: info });
   } catch (err: any) {
-    return res.status(404).json({ success: false, error: err.message });
+    const status = err?.message?.startsWith("Access Denied:") ? 403 : 404;
+    return res.status(status).json({ success: false, error: err.message });
   }
 });
 
 enterpriseComputeRouter.get('/flight/catalog', (req, res) => {
-  const catalog = arrowFlightEngine.getCatalog();
+  const tenantId = resolveAuthenticatedTenantId(req);
+  const catalog = arrowFlightEngine.getCatalog(tenantId);
   return res.json({ success: true, catalog });
 });
 
-// 2c. Server-Side Sandboxed Container Worker Fallback (for locked enterprise environments)
+// 2c. Server-Side Isolated MicroVM Fallback (E2B Cloud Sandbox only; untrusted host Python disabled by default)
 enterpriseComputeRouter.post('/python/execute', async (req, res) => {
-  const { code, dataset } = req.body;
+  const { code } = req.body;
   if (!code) {
     return res.status(400).json({ success: false, error: "Missing python code." });
   }
 
   try {
-    const execResult = await SandboxExecutionEngine.execute(code, {
-      cellType: "python",
-      timeoutMs: 15000,
-      memoryLimitMb: 512
+    const { E2BExecutionConnector } = await import('../services/E2BExecutionConnector');
+    const user = (req as any).user;
+    const execResult = await E2BExecutionConnector.executePython(code, {
+      userId: user?.id,
+      timeoutSeconds: 15,
+      memoryLimitMb: 512,
     });
 
-    return res.json({
+    const requiresClientPyodide =
+      execResult.metrics?.sandboxTier === "Pyodide-Browser-WASM-Required";
+
+    return res.status(requiresClientPyodide ? 403 : 200).json({
       success: execResult.success,
       stdout: execResult.stdout,
       stderr: execResult.stderr,
       data: execResult.data,
       images: execResult.images,
       variables: execResult.variables,
+      error: execResult.error?.message || (execResult.success ? undefined : execResult.stderr),
       metrics: execResult.metrics,
-      engine: "Server-Sandboxed-Container-Worker",
-      fallbackActive: true
+      engine: execResult.metrics?.sandboxTier || "Pyodide-Browser-WASM-Required",
+      useClientPyodide: requiresClientPyodide,
     });
   } catch (err: any) {
-    return res.json({
+    return res.status(500).json({
       success: false,
-      error: err.message || "Server container python execution failed",
-      engine: "Server-Sandboxed-Container-Worker",
-      fallbackActive: true
+      error: err.message || "Isolated Python execution failed",
+      engine: "Pyodide-Browser-WASM-Required",
+      useClientPyodide: true,
     });
   }
 });
@@ -235,10 +285,14 @@ enterpriseComputeRouter.post('/python/calculate-forecast', async (req, res) => {
 
 // 3. Isolated Background Worker Queue Execution (Prevents Main Thread Blocking)
 enterpriseComputeRouter.post('/cluster/execute', (req, res) => {
-  const { iterations = 50000000, script } = req.body;
+  const rawIterations = Number(req.body?.iterations ?? 1000000);
+  const safeIterations = Number.isFinite(rawIterations)
+    ? Math.max(1, Math.min(5_000_000, Math.floor(rawIterations)))
+    : 1_000_000;
+  const script = typeof req.body?.script === 'string' ? req.body.script.slice(0, 10_000) : undefined;
 
   const job = backgroundWorkerQueue.enqueue('BATCH_CLUSTER_COMPUTE', {
-    iterations,
+    iterations: safeIterations,
     script,
   });
 
@@ -287,12 +341,17 @@ enterpriseComputeRouter.get('/workspace/token-budget', (req, res) => {
 
 // 7. Submit MicroVM / Heavy AI Asynchronous Execution
 enterpriseComputeRouter.post('/microvm/execute-async', (req, res) => {
-  const { code, datasetName, timeoutMs = 60000 } = req.body;
+  const code = typeof req.body?.code === 'string' ? req.body.code.slice(0, 50_000) : '';
+  const datasetName = typeof req.body?.datasetName === 'string' ? req.body.datasetName.slice(0, 200) : '';
+  const rawTimeout = Number(req.body?.timeoutMs ?? 15000);
+  const safeTimeoutMs = Number.isFinite(rawTimeout)
+    ? Math.max(1_000, Math.min(30_000, Math.floor(rawTimeout)))
+    : 15_000;
 
   const job = backgroundWorkerQueue.enqueue(
     'HEAVY_AI_CODE_EXECUTION',
     { code, datasetName },
-    timeoutMs
+    safeTimeoutMs
   );
 
   return res.json({

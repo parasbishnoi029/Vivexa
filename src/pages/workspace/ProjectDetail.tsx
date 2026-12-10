@@ -152,7 +152,7 @@ export default function ProjectDetail() {
 
   const handleAIRefine = async () => {
     setIsAIRefining(true);
-    const toastId = toast.loading("Gemini AI is refining project executive summary and milestones...");
+    const toastId = toast.loading("Free Open-Source LLM is refining project executive summary and milestones...");
     try {
       const res = await fetch(`/api/v1/projects/${id}/refine-ai`, {
         method: 'POST',

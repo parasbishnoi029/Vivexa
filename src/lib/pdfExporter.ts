@@ -6,7 +6,7 @@ export function exportReportToPDF(report: any) {
   const datasetName = content.dataset_name || report.dataset_name || "Enterprise Dataset";
   const domain = content.domain || report.domain || "Enterprise Analytics & Machine Learning";
   const archetype = content.archetype || report.format || "Senior Data Scientist Strategy Briefing";
-  const accuracy = content.accuracy_rating || "99.999999% Grounded Statistical Precision";
+  const accuracy = content.accuracy_rating || "2-Step Python + AI Grounded";
   const createdAt = report.created_at ? new Date(report.created_at).toLocaleDateString('en-US', {
     year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
   }) : new Date().toLocaleDateString();
@@ -124,7 +124,7 @@ export function exportReportToPDF(report: any) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.setTextColor(255, 255, 255);
-  doc.text("99.999999% GROUNDED PRECISION", pageWidth - margin - 55, 12.8);
+  doc.text("PYTHON-VERIFIED LINEAGE", pageWidth - margin - 52, 12.8);
 
   y = 48;
   addPageFooter();

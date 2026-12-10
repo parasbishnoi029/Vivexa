@@ -25,7 +25,8 @@ import DataCleaningStudio from "@/components/workspace/DataCleaningStudio";
 import { VisualDimensionRelationshipBuilder } from "@/components/workspace/VisualDimensionRelationshipBuilder";
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
 import { WedgeOnboardingModal } from "@/components/workspace/WedgeOnboardingModal";
-import { Boxes, Zap } from "lucide-react";
+import { ReadOnlyConnectorsPanel } from "@/components/workspace/ReadOnlyConnectorsPanel";
+import { Boxes, Zap, Plug } from "lucide-react";
 
 // Dynamic metadata extractor to safely compute or default all 31 enterprise-grade fields
 export function getDatasetMetadata(dataset: any, user: any) {
@@ -131,7 +132,7 @@ export default function Datasets() {
   const user = useAuthStore(state => state.user);
 
   // Data Studio View State & Direct Ingestion
-  const [activeTab, setActiveTab] = useState<'warehouse' | 'studio' | 'duckdb' | 'dimensions'>('warehouse');
+  const [activeTab, setActiveTab] = useState<'warehouse' | 'connectors' | 'studio' | 'duckdb' | 'dimensions'>('warehouse');
   const [selectedStudioDatasetId, setSelectedStudioDatasetId] = useState<string>("");
   const [studioRows, setStudioRows] = useState<Record<string, any>[]>([]);
   const [isStudioLoading, setIsStudioLoading] = useState(false);
@@ -557,6 +558,17 @@ export default function Datasets() {
               Data Warehouse
             </button>
             <button
+              onClick={() => setActiveTab('connectors')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                activeTab === 'connectors'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'text-zinc-400 hover:text-zinc-50'
+              }`}
+            >
+              <Plug className="h-3.5 w-3.5" />
+              Live Connectors
+            </button>
+            <button
               onClick={() => {
                 setActiveTab('studio');
                 if (!selectedStudioDatasetId && datasets && datasets.length > 0) {
@@ -622,7 +634,15 @@ export default function Datasets() {
       </motion.div>
 
       {/* Main Tab Content */}
-      {activeTab === 'studio' ? (
+      {activeTab === 'connectors' ? (
+        <motion.div variants={itemVariants} className="space-y-6">
+          <ReadOnlyConnectorsPanel
+            onImportRows={(res) => {
+              setStudioRows(res.rows);
+            }}
+          />
+        </motion.div>
+      ) : activeTab === 'studio' ? (
         <motion.div variants={itemVariants} className="space-y-6">
           <Card className="bg-[#111114] border-zinc-800/80 backdrop-blur-xl p-6 shadow-2xl relative overflow-hidden">
             <div className="absolute top-0 inset-x-0 h-1 bg-zinc-100 text-zinc-950" />

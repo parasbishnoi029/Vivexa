@@ -17,7 +17,7 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { toast } from "sonner";
 
 export default function AdminLayout() {
-  const { user } = useAuthStore();
+  const { user, session, isLoading: authLoading } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -28,7 +28,6 @@ export default function AdminLayout() {
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [commandSearch, setCommandSearch] = useState("");
 
-  const { session } = useAuthStore();
   const token = session?.access_token;
 
   // System Live Indicators
@@ -53,20 +52,32 @@ export default function AdminLayout() {
   } = useNotifications(15000);
 
   useEffect(() => {
+    let cancelled = false;
     async function checkRole() {
+      if (authLoading) {
+        return;
+      }
       if (!user) {
-        setHasAdminAccess(false);
-        setCheckingRole(false);
+        if (!cancelled) {
+          setHasAdminAccess(false);
+          setCheckingRole(false);
+        }
         return;
       }
 
-      const role = await getUserRoleFromDb(user.id, user.email || undefined);
-      setHasAdminAccess(isAdminRole(role, user.email));
-      setCheckingRole(false);
+      setCheckingRole(true);
+      const role = await getUserRoleFromDb(user.id, user.email || undefined, token);
+      if (!cancelled) {
+        setHasAdminAccess(isAdminRole(role, user.email));
+        setCheckingRole(false);
+      }
     }
 
     checkRole();
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, token, authLoading]);
 
   // Command Palette Keyboard Shortcut (Cmd+K or Ctrl+K)
   useEffect(() => {
@@ -128,11 +139,10 @@ export default function AdminLayout() {
 
   const adminNavGroups = [
     {
-      title: "Overview & Metrics",
+      title: "Overview & Operations",
       items: [
         { path: "/admin", label: "Platform Overview", icon: Activity, exact: true },
-        { path: "/admin/system", label: "System Health & Status", icon: Server },
-        { path: "/admin/infrastructure", label: "Infrastructure Cluster", icon: Cpu }
+        { path: "/admin/system", label: "System Health & Status", icon: Server }
       ]
     },
     {
@@ -149,19 +159,11 @@ export default function AdminLayout() {
       ]
     },
     {
-      title: "Resources & Assets",
+      title: "Data & Audit Trail",
       items: [
         { path: "/admin/projects", label: "Projects Directory", icon: HardDrive },
-        { path: "/admin/datasets", label: "Dataset Management", icon: Database }
-      ]
-    },
-    {
-      title: "Security & Observability",
-      items: [
-        { path: "/admin/audit-logs", label: "Audit Logs", icon: FileWarning },
-        { path: "/admin/security", label: "Security & SIEM Logs", icon: ShieldAlert },
-        { path: "/admin/errors", label: "Error Center / Diagnostics", icon: Terminal },
-        { path: "/admin/emails", label: "Email Delivery & Logs", icon: Mail }
+        { path: "/admin/datasets", label: "Dataset Management", icon: Database },
+        { path: "/admin/audit-logs", label: "Audit Logs", icon: FileWarning }
       ]
     }
   ];
@@ -169,11 +171,8 @@ export default function AdminLayout() {
   const quickCommands = [
     { name: "Go to Platform Overview", route: "/admin", icon: Activity },
     { name: "Go to User Management", route: "/admin/users", icon: Users },
-    { name: "Go to Security & SIEM Logs", route: "/admin/security", icon: ShieldAlert },
     { name: "Go to System Health", route: "/admin/system", icon: Server },
-    { name: "Go to Infrastructure Cluster", route: "/admin/infrastructure", icon: Cpu },
     { name: "Go to Audit Trail Logs", route: "/admin/audit-logs", icon: FileWarning },
-    { name: "Go to Error Diagnostics Console", route: "/admin/errors", icon: Terminal },
     { name: "Go to Role Management Policy", route: "/admin/roles", icon: Shield }
   ].filter(c => !commandSearch || c.name.toLowerCase().includes(commandSearch.toLowerCase()));
 

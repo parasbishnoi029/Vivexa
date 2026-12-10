@@ -12,7 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
+import { exportRowsToCsv } from '@/lib/excelExport';
 
 interface Props {
   rows: Record<string, any>[];
@@ -357,10 +357,7 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
 
   // Export handlers
   const handleExportCSV = () => {
-    const ws = XLSX.utils.json_to_sheet(chartData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "ChartData");
-    XLSX.writeFile(wb, `${datasetName}_chart_export.csv`);
+    exportRowsToCsv(chartData, `${datasetName}_chart_export.csv`);
     toast.success("Exported chart data as CSV");
   };
 

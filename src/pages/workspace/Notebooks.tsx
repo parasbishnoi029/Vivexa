@@ -1296,27 +1296,11 @@ export default function Notebooks() {
     }
 
     
-    // Python Execution via Pyodide WASM Sandbox
+    // Python Execution via Client-Side Pyodide WebAssembly Sandbox (Zero server cost, zero host escape risk)
     if (cell.type === 'python') {
       try {
         const datasetRows = (selectedDataset as any)?.sample_rows || (selectedDataset as any)?.preview_data || undefined;
-        
-        let pyResult: any;
-        if (!cellRuntimes[cellId] || cellRuntimes[cellId] === 'wasm') {
-            // Enterprise Feature: Use Dedicated WebWorker for out-of-process execution
-            const { executeInDedicatedWorker } = await import("@/workers/dedicatedComputeWorker");
-            const workerRes = await executeInDedicatedWorker({ type: "python", code: cell.code, dataSample: datasetRows });
-            
-            pyResult = {
-                securityBlocked: !workerRes.success && workerRes.error?.includes("system"),
-                error: workerRes.error,
-                stdout: workerRes.result?.stdout || "",
-                stderr: workerRes.error || "",
-                result: workerRes.result?.data || null
-            };
-        } else {
-            pyResult = await pyodideSandbox.execute(cellId, cell.code, datasetRows);
-        }
+        const pyResult = await pyodideSandbox.execute(cellId, cell.code, datasetRows);
         
         const endTime = performance.now();
         const execTime = ((endTime - startTime) / 1000).toFixed(2);

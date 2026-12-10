@@ -1,6 +1,7 @@
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { sendEmail } from "./emailService";
+import { verifyLocalSessionToken } from "./routes/localAuth";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
@@ -8,7 +9,7 @@ const supabase = createClient(supabaseUrl || "", supabaseKey || "");
 
 export const organizationRouter = express.Router();
 
-// Router-level authentication & demo session resolution middleware
+// Router-level authentication middleware (strictly verifies local HMAC sessions or Supabase JWTs)
 organizationRouter.use(async (req: express.Request, res: express.Response, next: express.NextFunction) => {
   // Public routes that don't strictly require authentication
   if (
@@ -29,21 +30,26 @@ organizationRouter.use(async (req: express.Request, res: express.Response, next:
   let token: string | null = null;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
+    token = authHeader.split(' ')[1]?.trim() || null;
   } else if (apiKeyHeader) {
-    token = apiKeyHeader;
+    token = apiKeyHeader.trim();
   }
 
-  // Support demo / preview mode tokens
-  if (!token || token === 'demo-token-12345' || token.startsWith('demo-') || token === 'null' || token === 'undefined') {
-    (req as any).user = {
-      id: 'demo-user-id-12345',
-      email: 'enterprise.demo@vivexa.ai',
-      user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Owner' }
-    };
-    return next();
+  if (!token || token === 'null' || token === 'undefined') {
+    return res.status(401).json({ success: false, data: null, error: 'Unauthorized: Valid session token required.' });
   }
 
+  // 1. Server-signed local session token (vx_sess_...)
+  if (token.startsWith('vx_sess_')) {
+    const localUser = verifyLocalSessionToken(token);
+    if (localUser) {
+      (req as any).user = localUser;
+      return next();
+    }
+    return res.status(401).json({ success: false, data: null, error: 'Unauthorized: Session expired or invalid.' });
+  }
+
+  // 2. Supabase Auth JWT verification
   try {
     const { data: { user }, error } = await supabase.auth.getUser(token);
     if (!error && user) {
@@ -54,13 +60,7 @@ organizationRouter.use(async (req: express.Request, res: express.Response, next:
     console.warn('[OrganizationRouter] Auth verification warning:', err);
   }
 
-  // Fallback for demo tokens or unverified tokens in development
-  (req as any).user = {
-    id: 'demo-user-id-12345',
-    email: 'enterprise.demo@vivexa.ai',
-    user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Owner' }
-  };
-  return next();
+  return res.status(401).json({ success: false, data: null, error: 'Unauthorized: Invalid or expired credentials.' });
 });
 
 const successResponse = (data: any, meta?: any) => {
@@ -92,32 +92,29 @@ const getUserSupabaseClient = (req: express.Request) => {
   return supabase;
 };
 
-// Helper to determine clean public base URL preventing 403 Forbidden IAM errors on AI Studio
+// Helper to determine trusted public base URL (ignores arbitrary untrusted Origin/Referer headers)
 export function getPublicAppBaseUrl(req: express.Request): string {
   const envUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || process.env.VITE_APP_URL;
-  if (envUrl && envUrl.startsWith('http')) {
-    return envUrl.replace(/\/+$/, '');
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    try {
+      const parsedEnv = new URL(envUrl);
+      if (parsedEnv.hostname.startsWith('ais-dev-')) {
+        parsedEnv.hostname = parsedEnv.hostname.replace('ais-dev-', 'ais-pre-');
+      }
+      return parsedEnv.origin;
+    } catch (_) {}
   }
 
-  let origin = '';
-  if (req.headers.origin && typeof req.headers.origin === 'string') {
-    origin = req.headers.origin.replace(/\/+$/, '');
-  } else if (req.headers.referer && typeof req.headers.referer === 'string') {
-    try {
-      origin = new URL(req.headers.referer).origin;
-    } catch (_) {
-      origin = req.headers.referer.replace(/\/+$/, '');
-    }
-  } else {
-    const fwdHost = req.headers['x-forwarded-host'] as string;
-    const fwdProto = (req.headers['x-forwarded-proto'] as string) || 'https';
-    if (fwdHost) {
-      origin = `${fwdProto}://${fwdHost}`;
-    } else {
-      const host = req.get('host') || 'localhost:3000';
-      origin = `${req.protocol}://${host}`;
-    }
-  }
+  const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
+    ? req.headers['x-forwarded-host'].split(',')[0].trim()
+    : '';
+  const rawHost = rawFwdHost || (req.get('host') || 'localhost:3000').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+  const rawProto = typeof req.headers['x-forwarded-proto'] === 'string'
+    ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
+    : req.protocol;
+  const safeProto = rawProto === 'https' ? 'https' : 'http';
+  let origin = `${safeProto}://${safeHost}`;
 
   // Convert ais-dev- to ais-pre- so external invitees can access without Google Cloud IAM 403 Forbidden errors
   try {

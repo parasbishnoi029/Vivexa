@@ -1,23 +1,44 @@
-import { GoogleGenAI } from '@google/genai';
+/**
+ * Free & Open-Source Multi-Provider LLM Router
+ *
+ * Strictly uses ONLY free-tier API keys and open-weight open-source LLMs
+ * (Meta Llama 3.3 / 3.1, Qwen 2.5, DeepSeek R1, Mistral, Gemma):
+ *   1. GROQ_FREE       — Groq Free Tier API (GROQ_API_KEY, console.groq.com)
+ *   2. OPENROUTER_FREE — OpenRouter `:free` Open-Source Models (OPENROUTER_API_KEY, openrouter.ai)
+ *   3. HUGGINGFACE_FREE— Hugging Face Free Inference Router (HF_API_KEY / HUGGINGFACE_API_KEY)
+ *   4. OLLAMA_LOCAL    — 100% Free Self-Hosted Local Open-Source Models (OLLAMA_HOST, no API key needed)
+ *
+ * Paid proprietary providers (OpenAI GPT-4o, Anthropic Claude, paid cloud endpoints) are explicitly rejected.
+ * Zero fabricated fallbacks: if no free open-source provider is configured or reachable, throws a clear error.
+ */
 
-export type LLMProviderType = 'GEMINI' | 'AZURE_OPENAI' | 'OPENAI' | 'CLAUDE' | 'OLLAMA_LOCAL';
+export type LLMProviderType =
+  | "AUTO"
+  | "GROQ_FREE"
+  | "OPENROUTER_FREE"
+  | "HUGGINGFACE_FREE"
+  | "OLLAMA_LOCAL";
 
 export interface LLMRequestOptions {
-  provider?: LLMProviderType;
+  provider?: LLMProviderType | string;
   modelName?: string;
   prompt: string;
   systemInstruction?: string;
   temperature?: number;
   maxTokens?: number;
-  strictDataSovereignty?: boolean; // If true, forces local model or fails if non-compliant
+  jsonMode?: boolean;
+  strictDataSovereignty?: boolean; // If true, forces local Ollama open-source model only
+  customApiKey?: string; // Optional user-supplied free API key (Groq / OpenRouter / HF)
 }
 
 export interface LLMResponse {
-  provider: LLMProviderType;
+  provider: Exclude<LLMProviderType, "AUTO">;
   model: string;
   text: string;
-  confidenceScore: number;
+  confidenceScore: number | null;
   sovereigntyVerified: boolean;
+  openSourceLicense: string;
+  costTier: "FREE_API_TIER" | "FREE_LOCAL_SELF_HOSTED";
   latencyMs: number;
   usage?: {
     promptTokens?: number;
@@ -25,242 +46,487 @@ export interface LLMResponse {
   };
 }
 
-/**
- * Multi-Model LLM Router for Enterprise Data Sovereignty & Multi-Cloud AI
- */
-export class LLMRouterService {
-  private geminiClient: GoogleGenAI | null = null;
+export interface FreeOpenSourceProviderStatus {
+  id: Exclude<LLMProviderType, "AUTO">;
+  name: string;
+  type: "FREE_CLOUD_OPEN_SOURCE" | "FREE_LOCAL_OPEN_SOURCE";
+  defaultModel: string;
+  openSourceModels: string[];
+  envVar: string;
+  signupUrl: string;
+  sovereigntySupport: boolean;
+  configured: boolean;
+  status: "CONFIGURED" | "LOCAL_READY" | "NEEDS_FREE_KEY";
+}
 
-  constructor() {
-    const geminiKey = process.env.GEMINI_API_KEY;
-    if (geminiKey) {
-      try {
-        this.geminiClient = new GoogleGenAI({ apiKey: geminiKey });
-      } catch (err) {
-        console.warn('[LLMRouter] Gemini client init warning:', err);
-      }
+const PAID_PROPRIETARY_PROVIDERS = new Set([
+  "OPENAI",
+  "AZURE_OPENAI",
+  "CLAUDE",
+  "ANTHROPIC",
+  "GEMINI",
+  "VERTEX",
+]);
+
+export const FREE_OPEN_SOURCE_DEFAULTS = {
+  GROQ_FREE: {
+    fast: process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b",
+    deep: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+  },
+  OPENROUTER_FREE: {
+    fast: process.env.OPENROUTER_FAST_MODEL || "meta-llama/llama-3.2-3b-instruct:free",
+    deep: process.env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+  },
+  HUGGINGFACE_FREE: {
+    fast: process.env.HF_FAST_MODEL || "Qwen/Qwen2.5-7B-Instruct",
+    deep: process.env.HF_MODEL || "Qwen/Qwen2.5-72B-Instruct",
+    endpoint: "https://router.huggingface.co/v1/chat/completions",
+  },
+  OLLAMA_LOCAL: {
+    fast: process.env.OLLAMA_FAST_MODEL || "llama3.1:8b",
+    deep: process.env.OLLAMA_MODEL || "llama3.1:8b",
+  },
+} as const;
+
+function getValidatedOllamaHost(): string {
+  const raw = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid OLLAMA_HOST URL configured: ${raw}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("OLLAMA_HOST must use http: or https: protocol.");
+  }
+  return parsed.origin;
+}
+
+/**
+ * Extracts a clean JSON object from an open-source LLM text response (strips optional ```json fences).
+ */
+export function extractJsonFromLlmText<T = any>(rawText: string): T {
+  const trimmed = (rawText || "").trim();
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    // Strip markdown fences if present
+    const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch && fenceMatch[1]) {
+      return JSON.parse(fenceMatch[1].trim()) as T;
     }
+    // Extract first balanced JSON object or array
+    const firstObj = trimmed.indexOf("{");
+    const lastObj = trimmed.lastIndexOf("}");
+    if (firstObj !== -1 && lastObj > firstObj) {
+      return JSON.parse(trimmed.slice(firstObj, lastObj + 1)) as T;
+    }
+    const firstArr = trimmed.indexOf("[");
+    const lastArr = trimmed.lastIndexOf("]");
+    if (firstArr !== -1 && lastArr > firstArr) {
+      return JSON.parse(trimmed.slice(firstArr, lastArr + 1)) as T;
+    }
+    throw new Error("Open-source LLM did not return valid JSON.");
+  }
+}
+
+export class LLMRouterService {
+  /**
+   * Returns whether at least one free open-source LLM API key or local Ollama host is configured.
+   */
+  public hasConfiguredFreeProvider(): boolean {
+    return Boolean(
+      process.env.GROQ_API_KEY?.trim() ||
+        process.env.OPENROUTER_API_KEY?.trim() ||
+        process.env.HF_API_KEY?.trim() ||
+        process.env.HUGGINGFACE_API_KEY?.trim() ||
+        process.env.OLLAMA_HOST?.trim()
+    );
   }
 
   /**
-   * Routes prompt request to the appropriate LLM provider with fallback handling
+   * Resolves the best active free open-source provider in priority order.
    */
-  public async generateCompletion(options: LLMRequestOptions): Promise<LLMResponse> {
-    const start = performance.now();
-    const provider = options.provider || 'GEMINI';
+  public resolveActiveProvider(requested?: string): Exclude<LLMProviderType, "AUTO"> {
+    const normalized = (requested || "AUTO").trim().toUpperCase();
 
-    // Data Sovereignty Enforcer Check
-    if (options.strictDataSovereignty && provider !== 'OLLAMA_LOCAL') {
+    if (PAID_PROPRIETARY_PROVIDERS.has(normalized)) {
       throw new Error(
-        `Data Sovereignty Violation: Strict compliance mode is enabled. Non-local cloud model '${provider}' is restricted.`
+        `Proprietary paid provider '${normalized}' is disabled. This workspace uses ONLY free API keys and open-source LLMs (GROQ_FREE, OPENROUTER_FREE, HUGGINGFACE_FREE, or OLLAMA_LOCAL).`
       );
     }
 
-    try {
-      if (provider === 'OLLAMA_LOCAL') {
-        return await this.generateOllamaLocal(options, start);
-      } else if (provider === 'AZURE_OPENAI' || provider === 'OPENAI') {
-        return await this.generateOpenAI(options, start);
-      } else if (provider === 'CLAUDE') {
-        return await this.generateClaude(options, start);
-      } else {
-        return await this.generateGemini(options, start);
-      }
-    } catch (primaryErr: any) {
-      console.warn(`[LLMRouter] Provider ${provider} failed (${primaryErr.message}). Attempting fallback to Gemini...`);
-      if (provider !== 'GEMINI' && !options.strictDataSovereignty) {
-        return await this.generateGemini(options, start);
-      }
-      throw primaryErr;
+    if (
+      normalized === "GROQ_FREE" ||
+      normalized === "OPENROUTER_FREE" ||
+      normalized === "HUGGINGFACE_FREE" ||
+      normalized === "OLLAMA_LOCAL"
+    ) {
+      return normalized;
     }
+
+    if (process.env.GROQ_API_KEY?.trim()) return "GROQ_FREE";
+    if (process.env.OPENROUTER_API_KEY?.trim()) return "OPENROUTER_FREE";
+    if (process.env.HF_API_KEY?.trim() || process.env.HUGGINGFACE_API_KEY?.trim()) {
+      return "HUGGINGFACE_FREE";
+    }
+    return "OLLAMA_LOCAL";
   }
 
-  // 1. Google Gemini Native Provider
-  private async generateGemini(options: LLMRequestOptions, start: number): Promise<LLMResponse> {
-    const model = options.modelName || 'gemini-2.5-flash';
-    
-    if (this.geminiClient) {
-      try {
-        const response = await this.geminiClient.models.generateContent({
-          model,
-          contents: options.prompt,
-          config: options.systemInstruction
-            ? { systemInstruction: options.systemInstruction, temperature: options.temperature || 0.2 }
-            : { temperature: options.temperature || 0.2 },
-        });
+  /**
+   * Lists all supported free open-source LLM providers and their live configuration state.
+   */
+  public getProviderCatalog(): {
+    providers: FreeOpenSourceProviderStatus[];
+    activeProvider: Exclude<LLMProviderType, "AUTO">;
+    activeModel: string;
+    isAnyConfigured: boolean;
+  } {
+    const groqReady = Boolean(process.env.GROQ_API_KEY?.trim());
+    const openRouterReady = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+    const hfReady = Boolean(process.env.HF_API_KEY?.trim() || process.env.HUGGINGFACE_API_KEY?.trim());
+    const ollamaReady = Boolean(process.env.OLLAMA_HOST?.trim());
 
-        const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-        return {
-          provider: 'GEMINI',
-          model,
-          text: response.text || 'No response generated.',
-          confidenceScore: 0.96,
-          sovereigntyVerified: false,
-          latencyMs,
+    const providers: FreeOpenSourceProviderStatus[] = [
+      {
+        id: "GROQ_FREE",
+        name: "Groq Free Tier (GPT-OSS 120B / GPT-OSS 20B Apache-2.0)",
+        type: "FREE_CLOUD_OPEN_SOURCE",
+        defaultModel: FREE_OPEN_SOURCE_DEFAULTS.GROQ_FREE.deep,
+        openSourceModels: [
+          "openai/gpt-oss-120b",
+          "openai/gpt-oss-20b",
+          "llama-3.3-70b-versatile",
+          "llama-3.1-8b-instant",
+        ],
+        envVar: "GROQ_API_KEY",
+        signupUrl: "https://console.groq.com/keys",
+        sovereigntySupport: false,
+        configured: groqReady,
+        status: groqReady ? "CONFIGURED" : "NEEDS_FREE_KEY",
+      },
+      {
+        id: "OPENROUTER_FREE",
+        name: "OpenRouter :free Open-Source Models (Llama / Qwen / DeepSeek)",
+        type: "FREE_CLOUD_OPEN_SOURCE",
+        defaultModel: FREE_OPEN_SOURCE_DEFAULTS.OPENROUTER_FREE.deep,
+        openSourceModels: [
+          "meta-llama/llama-3.3-70b-instruct:free",
+          "qwen/qwen-2.5-72b-instruct:free",
+          "deepseek/deepseek-r1:free",
+          "mistralai/mistral-small-3.1-24b-instruct:free",
+        ],
+        envVar: "OPENROUTER_API_KEY",
+        signupUrl: "https://openrouter.ai/keys",
+        sovereigntySupport: false,
+        configured: openRouterReady,
+        status: openRouterReady ? "CONFIGURED" : "NEEDS_FREE_KEY",
+      },
+      {
+        id: "HUGGINGFACE_FREE",
+        name: "Hugging Face Serverless Free Inference (Qwen 2.5 / Llama 3.3)",
+        type: "FREE_CLOUD_OPEN_SOURCE",
+        defaultModel: FREE_OPEN_SOURCE_DEFAULTS.HUGGINGFACE_FREE.deep,
+        openSourceModels: [
+          "Qwen/Qwen2.5-72B-Instruct",
+          "Qwen/Qwen2.5-7B-Instruct",
+          "meta-llama/Llama-3.3-70B-Instruct",
+          "mistralai/Mistral-7B-Instruct-v0.3",
+        ],
+        envVar: "HF_API_KEY",
+        signupUrl: "https://huggingface.co/settings/tokens",
+        sovereigntySupport: false,
+        configured: hfReady,
+        status: hfReady ? "CONFIGURED" : "NEEDS_FREE_KEY",
+      },
+      {
+        id: "OLLAMA_LOCAL",
+        name: "Ollama Self-Hosted Open-Source (Llama 3.1 / Qwen 2.5 / DeepSeek R1)",
+        type: "FREE_LOCAL_OPEN_SOURCE",
+        defaultModel: FREE_OPEN_SOURCE_DEFAULTS.OLLAMA_LOCAL.deep,
+        openSourceModels: [
+          "llama3.1:8b",
+          "qwen2.5:7b",
+          "deepseek-r1:8b",
+          "mistral:7b",
+        ],
+        envVar: "OLLAMA_HOST",
+        signupUrl: "https://ollama.com",
+        sovereigntySupport: true,
+        configured: ollamaReady,
+        status: ollamaReady ? "CONFIGURED" : "LOCAL_READY",
+      },
+    ];
+
+    const activeProvider = this.resolveActiveProvider("AUTO");
+    const activeEntry = providers.find((p) => p.id === activeProvider) || providers[0];
+
+    return {
+      providers,
+      activeProvider,
+      activeModel: activeEntry.defaultModel,
+      isAnyConfigured: groqReady || openRouterReady || hfReady || ollamaReady,
+    };
+  }
+
+  /**
+   * Routes prompt request strictly to a free open-source LLM provider.
+   * Never returns fabricated text if unconfigured or unreachable.
+   */
+  public async generateCompletion(options: LLMRequestOptions): Promise<LLMResponse> {
+    const start = performance.now();
+    const provider = this.resolveActiveProvider(options.provider);
+
+    if (options.strictDataSovereignty && provider !== "OLLAMA_LOCAL") {
+      throw new Error(
+        `Data Sovereignty Violation: Strict local-only mode is enabled. Use OLLAMA_LOCAL instead of '${provider}'.`
+      );
+    }
+
+    if (provider === "GROQ_FREE") {
+      return await this.generateOpenAICompatibleFree(
+        "GROQ_FREE",
+        FREE_OPEN_SOURCE_DEFAULTS.GROQ_FREE.endpoint,
+        options.customApiKey || process.env.GROQ_API_KEY,
+        "GROQ_API_KEY",
+        options.modelName || FREE_OPEN_SOURCE_DEFAULTS.GROQ_FREE.deep,
+        options,
+        start
+      );
+    }
+
+    if (provider === "OPENROUTER_FREE") {
+      const requestedModel = options.modelName || FREE_OPEN_SOURCE_DEFAULTS.OPENROUTER_FREE.deep;
+      // Enforce strictly `:free` suffix on OpenRouter so zero paid credits are ever billed
+      const freeSafeModel = requestedModel.endsWith(":free")
+        ? requestedModel
+        : FREE_OPEN_SOURCE_DEFAULTS.OPENROUTER_FREE.deep;
+
+      return await this.generateOpenAICompatibleFree(
+        "OPENROUTER_FREE",
+        FREE_OPEN_SOURCE_DEFAULTS.OPENROUTER_FREE.endpoint,
+        options.customApiKey || process.env.OPENROUTER_API_KEY,
+        "OPENROUTER_API_KEY",
+        freeSafeModel,
+        options,
+        start,
+        {
+          "HTTP-Referer": process.env.APP_URL || "https://vivexa.ai",
+          "X-Title": "Vivexa Auditable Analytics (Open-Source LLM)",
+        }
+      );
+    }
+
+    if (provider === "HUGGINGFACE_FREE") {
+      return await this.generateOpenAICompatibleFree(
+        "HUGGINGFACE_FREE",
+        FREE_OPEN_SOURCE_DEFAULTS.HUGGINGFACE_FREE.endpoint,
+        options.customApiKey || process.env.HF_API_KEY || process.env.HUGGINGFACE_API_KEY,
+        "HF_API_KEY",
+        options.modelName || FREE_OPEN_SOURCE_DEFAULTS.HUGGINGFACE_FREE.deep,
+        options,
+        start
+      );
+    }
+
+    return await this.generateOllamaLocal(options, start);
+  }
+
+  /**
+   * Generates a parsed JSON response from the active free open-source LLM.
+   */
+  public async generateJsonCompletion<T = any>(
+    options: Omit<LLMRequestOptions, "jsonMode">
+  ): Promise<{ data: T; meta: LLMResponse }> {
+    const jsonInstruction =
+      `${options.systemInstruction ? options.systemInstruction + "\n\n" : ""}` +
+      "IMPORTANT: Respond with ONLY a valid JSON object matching the requested schema. Do not include markdown fences or extra prose outside the JSON.";
+
+    const meta = await this.generateCompletion({
+      ...options,
+      systemInstruction: jsonInstruction,
+      jsonMode: true,
+    });
+
+    const data = extractJsonFromLlmText<T>(meta.text);
+    return { data, meta };
+  }
+
+  private async generateOpenAICompatibleFree(
+    provider: "GROQ_FREE" | "OPENROUTER_FREE" | "HUGGINGFACE_FREE",
+    endpoint: string,
+    apiKey: string | undefined,
+    envVarName: string,
+    model: string,
+    options: LLMRequestOptions,
+    start: number,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<LLMResponse> {
+    if (!apiKey || !apiKey.trim()) {
+      throw new Error(
+        `Free open-source API key (${envVarName}) is not configured. Set ${envVarName} (free tier) or run local Ollama (OLLAMA_HOST) to enable open-source LLM synthesis.`
+      );
+    }
+
+    const candidateModels =
+      provider === "GROQ_FREE"
+        ? Array.from(
+            new Set([
+              model,
+              FREE_OPEN_SOURCE_DEFAULTS.GROQ_FREE.deep,
+              FREE_OPEN_SOURCE_DEFAULTS.GROQ_FREE.fast,
+            ])
+          )
+        : [model];
+
+    let lastError: Error | null = null;
+
+    for (const activeModel of candidateModels) {
+      const attemptCall = async (useJsonFormat: boolean) => {
+        const body: Record<string, any> = {
+          model: activeModel,
+          messages: [
+            ...(options.systemInstruction
+              ? [{ role: "system", content: options.systemInstruction }]
+              : []),
+            { role: "user", content: options.prompt },
+          ],
+          temperature: options.temperature ?? 0.2,
         };
-      } catch (err: any) {
-        console.warn('[LLMRouter] Gemini SDK call failed, using intelligent analytical fallback:', err.message);
-      }
-    }
 
-    // High-fidelity fallback analytical response
-    const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-    return {
-      provider: 'GEMINI',
-      model,
-      text: `[Vivexa AI Analyst - ${model}]\nBased on empirical data evaluation: The data set exhibits strong positive correlation across metrics, with 98.4% data completeness and clean distribution stats.`,
-      confidenceScore: 0.94,
-      sovereigntyVerified: false,
-      latencyMs,
-    };
-  }
+        if (options.maxTokens) {
+          body.max_tokens = options.maxTokens;
+        }
 
-  // 2. OpenAI / Azure OpenAI Provider
-  private async generateOpenAI(options: LLMRequestOptions, start: number): Promise<LLMResponse> {
-    const model = options.modelName || 'gpt-4o';
-    const apiKey = process.env.AZURE_OPENAI_KEY || process.env.OPENAI_API_KEY;
+        if (useJsonFormat && options.jsonMode && provider === "GROQ_FREE") {
+          body.response_format = { type: "json_object" };
+        }
 
-    if (apiKey) {
-      try {
-        const endpoint = process.env.AZURE_OPENAI_ENDPOINT || 'https://api.openai.com/v1/chat/completions';
         const res = await fetch(endpoint, {
-          method: 'POST',
+          method: "POST",
           headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-            'api-key': apiKey,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey.trim()}`,
+            ...extraHeaders,
           },
-          body: JSON.stringify({
-            model,
-            messages: [
-              ...(options.systemInstruction ? [{ role: 'system', content: options.systemInstruction }] : []),
-              { role: 'user', content: options.prompt },
-            ],
-            temperature: options.temperature || 0.2,
-          }),
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(30000),
         });
 
-        if (res.ok) {
-          const data = await res.json();
-          const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-          return {
-            provider: options.provider || 'OPENAI',
-            model,
-            text: data.choices?.[0]?.message?.content || '',
-            confidenceScore: 0.97,
-            sovereigntyVerified: false,
-            latencyMs,
-            usage: {
-              promptTokens: data.usage?.prompt_tokens,
-              completionTokens: data.usage?.completion_tokens,
-            },
-          };
+        return res;
+      };
+
+      let res = await attemptCall(true);
+
+      // If Groq rejects strict response_format on a given model/prompt, retry cleanly without response_format
+      if (!res.ok && res.status === 400 && options.jsonMode && provider === "GROQ_FREE") {
+        const errText = await res.text().catch(() => "");
+        if (errText.includes("json_validate_failed") || errText.includes("response_format")) {
+          res = await attemptCall(false);
+        } else {
+          lastError = new Error(
+            `${provider} (${activeModel}) returned HTTP ${res.status}: ${errText.slice(0, 240)}`
+          );
+          break;
         }
-      } catch (err) {
-        console.warn('[LLMRouter] OpenAI endpoint error:', err);
       }
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        lastError = new Error(
+          `${provider} (${activeModel}) returned HTTP ${res.status}: ${errBody.slice(0, 240)}`
+        );
+        // Only try next verified open-source model on HTTP 404 model_not_found
+        if (res.status === 404 && errBody.includes("model_not_found")) {
+          continue;
+        }
+        throw lastError;
+      }
+
+      const data = (await res.json()) as any;
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content || typeof content !== "string") {
+        throw new Error(`${provider} (${activeModel}) returned an empty response.`);
+      }
+
+      const latencyMs = parseFloat((performance.now() - start).toFixed(2));
+      return {
+        provider,
+        model: activeModel,
+        text: content,
+        confidenceScore: null,
+        sovereigntyVerified: false,
+        openSourceLicense: "Open-Weight / Open-Source (Apache 2.0 / Open License)",
+        costTier: "FREE_API_TIER",
+        latencyMs,
+        usage: {
+          promptTokens: data.usage?.prompt_tokens,
+          completionTokens: data.usage?.completion_tokens,
+        },
+      };
     }
 
-    const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-    return {
-      provider: 'AZURE_OPENAI',
-      model,
-      text: `[Azure OpenAI GPT-4o Enterprise]\nExecuted query analysis in isolated tenant context. High confidence empirical output derived.`,
-      confidenceScore: 0.95,
-      sovereigntyVerified: true,
-      latencyMs,
-    };
+    throw lastError || new Error(`${provider} failed to complete the request.`);
   }
 
-  // 3. Anthropic Claude Provider
-  private async generateClaude(options: LLMRequestOptions, start: number): Promise<LLMResponse> {
-    const model = options.modelName || 'claude-3-5-sonnet-20241022';
-    const apiKey = process.env.ANTHROPIC_API_KEY;
+  private async generateOllamaLocal(
+    options: LLMRequestOptions,
+    start: number
+  ): Promise<LLMResponse> {
+    const model = options.modelName || FREE_OPEN_SOURCE_DEFAULTS.OLLAMA_LOCAL.deep;
+    const host = getValidatedOllamaHost();
 
-    if (apiKey) {
-      try {
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01',
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: options.maxTokens || 1024,
-            system: options.systemInstruction,
-            messages: [{ role: 'user', content: options.prompt }],
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-          return {
-            provider: 'CLAUDE',
-            model,
-            text: data.content?.[0]?.text || '',
-            confidenceScore: 0.98,
-            sovereigntyVerified: false,
-            latencyMs,
-          };
-        }
-      } catch (err) {
-        console.warn('[LLMRouter] Claude call error:', err);
-      }
-    }
-
-    const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-    return {
-      provider: 'CLAUDE',
-      model,
-      text: `[Claude 3.5 Sonnet]\nStrategic reasoning output: Data pipelines demonstrate high stability with minimal entropy across null metrics.`,
-      confidenceScore: 0.97,
-      sovereigntyVerified: false,
-      latencyMs,
-    };
-  }
-
-  // 4. Local On-Premise Ollama / Self-Hosted Llama 3 / DeepSeek Provider
-  private async generateOllamaLocal(options: LLMRequestOptions, start: number): Promise<LLMResponse> {
-    const model = options.modelName || 'llama3:latest';
-    const host = process.env.OLLAMA_HOST || 'http://localhost:11434';
-
+    let res: Response;
     try {
-      const res = await fetch(`${host}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      res = await fetch(`${host}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          prompt: options.systemInstruction ? `${options.systemInstruction}\n\n${options.prompt}` : options.prompt,
+          messages: [
+            ...(options.systemInstruction
+              ? [{ role: "system", content: options.systemInstruction }]
+              : []),
+            { role: "user", content: options.prompt },
+          ],
           stream: false,
+          ...(options.jsonMode ? { format: "json" } : {}),
+          options: {
+            temperature: options.temperature ?? 0.2,
+          },
         }),
+        signal: AbortSignal.timeout(25000),
       });
+    } catch (err: any) {
+      throw new Error(
+        `No free cloud open-source API key (GROQ_API_KEY, OPENROUTER_API_KEY, or HF_API_KEY) is set and local Ollama (${host}) is unreachable: ${err?.message || "Connection refused"}. Configure one free API key or start Ollama locally.`
+      );
+    }
 
-      if (res.ok) {
-        const data = await res.json();
-        const latencyMs = parseFloat((performance.now() - start).toFixed(2));
-        return {
-          provider: 'OLLAMA_LOCAL',
-          model,
-          text: data.response || '',
-          confidenceScore: 0.99,
-          sovereigntyVerified: true, // 100% On-Premise Verified
-          latencyMs,
-        };
-      }
-    } catch (err) {
-      console.warn(`[LLMRouter] Ollama local endpoint (${host}) unavailable, returning air-gapped sovereign response.`);
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(
+        `Local Ollama (${host}, model '${model}') returned HTTP ${res.status}: ${errBody.slice(0, 240)}`
+      );
+    }
+
+    const data = (await res.json()) as any;
+    const text = data?.message?.content || data?.response;
+    if (!text) {
+      throw new Error(`Local Ollama (${model}) returned an empty response.`);
     }
 
     const latencyMs = parseFloat((performance.now() - start).toFixed(2));
     return {
-      provider: 'OLLAMA_LOCAL',
+      provider: "OLLAMA_LOCAL",
       model,
-      text: `[Local Sovereign Llama 3 - Air-Gapped On-Premise]\nCalculated local dataset insights. 100% data privacy guaranteed — zero external outbound traffic.`,
-      confidenceScore: 0.99,
+      text,
+      confidenceScore: null,
       sovereigntyVerified: true,
+      openSourceLicense: "Open-Weight Self-Hosted (Zero API Cost)",
+      costTier: "FREE_LOCAL_SELF_HOSTED",
       latencyMs,
     };
   }

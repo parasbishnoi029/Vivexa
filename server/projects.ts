@@ -1,6 +1,7 @@
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
-import { GoogleGenAI } from "@google/genai";
+import { llmRouter } from "./services/llmRouter";
+import { isUserAdmin } from "./utils/rbac";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
@@ -12,17 +13,51 @@ const getAdminClient = () => {
   return createClient(url || "", key || "");
 };
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  return new GoogleGenAI({ apiKey });
-}
-
 export const projectsRouter = express.Router();
 
 const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
 };
+
+const ALLOWED_TIERS = new Set(["Free", "Starter", "Pro", "Team", "Enterprise"]);
+
+async function verifyProjectAccess(
+  adminClient: ReturnType<typeof getAdminClient>,
+  projectId: string,
+  user: any,
+  requireOwnerOrAdmin: boolean = false
+): Promise<{ project: any | null; status: number; error?: string }> {
+  const { data: project, error } = await adminClient
+    .from('projects')
+    .select('*')
+    .eq('id', projectId)
+    .maybeSingle();
+
+  if (error || !project) {
+    return { project: null, status: 404, error: 'Project not found.' };
+  }
+
+  const isOwner = project.owner_id === user.id || project.user_id === user.id;
+  const isAdmin = isUserAdmin(user);
+  if (isOwner || isAdmin) {
+    return { project, status: 200 };
+  }
+
+  if (!requireOwnerOrAdmin && project.workspace_id) {
+    const { data: membership } = await adminClient
+      .from('workspace_members')
+      .select('id')
+      .eq('workspace_id', project.workspace_id)
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .maybeSingle();
+    if (membership) {
+      return { project, status: 200 };
+    }
+  }
+
+  return { project: null, status: 403, error: 'Forbidden: You do not have permission to access this project.' };
+}
 
 // 1. GET /api/v1/projects - Fetch all projects for authenticated user
 projectsRouter.get('/', async (req: express.Request, res: express.Response) => {
@@ -163,17 +198,12 @@ projectsRouter.get('/:id', async (req: express.Request, res: express.Response) =
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     const adminClient = getAdminClient();
-    const { data: project, error } = await adminClient
-      .from('projects')
-      .select('*')
-      .eq('id', id)
-      .single();
-
-    if (error || !project) {
-      return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
     }
 
-    return res.json(successResponse(project));
+    return res.json(successResponse(access.project));
   } catch (err: any) {
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
@@ -186,8 +216,12 @@ projectsRouter.put('/:id', async (req: express.Request, res: express.Response) =
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const { name, description, industry, status, color, goal } = req.body;
+    const { name, description, industry, status, color } = req.body;
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
 
     const updates: any = {
       updated_at: new Date().toISOString()
@@ -231,10 +265,12 @@ projectsRouter.post('/:id/refine-ai', async (req: express.Request, res: express.
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     const adminClient = getAdminClient();
-    const { data: project } = await adminClient.from('projects').select('*').eq('id', id).single();
-    if (!project) return res.status(404).json(successResponse(null, { error: 'Project not found' }));
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+    const project = access.project;
 
-    const gemini = getGeminiClient();
     let aiRefinement = {
       refinedDescription: project.description || "Comprehensive empirical investigation into operational metrics.",
       suggestedMilestones: [
@@ -245,7 +281,7 @@ projectsRouter.post('/:id/refine-ai', async (req: express.Request, res: express.
       recommendedHypothesis: "Key driver of metric variance stems from recent cohort distribution shifts."
     };
 
-    if (gemini) {
+    if (llmRouter.hasConfiguredFreeProvider()) {
       try {
         const prompt = `You are a Principal Data Scientist refining a project titled "${project.name}".
 Current Description: "${project.description || 'None'}"
@@ -257,19 +293,16 @@ Please produce a JSON response with:
 3. "recommendedHypothesis": A testable statistical hypothesis for this investigation.
 Respond strictly in valid JSON format.`;
 
-        const response = await gemini.models.generateContent({
-          model: "gemini-2.5-flash",
-          contents: prompt
+        const { data: parsed } = await llmRouter.generateJsonCompletion<any>({
+          provider: "AUTO",
+          prompt,
+          temperature: 0.2,
         });
-
-        const rawText = response.text || "";
-        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
+        if (parsed && typeof parsed === "object") {
           aiRefinement = { ...aiRefinement, ...parsed };
         }
       } catch (aiErr) {
-        console.warn("Gemini project refinement fallback:", aiErr);
+        console.warn("Open-source LLM project refinement fallback:", aiErr);
       }
     }
 
@@ -314,8 +347,13 @@ projectsRouter.post('/:id/upgrade', async (req: express.Request, res: express.Re
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const { requested_tier = 'Pro' } = req.body;
+    const rawTier = typeof req.body?.requested_tier === 'string' ? req.body.requested_tier.trim() : 'Pro';
+    const requested_tier = ALLOWED_TIERS.has(rawTier) ? rawTier : 'Pro';
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user, true);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
 
     // 1. Update project compute tier status
     const { data: updatedProject, error } = await adminClient
@@ -369,6 +407,10 @@ projectsRouter.get('/:id/milestones', async (req: express.Request, res: express.
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
 
     const { data, error } = await adminClient
       .from('project_milestones')
@@ -395,6 +437,10 @@ projectsRouter.post('/:id/milestones', async (req: express.Request, res: express
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
 
     // Delete existing milestones and re-insert
     await adminClient.from('project_milestones').delete().eq('project_id', id);
@@ -426,11 +472,19 @@ projectsRouter.post('/:id/milestones', async (req: express.Request, res: express
 projectsRouter.post('/:id/share', async (req: express.Request, res: express.Response) => {
   try {
     const { id } = req.params;
-    const { email } = req.body;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json(successResponse(null, { error: 'Valid email address is required.' }));
+    }
 
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+
     const { data: targetUser } = await adminClient.from('users').select('id').eq('email', email).maybeSingle();
 
     if (targetUser) {
@@ -456,6 +510,11 @@ projectsRouter.delete('/:id', async (req: express.Request, res: express.Response
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     const adminClient = getAdminClient();
+    const access = await verifyProjectAccess(adminClient, id, user, true);
+    if (!access.project) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+
     const { error } = await adminClient.from('projects').delete().eq('id', id);
 
     if (error) {

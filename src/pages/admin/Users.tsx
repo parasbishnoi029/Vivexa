@@ -313,7 +313,7 @@ export default function AdminUsers() {
     }
   };
 
-  const loadUsersFromClientSupabase = async () => {
+  const fetchClientSupabaseUsers = async (): Promise<UserRecord[]> => {
     try {
       const [
         { data: profiles },
@@ -324,7 +324,6 @@ export default function AdminUsers() {
       ]);
 
       const records: UserRecord[] = [];
-      const primaryEmail = currentUser?.email || 'info.vivexa@gmail.com';
 
       if ((profiles && profiles.length > 0) || (usersList && usersList.length > 0)) {
         const userMap = new Map<string, any>();
@@ -343,7 +342,8 @@ export default function AdminUsers() {
         });
 
         userMap.forEach((u, uid) => {
-          const isPrimary = u.email === primaryEmail || u.email === 'info.vivexa@gmail.com' || u.email === 'parasbishnoi012@gmail.com';
+          const resolvedRole = u.role || 'Member';
+          const isRoleAdmin = ['super admin', 'superadmin', 'admin', 'owner'].includes(String(resolvedRole).toLowerCase());
           records.push({
             id: uid,
             user_id: uid,
@@ -353,10 +353,10 @@ export default function AdminUsers() {
             phone: u.phone || 'Not provided',
             employee_id: u.employee_id || `VX-${uid.slice(0, 4).toUpperCase()}`,
             department: u.department || 'Unassigned',
-            designation: u.designation || (isPrimary ? 'Administrator' : 'Member'),
+            designation: u.designation || (isRoleAdmin ? 'Administrator' : 'Member'),
             organization: u.organization || u.company || 'Unassigned',
             workspace: u.workspace || 'Main Workspace',
-            role: isPrimary ? 'Super Admin' : (u.role || 'Member'),
+            role: resolvedRole,
             plan: u.plan || 'Free',
             status: u.status || 'active',
             created_at: u.created_at || new Date().toISOString(),
@@ -379,87 +379,80 @@ export default function AdminUsers() {
         });
       }
 
-      if (records.length === 0 && currentUser) {
-        records.push({
-          id: currentUser.id,
-          user_id: currentUser.id,
-          full_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || "Admin User",
-          email: currentUser.email || "unknown@user",
-          username: currentUser.email?.split('@')[0] || "admin",
-          phone: "Not provided",
-          employee_id: `VX-${currentUser.id.slice(0, 6).toUpperCase()}`,
-          department: currentUser.user_metadata?.department || "Administration",
-          designation: currentUser.user_metadata?.designation || "Administrator",
-          organization: currentUser.user_metadata?.company || "Workspace",
-          workspace: "Main Workspace",
-          role: "Super Admin",
-          plan: currentUser.user_metadata?.plan || "Free",
-          status: "active",
-          created_at: currentUser.created_at || new Date().toISOString(),
-          last_login: currentUser.last_sign_in_at || new Date().toISOString(),
-          email_verified: true,
-          two_factor_enabled: false,
-          risk_score: 0,
-          failed_login_attempts: 0,
-          projects_count: 0,
-          datasets_count: 0,
-          reports_count: 0,
-          notebook_sessions: 0,
-          storage_mb: 0,
-          ai_requests: 0,
-          api_requests_today: 0,
-          api_requests_month: 0,
-          feature_flags: { ai_analyst: true, notebooks: true, forecasting: true, api_access: true },
-          permissions: { datasets: 'admin', projects: 'admin', reports: 'admin' } as any
-        });
-      }
-
-      setUsers(records);
+      return records;
     } catch (fbErr) {
       console.warn("Client-side fallback query note:", fbErr);
-      setUsers([{
-        id: currentUser?.id || "admin-root-01",
-        user_id: currentUser?.id || "admin-root-01",
-        full_name: currentUser?.email?.split('@')[0] || "System Admin",
-        email: currentUser?.email || "info.vivexa@gmail.com",
-        username: "admin",
-        organization: "Vivexa Inc.",
-        workspace: "Main Workspace",
-        role: "Super Admin",
-        plan: "Enterprise",
-        status: "active",
-        created_at: new Date().toISOString(),
-        last_login: new Date().toISOString(),
-        email_verified: true,
-        two_factor_enabled: true,
-        risk_score: 1,
-        failed_login_attempts: 0,
-        projects_count: 5,
-        datasets_count: 5,
-        reports_count: 5,
-        notebook_sessions: 10,
-        storage_mb: 1024,
-        ai_requests: 100,
-        api_requests_today: 10,
-        api_requests_month: 100,
-        feature_flags: { ai_analyst: true },
-        permissions: { datasets: 'admin' } as any
-      }]);
+      return [];
     }
   };
 
-  // Load Users from Backend via Server-Side AdminUserService
+  const loadUsersFromClientSupabase = async () => {
+    const records = await fetchClientSupabaseUsers();
+    if (records.length > 0) {
+      setUsers(records);
+      return;
+    }
+    setUsers(currentUser ? [{
+      id: currentUser.id,
+      user_id: currentUser.id,
+      full_name: currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || "Admin User",
+      email: currentUser.email || "unknown@user",
+      username: currentUser.email?.split('@')[0] || "admin",
+      phone: "Not provided",
+      employee_id: `VX-${currentUser.id.slice(0, 6).toUpperCase()}`,
+      department: currentUser.user_metadata?.department || "Administration",
+      designation: currentUser.user_metadata?.designation || "Administrator",
+      organization: currentUser.user_metadata?.company || "Workspace",
+      workspace: "Main Workspace",
+      role: (currentUser.app_metadata?.role || currentUser.user_metadata?.role || "Super Admin") as any,
+      plan: (currentUser.app_metadata?.plan || currentUser.user_metadata?.plan || "Enterprise") as any,
+      status: "active",
+      created_at: currentUser.created_at || new Date().toISOString(),
+      last_login: currentUser.last_sign_in_at || new Date().toISOString(),
+      email_verified: true,
+      two_factor_enabled: false,
+      risk_score: 0,
+      failed_login_attempts: 0,
+      projects_count: 0,
+      datasets_count: 0,
+      reports_count: 0,
+      notebook_sessions: 0,
+      storage_mb: 0,
+      ai_requests: 0,
+      api_requests_today: 0,
+      api_requests_month: 0,
+      feature_flags: { ai_analyst: true, notebooks: true, forecasting: true, api_access: true },
+      permissions: { datasets: 'admin', projects: 'admin', reports: 'admin' } as any
+    }] : []);
+  };
+
+  // Load Users from Backend via Server-Side AdminUserService + Merge Authenticated Client Directory
   const fetchUsers = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/users', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
+      const [serverUsers, clientUsers] = await Promise.all([
+        (async () => {
+          const res = await fetch('/api/v1/admin/users', {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (!res.ok) return [] as UserRecord[];
+          const json = await res.json();
+          return json.success && Array.isArray(json.data) ? (json.data as UserRecord[]) : [];
+        })(),
+        fetchClientSupabaseUsers(),
+      ]);
 
-      if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        setUsers(json.data);
+      const mergedById = new Map<string, UserRecord>();
+      for (const u of clientUsers) {
+        mergedById.set(u.id, u);
+      }
+      for (const u of serverUsers) {
+        const existing = mergedById.get(u.id);
+        mergedById.set(u.id, existing ? { ...existing, ...u } : u);
+      }
+
+      if (mergedById.size > 0) {
+        setUsers(Array.from(mergedById.values()));
       } else {
         await loadUsersFromClientSupabase();
       }

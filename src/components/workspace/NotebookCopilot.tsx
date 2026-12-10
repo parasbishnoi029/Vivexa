@@ -79,16 +79,25 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
     }
   };
 
-  // API Key State: Default Server Key vs Custom User Key
-  const [useCustomKey, setUseCustomKey] = useState<boolean>(() => {
-    return localStorage.getItem("vivexa_use_custom_ai_key") === "true";
-  });
-  const [customApiKey, setCustomApiKey] = useState<string>(() => {
-    return localStorage.getItem("vivexa_custom_ai_key") || "";
-  });
+  // API Key State: Default Server Key vs Custom User Key (kept in memory only; never persisted to localStorage)
+  const [useCustomKey, setUseCustomKey] = useState<boolean>(false);
+  const [customApiKey, setCustomApiKey] = useState<string>("");
   const [showApiKey, setShowApiKey] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem("vivexa_custom_ai_key");
+      localStorage.removeItem("vivexa_use_custom_ai_key");
+    } catch {
+      // ignore storage access errors
+    }
+  }, []);
   const [preferredModel, setPreferredModel] = useState<string>(() => {
-    return localStorage.getItem("vivexa_preferred_model") || "gemini-3.1-flash-lite";
+    const saved = localStorage.getItem("vivexa_preferred_model");
+    if (!saved || saved.toLowerCase().includes("gemini") || saved.startsWith("llama-3.")) {
+      return "openai/gpt-oss-120b";
+    }
+    return saved;
   });
   const [testingKey, setTestingKey] = useState(false);
 
@@ -176,18 +185,22 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
   // Find cells with execution errors
   const failingCells = activeNotebook.cells.filter(c => c.output?.type === "error");
 
-  // Save Settings
+  // Save Settings (never write API keys to localStorage)
   const handleSaveSettings = () => {
-    localStorage.setItem("vivexa_use_custom_ai_key", String(useCustomKey));
-    localStorage.setItem("vivexa_custom_ai_key", customApiKey.trim());
-    localStorage.setItem("vivexa_preferred_model", preferredModel);
-    toast.success("Copilot API Configuration updated successfully.");
+    try {
+      localStorage.removeItem("vivexa_custom_ai_key");
+      localStorage.removeItem("vivexa_use_custom_ai_key");
+      localStorage.setItem("vivexa_preferred_model", preferredModel);
+    } catch {
+      // ignore storage errors
+    }
+    toast.success("Copilot configuration updated (custom key kept in memory for this session only).");
   };
 
   // Test API Key
   const handleTestApiKey = async () => {
     setTestingKey(true);
-    toast.info("Testing Gemini API connection...");
+    toast.info("Testing Free Open-Source LLM connection...");
     try {
       const response = await fetch('/api/v1/notebook/copilot', {
         method: 'POST',
@@ -1066,14 +1079,14 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                     AI Provider & API Key Settings
                   </CardTitle>
                   <CardDescription className="text-[11px] text-zinc-400">
-                    Switch between default enterprise server Gemini key or your own custom Gemini API Key.
+                    Powered exclusively by 100% Free Open-Source LLMs (Groq Free Tier, OpenRouter :free, Hugging Face Free, or Local Ollama).
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-3.5 space-y-4">
                   {/* API Key Mode Selection */}
                   <div className="space-y-2">
                     <label className="text-[11px] font-medium text-zinc-300 block">
-                      API Key Engine Provider:
+                      Free Open-Source LLM Provider Mode:
                     </label>
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
@@ -1086,10 +1099,10 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                       >
                         <div className="font-bold text-xs flex items-center gap-1.5">
                           <Cpu className="h-3.5 w-3.5 text-zinc-200" />
-                          Enterprise Key
+                          Server Free Router
                         </div>
                         <span className="text-[10px] text-zinc-400 mt-1.5 leading-normal">
-                          Built-in server key with automatic multi-model fallback chain.
+                          Uses server free keys (Groq / OpenRouter :free / HF) or local Ollama.
                         </span>
                       </button>
 
@@ -1103,10 +1116,10 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                       >
                         <div className="font-bold text-xs flex items-center gap-1.5">
                           <Key className="h-3.5 w-3.5 text-amber-400" />
-                          Custom Key
+                          Own Free Key
                         </div>
                         <span className="text-[10px] text-zinc-400 mt-1.5 leading-normal">
-                          Supply your own Google AI Studio Gemini API Key.
+                          Optional free Groq (gsk_), OpenRouter (sk-or-), or HF (hf_) key.
                         </span>
                       </button>
                     </div>
@@ -1116,14 +1129,14 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                   {useCustomKey && (
                     <div className="space-y-2 p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 shadow-inner">
                       <label className="text-[11px] font-medium text-amber-300 block">
-                        Your Custom Gemini API Key:
+                        Free Open-Source API Key (Groq / OpenRouter / HF):
                       </label>
                       <div className="flex gap-2">
                         <Input
                           type={showApiKey ? "text" : "password"}
                           value={customApiKey}
                           onChange={(e) => setCustomApiKey(e.target.value)}
-                          placeholder="AIzaSy..."
+                          placeholder="gsk_... or sk-or-... or hf_..."
                           className="bg-[#111114] border-zinc-800 text-xs font-mono text-zinc-50 placeholder:text-zinc-600 rounded-xl"
                         />
                         <Button
@@ -1136,7 +1149,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         </Button>
                       </div>
                       <p className="text-[10px] text-zinc-500">
-                        Key is stored in your browser's private local storage.
+                        Only free open-source keys are accepted (stored locally in your browser).
                       </p>
                     </div>
                   )}
@@ -1144,17 +1157,18 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                   {/* Preferred Model */}
                   <div>
                     <label className="text-[11px] font-medium text-zinc-300 block mb-1">
-                      Preferred Primary Candidate Model:
+                      Preferred Open-Source Model ($0 Cost):
                     </label>
                     <select
                       value={preferredModel}
                       onChange={(e) => setPreferredModel(e.target.value)}
                       className="w-full bg-[#09090b] border border-zinc-800 rounded-xl p-2.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                     >
-                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra Fast & Lightweight)</option>
-                      <option value="gemini-flash-latest font-bold">gemini-flash-latest (High Quota Standard)</option>
-                      <option value="gemini-3.6-flash">gemini-3.6-flash (Advanced Reasoning)</option>
-                      <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Deep Science Pro)</option>
+                      <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Groq Free — Deep Reasoning, Apache 2.0)</option>
+                      <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Groq Free — Ultra Fast, Apache 2.0)</option>
+                      <option value="meta-llama/llama-3.3-70b-instruct:free">meta-llama/llama-3.3-70b-instruct:free (OpenRouter :free)</option>
+                      <option value="Qwen/Qwen2.5-72B-Instruct">Qwen/Qwen2.5-72B-Instruct (Hugging Face Free)</option>
+                      <option value="llama3.1:8b">llama3.1:8b (Local Ollama — 100% Private)</option>
                     </select>
                   </div>
 

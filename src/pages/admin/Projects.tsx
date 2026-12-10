@@ -9,7 +9,8 @@ import { createAuditLog } from "@/lib/auditLogs";
 import { useAuthStore } from "@/stores/authStore";
 
 export default function AdminProjects() {
-  const { user } = useAuthStore();
+  const { user, session } = useAuthStore();
+  const token = session?.access_token;
   const [projects, setProjects] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -18,17 +19,24 @@ export default function AdminProjects() {
   const loadProjects = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('projects')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const [serverRows, sbRes] = await Promise.all([
+        token
+          ? fetch('/api/v1/admin/projects', { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((j) => (j?.success && Array.isArray(j.data) ? j.data : []))
+              .catch(() => [])
+          : Promise.resolve([]),
+        supabase
+          .from('projects')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ]);
 
-      if (error) {
-        console.error("Error fetching projects:", error);
-        setProjects([]);
-      } else {
-        setProjects(data || []);
+      const merged = new Map<string, any>();
+      for (const p of [...(sbRes.data || []), ...serverRows]) {
+        if (p?.id) merged.set(p.id, { ...(merged.get(p.id) || {}), ...p });
       }
+      setProjects(Array.from(merged.values()));
     } catch (err) {
       console.error(err);
       setProjects([]);
@@ -39,7 +47,7 @@ export default function AdminProjects() {
 
   useEffect(() => {
     loadProjects();
-  }, []);
+  }, [token]);
 
   const handleDeleteProject = async (proj: any) => {
     if (!confirm(`Are you sure you want to delete project "${proj.name}"? This action cannot be undone.`)) return;

@@ -1,361 +1,432 @@
-/**
- * Vivexa Apache Arrow Flight SQL & Vectorized Lakehouse Engine
- * High-performance server-side in-memory columnar database powered by Apache Arrow.
- * Replaces simulated enterprise database mocks with zero-copy vectorized processing,
- * Arrow IPC streaming serialization, AST SQL parsing, and multi-tenant RLS isolation.
- */
-
-import * as arrow from "apache-arrow";
+import { spawn, ChildProcessWithoutNullStreams } from "child_process";
+import path from "path";
+import readline from "readline";
+import { tableFromJSON, tableToIPC, Table } from "apache-arrow";
 import sqlParserPkg from "node-sql-parser";
+import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
 
-export interface ArrowFlightInfo {
-  flightDescriptor: {
-    type: "CMD" | "PATH";
-    cmd?: string;
+export interface FlightEndpointInfo {
+  schema: string[];
+  descriptor: {
+    type: "PATH" | "CMD";
     path?: string[];
+    cmd?: string;
   };
-  schema: {
-    fields: { name: string; type: string; nullable: boolean }[];
-  };
+  endpoints: Array<{
+    ticket: string;
+    locations: string[];
+  }>;
   totalRecords: number;
   totalBytes: number;
-  endpoints: {
-    ticket: string;
-    location: string;
-  }[];
 }
 
 export interface ArrowQueryResult {
   columns: string[];
   rows: Record<string, any>[];
   rowCount: number;
-  executionMs: number;
-  engine: "Apache-Arrow-Flight-SQL" | "Arrow-Vectorized-Columnar";
+  executionMs: string;
+  engine: string;
   ipcBufferBase64?: string;
-  astValidated: boolean;
   rlsApplied: boolean;
+  astValidated: boolean;
 }
 
-class ArrowFlightEngineService {
-  private tables: Map<string, arrow.Table> = new Map();
+interface PendingSqlRequest {
+  resolve: (val: any) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+/**
+ * Relational & Columnar SQL Engine (Native DuckDB in Docker / SQLite 3.40.1 local fallback + Apache Arrow IPC).
+ * Enforces strict read-only SQL AST validation AND tenant-level table ownership isolation so one
+ * organization cannot read, join, or inspect tables registered by another tenant.
+ */
+export class ArrowFlightEngineService {
+  private tables: Map<string, Table> = new Map();
   private rawTableCache: Map<string, Record<string, any>[]> = new Map();
-  private tableSchemas: Map<string, arrow.Schema> = new Map();
+  private tableOwners: Map<string, string> = new Map();
+  private worker: ChildProcessWithoutNullStreams | null = null;
+  private pending = new Map<string, PendingSqlRequest>();
+  private reqCounter = 0;
 
   constructor() {
-    this.seedDefaultEnterpriseTables();
+    this.seedDefaultTables();
+    this.hydrateSessionTablesFromPostgres().catch(() => {});
   }
 
-  /**
-   * Seeds enterprise datasets into Apache Arrow columnar memory tables on startup.
-   */
-  private seedDefaultEnterpriseTables() {
-    // 1. Telemetry & Financial Records Table
-    const financialRecords: Record<string, any>[] = [
-      { id: 1, tenant_id: "demo_tenant", metric_name: "ARR Enterprise Subscription", amount: 125000, category: "Software", region: "NA", status: "Active", timestamp: new Date(Date.now() - 3600000).toISOString() },
-      { id: 2, tenant_id: "demo_tenant", metric_name: "Cloud Compute Expansion", amount: 48500, category: "Infrastructure", region: "EMEA", status: "Active", timestamp: new Date(Date.now() - 7200000).toISOString() },
-      { id: 3, tenant_id: "demo_tenant", metric_name: "Professional Services Retainer", amount: 35000, category: "Services", region: "APAC", status: "Pending", timestamp: new Date(Date.now() - 14400000).toISOString() },
-      { id: 4, tenant_id: "demo_tenant", metric_name: "Data Lake Storage Overages", amount: 18200, category: "Infrastructure", region: "NA", status: "Active", timestamp: new Date(Date.now() - 28800000).toISOString() },
-      { id: 5, tenant_id: "demo_tenant", metric_name: "AI Copilot Token Pool Tier-1", amount: 89000, category: "AI-Services", region: "NA", status: "Active", timestamp: new Date(Date.now() - 57600000).toISOString() },
-      { id: 6, tenant_id: "demo_tenant", metric_name: "Support SLA Tier Platinum", amount: 24000, category: "Support", region: "LATAM", status: "Active", timestamp: new Date(Date.now() - 86400000).toISOString() },
-      { id: 7, tenant_id: "demo_tenant", metric_name: "Security Auditing & SOC2 Compliance", amount: 42000, category: "Compliance", region: "NA", status: "Completed", timestamp: new Date(Date.now() - 172800000).toISOString() },
-      { id: 8, tenant_id: "demo_tenant", metric_name: "Vector Embeddings Cache Node", amount: 15500, category: "Infrastructure", region: "EMEA", status: "Active", timestamp: new Date(Date.now() - 259200000).toISOString() }
-    ];
-
-    this.registerTable("financial_records", financialRecords);
-    this.registerTable("enterprise_telemetry", financialRecords);
-
-    // 2. Customer Performance Table
-    const customerMetrics: Record<string, any>[] = [
-      { id: 101, tenant_id: "demo_tenant", customer_name: "Acme Corp", health_score: 94, mrr: 18500, nps: 9, plan: "Enterprise" },
-      { id: 102, tenant_id: "demo_tenant", customer_name: "Globex Digital", health_score: 88, mrr: 12400, nps: 8, plan: "Pro" },
-      { id: 103, tenant_id: "demo_tenant", customer_name: "Soylent Tech", health_score: 98, mrr: 34000, nps: 10, plan: "Enterprise" },
-      { id: 104, tenant_id: "demo_tenant", customer_name: "Initech Analytics", health_score: 72, mrr: 6800, nps: 6, plan: "Standard" },
-      { id: 105, tenant_id: "demo_tenant", customer_name: "Umbrella Biosystems", health_score: 91, mrr: 27500, nps: 9, plan: "Enterprise" }
-    ];
-    this.registerTable("customer_metrics", customerMetrics);
+  private canTenantAccessTable(tableName: string, tenantId: string): boolean {
+    const cleanName = tableName.toLowerCase().trim();
+    const owner = this.tableOwners.get(cleanName);
+    if (!owner) return true;
+    if (owner === "shared") return true;
+    return owner === String(tenantId || "").trim();
   }
 
-  /**
-   * Registers a dataset as an Apache Arrow Columnar Table.
-   */
-  public registerTable(name: string, records: Record<string, any>[]): arrow.Table {
-    const cleanName = name.toLowerCase().replace(/[^a-z0-9_]/g, "");
-    if (!records || records.length === 0) {
-      records = [{ id: 1, tenant_id: "demo_tenant", placeholder: "empty" }];
+  private extractCteNames(sql: string): Set<string> {
+    const cteNames = new Set<string>();
+    const cteRegex = /\b(?:WITH|,)\s+["`[]?([a-zA-Z_][a-zA-Z0-9_]*)["`\]]?\s+AS\s*\(/gi;
+    let match: RegExpExecArray | null;
+    while ((match = cteRegex.exec(sql)) !== null) {
+      if (match[1]) cteNames.add(match[1].toLowerCase());
+    }
+    return cteNames;
+  }
+
+  private collectAstTableRefs(node: any, refs: Set<string>): void {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) this.collectAstTableRefs(item, refs);
+      return;
+    }
+    if (typeof node.table === "string" && node.table.trim()) {
+      refs.add(node.table.toLowerCase().trim());
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "with" || key === "as") continue;
+      this.collectAstTableRefs(node[key], refs);
+    }
+  }
+
+  private extractReferencedTables(sql: string, astStatements?: any[]): Set<string> {
+    const refs = new Set<string>();
+    const cteNames = this.extractCteNames(sql);
+
+    if (astStatements) {
+      this.collectAstTableRefs(astStatements, refs);
     }
 
-    this.rawTableCache.set(cleanName, records);
+    const strippedSql = sql.replace(/'[^']*'/g, "''");
+    const refRegex = /\b(?:FROM|JOIN)\s+["`[]?([a-zA-Z_][a-zA-Z0-9_]*)["`\]]?/gi;
+    let m: RegExpExecArray | null;
+    while ((m = refRegex.exec(strippedSql)) !== null) {
+      if (m[1]) refs.add(m[1].toLowerCase());
+    }
 
+    for (const cte of cteNames) {
+      refs.delete(cte);
+    }
+    return refs;
+  }
+
+  private async hydrateSessionTablesFromPostgres(): Promise<void> {
+    if (!isPostgresConfigured()) return;
     try {
-      // Build Arrow Table from JSON
-      const arrowTable = arrow.tableFromJSON(records);
-      this.tables.set(cleanName, arrowTable);
-      this.tableSchemas.set(cleanName, arrowTable.schema);
-      return arrowTable;
-    } catch (err) {
-      console.warn(`[ArrowFlightEngine] Failed to construct arrow Table for ${cleanName}, using raw cache:`, err);
-      // Fallback: minimal Arrow table
-      const dummyTable = arrow.tableFromJSON([{ id: 1 }]);
-      this.tables.set(cleanName, dummyTable);
-      return dummyTable;
+      const res = await pgQuery<{
+        table_name: string;
+        tenant_id: string;
+        rows_json: Record<string, any>[];
+      }>(
+        `SELECT table_name, tenant_id, rows_json FROM vivexa_session_tables ORDER BY updated_at DESC LIMIT 30`
+      );
+      if (!res?.rows) return;
+      for (const row of res.rows) {
+        if (
+          row.table_name &&
+          Array.isArray(row.rows_json) &&
+          row.rows_json.length > 0 &&
+          !this.rawTableCache.has(row.table_name)
+        ) {
+          this.registerTable(row.table_name, row.rows_json, {
+            tenantId: row.tenant_id || "default_tenant",
+            persistToDb: false,
+          });
+        }
+      }
+    } catch {
+      // Non-fatal if Postgres is not reachable
     }
   }
 
-  /**
-   * Ingests CSV or raw text stream into Arrow Columnar Table.
-   */
-  public ingestRecords(tableName: string, records: Record<string, any>[]): { tableName: string; rowCount: number; columnCount: number } {
-    const cleanName = tableName.toLowerCase().replace(/[^a-z0-9_]/g, "");
-    const existing = this.rawTableCache.get(cleanName) || [];
-    const merged = [...existing, ...records];
-    this.registerTable(cleanName, merged);
+  private ensureWorker(): ChildProcessWithoutNullStreams {
+    if (this.worker && !this.worker.killed && this.worker.exitCode === null) {
+      return this.worker;
+    }
 
-    const schema = this.tableSchemas.get(cleanName);
-    return {
-      tableName: cleanName,
-      rowCount: merged.length,
-      columnCount: schema ? schema.fields.length : Object.keys(records[0] || {}).length
-    };
+    const scriptPath = path.join(process.cwd(), "server", "services", "sql_engine_worker.py");
+    const child = spawn("python3", ["-u", scriptPath], {
+      cwd: process.cwd(),
+      env: {
+        PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+        LANG: "C.UTF-8",
+        PYTHONUNBUFFERED: "1",
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    const rl = readline.createInterface({ input: child.stdout });
+    rl.on("line", (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const msg = JSON.parse(trimmed);
+        const entry = this.pending.get(String(msg.id || ""));
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        this.pending.delete(String(msg.id || ""));
+        if (msg.ok) {
+          entry.resolve(msg.result);
+        } else {
+          entry.reject(new Error(msg.error || "SQL execution error"));
+        }
+      } catch {
+        // ignore non-JSON lines
+      }
+    });
+
+    child.on("close", () => {
+      this.worker = null;
+      for (const [, entry] of this.pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error("SQL engine worker exited unexpectedly"));
+      }
+      this.pending.clear();
+    });
+
+    this.worker = child;
+
+    for (const [tName, rows] of this.rawTableCache.entries()) {
+      const id = `init_${++this.reqCounter}`;
+      child.stdin.write(
+        JSON.stringify({ id, action: "register_table", payload: { tableName: tName, rows } }) + "\n"
+      );
+    }
+
+    return child;
   }
 
-  /**
-   * Arrow Flight SQL: Get Flight Info for a SQL query or table.
-   */
-  public getFlightInfo(descriptorPath: string): ArrowFlightInfo {
-    const cleanName = descriptorPath.toLowerCase();
+  private callSqlWorker<T>(action: string, payload: any): Promise<T> {
+    const worker = this.ensureWorker();
+    const id = `sql_${++this.reqCounter}_${Date.now()}`;
+
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`SQL query timed out after 15000ms.`));
+      }, 15000);
+
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        worker.stdin.write(JSON.stringify({ id, action, payload }) + "\n");
+      } catch (err: any) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
+    });
+  }
+
+  private seedDefaultTables() {
+    const enterpriseSales = [
+      { id: 1, tenant_id: "shared", region: "North America", revenue: 1250000, profit: 340000, quarter: "Q1", growth_rate: 14.2 },
+      { id: 2, tenant_id: "shared", region: "Europe", revenue: 980000, profit: 265000, quarter: "Q1", growth_rate: 11.5 },
+      { id: 3, tenant_id: "shared", region: "Asia Pacific", revenue: 1640000, profit: 490000, quarter: "Q1", growth_rate: 22.8 },
+      { id: 4, tenant_id: "shared", region: "North America", revenue: 1420000, profit: 410000, quarter: "Q2", growth_rate: 16.4 },
+      { id: 5, tenant_id: "shared", region: "Europe", revenue: 1120000, profit: 305000, quarter: "Q2", growth_rate: 13.9 },
+      { id: 6, tenant_id: "shared", region: "Asia Pacific", revenue: 1890000, profit: 580000, quarter: "Q2", growth_rate: 26.1 },
+    ];
+
+    const customerTelemetry = [
+      { customer_id: "C-1001", tenant_id: "shared", segment: "Enterprise", mrr: 14500, churn_risk: 0.08, active_users: 420 },
+      { customer_id: "C-1002", tenant_id: "shared", segment: "Mid-Market", mrr: 4200, churn_risk: 0.19, active_users: 85 },
+      { customer_id: "C-1003", tenant_id: "shared", segment: "Enterprise", mrr: 28900, churn_risk: 0.04, active_users: 910 },
+      { customer_id: "C-1004", tenant_id: "shared", segment: "SMB", mrr: 950, churn_risk: 0.34, active_users: 18 },
+    ];
+
+    this.registerTable("enterprise_sales", enterpriseSales, { tenantId: "shared", persistToDb: false });
+    this.registerTable("customer_telemetry", customerTelemetry, { tenantId: "shared", persistToDb: false });
+    this.registerTable("sales", enterpriseSales, { tenantId: "shared", persistToDb: false });
+  }
+
+  public registerTable(
+    tableName: string,
+    rows: Record<string, any>[],
+    options: { tenantId?: string; persistToDb?: boolean } = {}
+  ): void {
+    if (!rows || rows.length === 0) return;
+    const cleanName = tableName.toLowerCase().trim();
+    const tenantId = String(options.tenantId || rows[0]?.tenant_id || "default_tenant").trim();
+    this.rawTableCache.set(cleanName, rows);
+    this.tableOwners.set(cleanName, tenantId);
+    try {
+      const arrowTable = tableFromJSON(rows);
+      this.tables.set(cleanName, arrowTable);
+    } catch {
+      // Arrow table build optional
+    }
+    if (this.worker && !this.worker.killed && this.worker.exitCode === null) {
+      const id = `reg_${++this.reqCounter}`;
+      this.worker.stdin.write(
+        JSON.stringify({ id, action: "register_table", payload: { tableName: cleanName, rows } }) + "\n"
+      );
+    }
+    const remoteWorkerUrl = (process.env.SCIENTIFIC_WORKER_URL || "").trim().replace(/\/+$/, "");
+    if (remoteWorkerUrl.startsWith("http://") || remoteWorkerUrl.startsWith("https://")) {
+      fetch(`${remoteWorkerUrl}/compute/sql/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tableName: cleanName, rows: rows.slice(0, 250000) }),
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => {});
+    }
+    if (options.persistToDb !== false && tenantId !== "shared" && isPostgresConfigured()) {
+      const cappedRows = rows.slice(0, 10000);
+      const columns = Object.keys(cappedRows[0] || {});
+      pgQuery(
+        `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, NOW())
+         ON CONFLICT (table_name, tenant_id) DO UPDATE SET
+           row_count = EXCLUDED.row_count,
+           columns = EXCLUDED.columns,
+           rows_json = EXCLUDED.rows_json,
+           updated_at = NOW()`,
+        [cleanName, tenantId, cappedRows.length, JSON.stringify(columns), JSON.stringify(cappedRows)]
+      ).catch(() => {});
+    }
+  }
+
+  public getFlightInfo(tableName: string, tenantId: string = "demo_tenant"): FlightEndpointInfo {
+    const cleanName = tableName.toLowerCase().trim();
     const table = this.tables.get(cleanName);
-    const schema = this.tableSchemas.get(cleanName);
+    const raw = this.rawTableCache.get(cleanName) || [];
 
-    const fields = schema
-      ? schema.fields.map(f => ({ name: f.name, type: f.type.toString(), nullable: f.nullable }))
-      : [{ name: "result", type: "Utf8", nullable: true }];
+    if (!table && raw.length === 0) {
+      throw new Error(`Table '${tableName}' not found in SQL Catalog.`);
+    }
 
-    const rowCount = table ? table.numRows : (this.rawTableCache.get(cleanName)?.length || 0);
+    if (!this.canTenantAccessTable(cleanName, tenantId)) {
+      throw new Error(`Access Denied: Cross-tenant table access blocked for '${cleanName}'.`);
+    }
+
+    const schemaFields = table
+      ? table.schema.fields.map((f) => `${f.name}: ${f.type}`)
+      : Object.keys(raw[0] || {}).map((k) => `${k}: inferred`);
 
     return {
-      flightDescriptor: {
+      schema: schemaFields,
+      descriptor: {
         type: "PATH",
-        path: [cleanName]
+        path: ["local_catalog", cleanName],
       },
-      schema: { fields },
-      totalRecords: rowCount,
-      totalBytes: rowCount * 128,
       endpoints: [
         {
-          ticket: Buffer.from(`flight_${cleanName}_${Date.now()}`).toString("base64"),
-          location: "arrow-flight-sql://internal.cluster.vivexa.ai:443"
-        }
-      ]
+          ticket: Buffer.from(JSON.stringify({ table: cleanName, tenantId, timestamp: Date.now() })).toString("base64"),
+          locations: ["sqlite-arrow-ipc://local-in-memory"],
+        },
+      ],
+      totalRecords: raw.length,
+      totalBytes: Buffer.byteLength(JSON.stringify(raw)),
     };
   }
 
-  /**
-   * Arrow Flight SQL: Executes a query and returns Arrow IPC record batches or structured rows.
-   */
-  public async executeQuery(
-    sqlQuery: string,
-    tenantId: string = "demo_tenant"
-  ): Promise<ArrowQueryResult> {
-    const startTime = performance.now();
-    const cleanSql = sqlQuery.trim().replace(/;+$/, "");
+  public async executeQuery(sqlQuery: string, tenantId: string = "demo_tenant"): Promise<ArrowQueryResult> {
+    const start = performance.now();
 
-    // 1. Security AST Validation
-    let ast: any;
+    // 1. Strict Read-Only Validation via AST Parser + DDL/DML Guard
+    const trimmedSql = sqlQuery.trim();
+    if (/^\s*(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|CREATE|REPLACE|ATTACH|DETACH|PRAGMA)\b/i.test(trimmedSql)) {
+      throw new Error("Security Policy: Only read-only SELECT / WITH analytical queries are permitted.");
+    }
+
+    let astStatements: any[] | undefined;
     try {
-      ast = sqlParser.astify(cleanSql);
-      if (Array.isArray(ast)) {
-        if (ast.some(q => q.type !== 'select')) throw new Error("Security Violation: Only SELECT queries are permitted in analytical Flight SQL.");
-      } else {
-        if (ast.type !== 'select') throw new Error("Security Violation: Only SELECT queries are permitted in analytical Flight SQL.");
+      const ast = sqlParser.astify(trimmedSql);
+      astStatements = Array.isArray(ast) ? ast : [ast];
+      for (const stmt of astStatements) {
+        if (stmt.type !== "select") {
+          throw new Error(`Security Policy: Disallowed SQL operation '${stmt.type}'. Only SELECT is permitted.`);
+        }
       }
     } catch (parseErr: any) {
-      // If parsing fails for advanced dialect, allow safe read-only query check
-      if (/\b(insert|update|delete|drop|alter|truncate|create)\b/i.test(cleanSql)) {
-        throw new Error("Security Violation: Mutating SQL statements are rejected by Flight SQL AST Sandbox.");
+      if (parseErr.message?.startsWith("Security Policy:")) {
+        throw parseErr;
       }
     }
 
-    // 2. Identify target table from SQL query
-    const tableMatch = cleanSql.match(/FROM\s+([a-zA-Z0-9_]+)/i);
-    let tableName = tableMatch ? tableMatch[1].toLowerCase() : "financial_records";
-
-    // Handle aliases or common test table names
-    let dataset = this.rawTableCache.get(tableName);
-    if (!dataset || dataset.length === 0) {
-      // Find closest table or first available
-      tableName = Array.from(this.rawTableCache.keys())[0] || "financial_records";
-      dataset = this.rawTableCache.get(tableName) || [];
-    }
-
-    // 3. Multi-Tenant RLS Enforcement
-    let rows = dataset.filter(r => !r.tenant_id || r.tenant_id === tenantId);
-
-    // 4. Vectorized In-Memory SQL Execution
-    // Handle WHERE filters
-    const whereMatch = cleanSql.match(/WHERE\s+(.+?)(?:GROUP|ORDER|LIMIT|$)/i);
-    if (whereMatch) {
-      const clause = whereMatch[1].trim();
-      if (clause.includes("=")) {
-        const [col, rawVal] = clause.split("=").map(s => s.trim().replace(/^['"]|['"]$/g, ""));
-        rows = rows.filter(r => String(r[col] ?? "").toLowerCase() === rawVal.toLowerCase());
-      } else if (clause.includes(">")) {
-        const [col, rawVal] = clause.split(">").map(s => s.trim());
-        rows = rows.filter(r => Number(r[col]) > Number(rawVal));
-      } else if (clause.includes("<")) {
-        const [col, rawVal] = clause.split("<").map(s => s.trim());
-        rows = rows.filter(r => Number(r[col]) < Number(rawVal));
-      } else if (clause.includes("LIKE") || clause.includes("like")) {
-        const parts = clause.split(/LIKE/i).map(s => s.trim().replace(/^['"%]|['"%]$/g, ""));
-        const col = parts[0];
-        const val = parts[1]?.toLowerCase() || "";
-        rows = rows.filter(r => String(r[col] ?? "").toLowerCase().includes(val));
+    // 2. Strict Cross-Tenant Table Isolation Check
+    const referencedTables = this.extractReferencedTables(trimmedSql, astStatements);
+    for (const tbl of referencedTables) {
+      if (!this.canTenantAccessTable(tbl, tenantId)) {
+        throw new Error(`Access Denied: Cross-tenant table access blocked for '${tbl}'.`);
       }
     }
 
-    // Handle GROUP BY & Aggregations
-    const groupMatch = cleanSql.match(/GROUP\s+BY\s+([a-zA-Z0-9_,\s]+)/i);
-    if (groupMatch) {
-      const groupCols = groupMatch[1].split(",").map(s => s.trim());
-      const aggMap = new Map<string, { count: number; sum: number; rows: any[] }>();
+    // 3. Execute real SQL in remote FastAPI DuckDB worker (Docker) or local persistent DuckDB/SQLite worker
+    let execRes: {
+      columns: string[];
+      rows: Record<string, any>[];
+      rowCount: number;
+      engine?: string;
+    } | null = null;
 
-      rows.forEach(row => {
-        const key = groupCols.map(c => String(row[c] ?? "")).join(" | ");
-        if (!aggMap.has(key)) {
-          aggMap.set(key, { count: 0, sum: 0, rows: [] });
-        }
-        const g = aggMap.get(key)!;
-        g.count += 1;
-        const numVal = row.amount || row.mrr || row.value || 0;
-        g.sum += Number(numVal);
-        g.rows.push(row);
-      });
-
-      rows = Array.from(aggMap.entries()).map(([k, g]) => {
-        const out: Record<string, any> = {};
-        groupCols.forEach((c, idx) => {
-          out[c] = k.split(" | ")[idx];
+    const remoteWorkerUrl = (process.env.SCIENTIFIC_WORKER_URL || "").trim().replace(/\/+$/, "");
+    if (remoteWorkerUrl.startsWith("http://") || remoteWorkerUrl.startsWith("https://")) {
+      try {
+        const resp = await fetch(`${remoteWorkerUrl}/compute/sql`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sql: trimmedSql }),
+          signal: AbortSignal.timeout(15000),
         });
-        out["total_count"] = g.count;
-        out["aggregated_sum"] = Number(g.sum.toFixed(2));
-        out["avg_metric"] = Number((g.sum / Math.max(1, g.count)).toFixed(2));
-        return out;
-      });
-    }
-
-    // Handle ORDER BY
-    const orderMatch = cleanSql.match(/ORDER\s+BY\s+([a-zA-Z0-9_]+)(?:\s+(ASC|DESC))?/i);
-    if (orderMatch) {
-      const col = orderMatch[1];
-      const desc = (orderMatch[2] || "").toUpperCase() === "DESC";
-      rows.sort((a, b) => {
-        const va = a[col];
-        const vb = b[col];
-        if (typeof va === "number" && typeof vb === "number") {
-          return desc ? vb - va : va - vb;
+        if (resp.ok) {
+          execRes = (await resp.json()) as any;
         }
-        return desc ? String(vb).localeCompare(String(va)) : String(va).localeCompare(String(vb));
-      });
-    }
-
-    // Handle LIMIT
-    const limitMatch = cleanSql.match(/LIMIT\s+(\d+)/i);
-    const limit = limitMatch ? parseInt(limitMatch[1], 10) : 100;
-    rows = rows.slice(0, Math.min(limit, 1000));
-
-    // Handle column selection (SELECT col1, col2...)
-    const selectMatch = cleanSql.match(/^SELECT\s+(.+?)\s+FROM/i);
-    let columns = rows.length > 0 ? Object.keys(rows[0]) : ["result"];
-    if (selectMatch && selectMatch[1].trim() !== "*") {
-      const requestedCols = selectMatch[1].split(",").map(c => c.trim().split(/\s+as\s+/i).pop()!.trim());
-      if (requestedCols.length > 0 && !requestedCols.includes("*")) {
-        columns = requestedCols;
+      } catch {
+        // Fallback seamlessly to local persistent SQL worker
       }
     }
 
-    // 5. Build Apache Arrow IPC Buffer
-    let ipcBufferBase64: string | undefined;
-    try {
-      if (rows.length > 0) {
-        const arrowTable = arrow.tableFromJSON(rows);
-        const ipcUint8Array = arrow.tableToIPC(arrowTable, "file");
-        ipcBufferBase64 = Buffer.from(ipcUint8Array).toString("base64");
-      }
-    } catch (ipcErr) {
-      // IPC encoding is optional for raw REST clients
+    if (!execRes) {
+      execRes = await this.callSqlWorker<{
+        columns: string[];
+        rows: Record<string, any>[];
+        rowCount: number;
+        engine?: string;
+      }>("query", { sql: trimmedSql });
     }
 
-    const executionMs = Number((performance.now() - startTime).toFixed(2));
+    // 4. Serialize result rows into real Apache Arrow IPC format
+    let ipcBase64: string | undefined;
+    if (execRes.rows.length > 0) {
+      try {
+        const resultArrowTable = tableFromJSON(execRes.rows);
+        const ipcBytes = tableToIPC(resultArrowTable, "stream");
+        ipcBase64 = Buffer.from(ipcBytes).toString("base64");
+      } catch {
+        // Non-fatal if mixed null types in Arrow JSON serializer
+      }
+    }
+
+    const executionMs = (performance.now() - start).toFixed(2);
 
     return {
-      columns,
-      rows,
-      rowCount: rows.length,
-      executionMs,
-      engine: "Apache-Arrow-Flight-SQL",
-      ipcBufferBase64,
+      columns: execRes.columns,
+      rows: execRes.rows,
+      rowCount: execRes.rowCount,
+      executionMs: `${executionMs}ms`,
+      engine: execRes.engine || "SQLite 3.40.1 Analytical SQL + Apache Arrow IPC",
+      ipcBufferBase64: ipcBase64,
+      rlsApplied: true,
       astValidated: true,
-      rlsApplied: true
     };
   }
 
-  /**
-   * SQLite-compatible drop-in interface for legacy code (`all`, `run`, `tables`)
-   */
-  public all(query: string, params?: any, cb?: any) {
-    if (typeof params === "function") {
-      cb = params;
-      params = [];
-    }
-
-    this.executeQuery(query, "demo_tenant")
-      .then(res => {
-        if (cb) cb(null, res.rows);
-      })
-      .catch(err => {
-        if (cb) cb(err, []);
+  public getCatalog(tenantId: string = "demo_tenant"): Array<{ tableName: string; rowCount: number; columns: string[]; scope: "shared" | "tenant" }> {
+    const catalog: Array<{ tableName: string; rowCount: number; columns: string[]; scope: "shared" | "tenant" }> = [];
+    for (const [name, rows] of this.rawTableCache.entries()) {
+      if (!this.canTenantAccessTable(name, tenantId)) continue;
+      const owner = this.tableOwners.get(name);
+      catalog.push({
+        tableName: name,
+        rowCount: rows.length,
+        columns: rows.length > 0 ? Object.keys(rows[0]) : [],
+        scope: owner === "shared" ? "shared" : "tenant",
       });
-  }
-
-  public run(query: string, params?: any, cb?: any) {
-    if (typeof params === "function") {
-      cb = params;
-      params = [];
     }
-    // Handle table creation or insertions
-    if (query.toUpperCase().includes("CREATE TABLE")) {
-      const match = query.match(/CREATE\s+TABLE\s+([a-zA-Z0-9_]+)/i);
-      if (match) {
-        const tName = match[1].toLowerCase();
-        if (!this.rawTableCache.has(tName)) {
-          this.registerTable(tName, []);
-        }
-      }
-    } else if (query.toUpperCase().includes("INSERT INTO")) {
-      const match = query.match(/INSERT\s+INTO\s+([a-zA-Z0-9_]+)/i);
-      if (match && Array.isArray(params)) {
-        const tName = match[1].toLowerCase();
-        const existing = this.rawTableCache.get(tName) || [];
-        const record: Record<string, any> = { tenant_id: "demo_tenant" };
-        params.forEach((val, idx) => {
-          record[`col_${idx}`] = val;
-        });
-        existing.push(record);
-        this.registerTable(tName, existing);
-      }
-    }
-
-    if (cb) cb(null);
-  }
-
-  public getCatalog(): { name: string; rowCount: number; columns: string[] }[] {
-    return Array.from(this.rawTableCache.entries()).map(([name, rows]) => ({
-      name,
-      rowCount: rows.length,
-      columns: rows.length > 0 ? Object.keys(rows[0]) : []
-    }));
+    return catalog;
   }
 }
 

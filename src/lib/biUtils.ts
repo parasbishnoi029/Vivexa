@@ -1,6 +1,5 @@
 import { jsPDF } from "jspdf";
 import pptxgen from "pptxgenjs";
-import * as XLSX from "xlsx";
 
 /**
  * Format raw column identifiers into polished enterprise titles

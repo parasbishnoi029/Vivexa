@@ -426,7 +426,7 @@ export function AIOptimizationPanel() {
                   {testResult.isCachedHit ? "⚡ SMART SEMANTIC CACHE HIT (0ms, $0.00)" : `🤖 MODEL TIER: ${testResult.routing?.tier || "COMPLETED"}`}
                 </span>
                 <span className="text-[10px] text-zinc-500">
-                  Model: {testResult.response?.model || testResult.routing?.recommendedModel || "gemini-3.1-flash-lite"}
+                  Model: {testResult.response?.model || testResult.routing?.recommendedModel || "llama-3.1-8b-instant"}
                 </span>
               </div>
               <p className="text-zinc-300 text-[11px] leading-relaxed line-clamp-4">

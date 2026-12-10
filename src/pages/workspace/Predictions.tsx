@@ -236,7 +236,7 @@ export default function Predictions() {
       setPredictionTwoStep(resJson.data.twoStepPipeline || null);
       setModelTrained(true);
       incrementAiUsage(1);
-      toast.success(`2-Step Model Ready (${pred.modelEngine} -> Gemini AI Diagnostics)`);
+      toast.success(`2-Step Model Ready (${pred.modelEngine} -> Free Open-Source LLM Diagnostics)`);
     } catch (err: any) {
       console.error("2-Step ML Training failed:", err);
       toast.error(err.message || "Failed to execute 2-step Python training pipeline.");
@@ -547,7 +547,7 @@ print("\\nClassification Report:\\n", classification_report(y_test, preds))
                       {predictionTwoStep && (
                         <TwoStepResultPanel
                           pipeline={predictionTwoStep}
-                          title="Predictive Model 2-Step Verification (Python 3.11 -> Gemini AI)"
+                          title="Predictive Model 2-Step Verification (Python 3.11 -> Free Open-Source LLM)"
                         />
                       )}
                     </div>

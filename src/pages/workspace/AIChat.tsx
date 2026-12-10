@@ -239,7 +239,7 @@ export default function AIChat() {
   }, [initialQuery]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedModel, setSelectedModel] = useState("gemini-4-hydrogen");
+  const [selectedModel, setSelectedModel] = useState("openai/gpt-oss-120b");
   const [tokenUsage, setTokenUsage] = useState({ prompt: 1420, completion: 890, total: 2310, cost: "$0.0042" });
 
   // UI Interactive States
@@ -760,8 +760,10 @@ print(df.describe())`,
             }}
             className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-200 font-semibold rounded-lg h-8 px-2.5 focus:outline-none focus:border-zinc-700 cursor-pointer"
           >
-            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (2-Step Python + AI)</option>
-            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast 2-Step)</option>
+            <option value="openai/gpt-oss-120b">GPT-OSS 120B Free (Groq Apache 2.0 — Deep 2-Step)</option>
+            <option value="openai/gpt-oss-20b">GPT-OSS 20B Free (Groq Apache 2.0 — Fast 2-Step)</option>
+            <option value="Qwen/Qwen2.5-72B-Instruct">Qwen 2.5 72B Free (Hugging Face / OpenRouter)</option>
+            <option value="llama3.1:8b">Ollama Local Llama 3.1 8B (100% Private)</option>
           </select>
 
           <div className="flex items-center gap-2 bg-[#09090b] px-3 py-1 rounded-lg border border-zinc-800/80 text-xs">
@@ -1103,7 +1105,7 @@ print(df.describe())`,
                             {msg.twoStepPipeline && !msg.isStreaming && (
                               <TwoStepResultPanel
                                 pipeline={msg.twoStepPipeline}
-                                title="2-Step Verification (Python 3.11 -> Gemini AI)"
+                                title="2-Step Verification (Python 3.11 -> Free Open-Source LLM)"
                                 compact
                                 className="mt-4"
                               />

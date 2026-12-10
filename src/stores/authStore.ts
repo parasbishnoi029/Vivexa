@@ -28,12 +28,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ user, session, isLoading: false });
   },
   initialize: () => {
-    // Check if demo mode is active
-    if (localStorage.getItem('vivexa_demo_mode') === 'true') {
+    const devDemoAllowed = import.meta.env.DEV && import.meta.env.VITE_ALLOW_DEV_DEMO_AUTH === 'true';
+    if (devDemoAllowed && localStorage.getItem('vivexa_demo_mode') === 'true') {
       const demoUser = {
         id: 'demo-user-id-12345',
         email: 'enterprise.demo@vivexa.ai',
-        user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise' },
+        user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Admin' },
         app_metadata: { provider: 'local' },
         aud: 'authenticated',
         created_at: new Date().toISOString()
@@ -47,6 +47,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } as any;
       set({ session: demoSession, user: demoUser, isLoading: false });
       return;
+    } else if (localStorage.getItem('vivexa_demo_mode') === 'true') {
+      localStorage.removeItem('vivexa_demo_mode');
     }
 
     if (!isSupabaseConfigured) {
@@ -122,10 +124,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ user: null, session: null });
   },
   loginAsDemo: () => {
+    if (!import.meta.env.DEV || import.meta.env.VITE_ALLOW_DEV_DEMO_AUTH !== 'true') {
+      throw new Error('Demo login is disabled. Please sign in with a verified workspace account.');
+    }
     const demoUser = {
       id: 'demo-user-id-12345',
       email: 'enterprise.demo@vivexa.ai',
-      user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise' },
+      user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise', role: 'Admin' },
       app_metadata: { provider: 'local' },
       aud: 'authenticated',
       created_at: new Date().toISOString()

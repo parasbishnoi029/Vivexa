@@ -1,12 +1,52 @@
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '../emailService';
+import { isUserAdmin } from '../utils/rbac';
 
 export const sharingRouter = express.Router();
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl || '', supabaseKey || '');
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function getTrustedShareOrigin(req: express.Request): string {
+  const envUrl = process.env.PUBLIC_APP_URL || process.env.APP_URL || process.env.VITE_APP_URL;
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    try {
+      return new URL(envUrl).origin;
+    } catch (_) {}
+  }
+  const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
+    ? req.headers['x-forwarded-host'].split(',')[0].trim()
+    : '';
+  const rawHost = rawFwdHost || (req.get('host') || 'localhost:3000').trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+  const rawProto = typeof req.headers['x-forwarded-proto'] === 'string'
+    ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
+    : req.protocol;
+  const safeProto = rawProto === 'https' ? 'https' : 'http';
+  return `${safeProto}://${safeHost}`;
+}
+
+async function userCanShareResource(user: any, resource: { owner_id?: string; user_id?: string; workspace_id?: string }): Promise<boolean> {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  if (resource.owner_id && resource.owner_id === user.id) return true;
+  if (resource.user_id && resource.user_id === user.id) return true;
+  if (resource.workspace_id) {
+    const { data: membership } = await supabase
+      .from('workspace_members')
+      .select('id')
+      .eq('workspace_id', resource.workspace_id)
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .maybeSingle();
+    if (membership) return true;
+  }
+  return false;
+}
 
 function successResponse(data: any, error: any = null) {
   if (error) {
@@ -19,10 +59,11 @@ function successResponse(data: any, error: any = null) {
 sharingRouter.post('/projects/:id/share', async (req, res) => {
   try {
     const user = (req as any).user;
+    if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
     const { id } = req.params;
-    const { email } = req.body;
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!email || !email.includes('@')) {
+    if (!EMAIL_RE.test(rawEmail)) {
       return res.status(400).json(successResponse(null, { error: 'Valid email address is required' }));
     }
 
@@ -36,12 +77,16 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
       return res.status(404).json(successResponse(null, { error: 'Project not found' }));
     }
 
-    const origin = req.headers.referer || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-    const cleanOrigin = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-    const projectUrl = `${cleanOrigin}/workspace/projects/${project.id}`;
+    const authorized = await userCanShareResource(user, project);
+    if (!authorized) {
+      return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to share this project.' }));
+    }
+
+    const cleanOrigin = getTrustedShareOrigin(req);
+    const projectUrl = `${cleanOrigin}/workspace/projects/${encodeURIComponent(String(project.id))}`;
 
     const emailResult = await sendEmail({
-      recipient: email.trim().toLowerCase(),
+      recipient: rawEmail,
       template: 'project_shared',
       subject: `Project Access Shared: "${project.name}" on Vivexa`,
       data: {
@@ -59,10 +104,10 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
       action: 'PROJECT_SHARED',
       resource_type: 'PROJECT',
       resource_id: id,
-      payload: { shared_with: email }
+      payload: { shared_with: rawEmail }
     });
 
-    return res.json(successResponse({ message: `Project successfully shared with ${email}.` }));
+    return res.json(successResponse({ message: `Project successfully shared with ${rawEmail}.` }));
   } catch (err: any) {
     console.error('[PROJECTS API] Share project error:', err);
     return res.status(500).json(successResponse(null, { error: err.message || 'Internal Server Error' }));
@@ -73,10 +118,11 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
 sharingRouter.post('/datasets/:id/share', async (req, res) => {
   try {
     const user = (req as any).user;
+    if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
     const { id } = req.params;
-    const { email } = req.body;
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!email || !email.includes('@')) {
+    if (!EMAIL_RE.test(rawEmail)) {
       return res.status(400).json(successResponse(null, { error: 'Valid email address is required' }));
     }
 
@@ -90,12 +136,16 @@ sharingRouter.post('/datasets/:id/share', async (req, res) => {
       return res.status(404).json(successResponse(null, { error: 'Dataset not found' }));
     }
 
-    const origin = req.headers.referer || `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-    const cleanOrigin = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-    const datasetUrl = `${cleanOrigin}/workspace/datasets/${dataset.id}`;
+    const authorized = await userCanShareResource(user, dataset);
+    if (!authorized) {
+      return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to share this dataset.' }));
+    }
+
+    const cleanOrigin = getTrustedShareOrigin(req);
+    const datasetUrl = `${cleanOrigin}/workspace/datasets/${encodeURIComponent(String(dataset.id))}`;
 
     const emailResult = await sendEmail({
-      recipient: email.trim().toLowerCase(),
+      recipient: rawEmail,
       template: 'dataset_shared',
       subject: `Dataset Access Shared: "${dataset.name}" on Vivexa`,
       data: {
@@ -114,10 +164,10 @@ sharingRouter.post('/datasets/:id/share', async (req, res) => {
       action: 'DATASET_SHARED',
       resource_type: 'DATASET',
       resource_id: id,
-      payload: { shared_with: email }
+      payload: { shared_with: rawEmail }
     });
 
-    return res.json(successResponse({ message: `Dataset successfully shared with ${email}.` }));
+    return res.json(successResponse({ message: `Dataset successfully shared with ${rawEmail}.` }));
   } catch (err: any) {
     console.error('[DATASETS API] Share dataset error:', err);
     return res.status(500).json(successResponse(null, { error: err.message || 'Internal Server Error' }));
