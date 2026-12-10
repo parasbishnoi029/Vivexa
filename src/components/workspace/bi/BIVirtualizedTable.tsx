@@ -41,15 +41,15 @@ function BIVirtualizedTableComponent({
   });
 
   return (
-    <Card className="bg-slate-900/80 border-slate-800 backdrop-blur-sm shadow-xl flex flex-col overflow-hidden">
-      <CardHeader className="p-3 border-b border-slate-800/80 bg-slate-900/50 flex flex-row items-center justify-between">
+    <Card className="bg-[#111114] border-zinc-800 backdrop-blur-sm shadow-xl flex flex-col overflow-hidden">
+      <CardHeader className="p-3 border-b border-zinc-800/80 bg-[#111114] flex flex-row items-center justify-between">
         <div className="flex items-center gap-2">
-          <Table className="h-4 w-4 text-indigo-400" />
+          <Table className="h-4 w-4 text-zinc-200" />
           <div>
-            <CardTitle className="text-xs font-bold text-white uppercase tracking-wider">
+            <CardTitle className="text-xs font-bold text-zinc-50 uppercase tracking-wider">
               High-Velocity Data Grid
             </CardTitle>
-            <span className="text-[10px] text-slate-400 font-mono">
+            <span className="text-[10px] text-zinc-400 font-mono">
               Virtualizing {totalFilteredCount.toLocaleString()} of {totalDatasetCount.toLocaleString()} records • 60 FPS Engine
             </span>
           </div>
@@ -60,7 +60,7 @@ function BIVirtualizedTableComponent({
             size="sm" 
             variant="outline" 
             onClick={onOpenColumnSelector}
-            className="h-7 text-[11px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+            className="h-7 text-[11px] bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
           >
             <Columns className="h-3 w-3 mr-1" /> Columns ({visibleColumns.length})
           </Button>
@@ -68,7 +68,7 @@ function BIVirtualizedTableComponent({
             size="sm" 
             variant="outline" 
             onClick={onExportCSV}
-            className="h-7 text-[11px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+            className="h-7 text-[11px] bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
           >
             <FileSpreadsheet className="h-3 w-3 mr-1" /> Export Table
           </Button>
@@ -78,7 +78,7 @@ function BIVirtualizedTableComponent({
       <CardContent className="p-0 flex-1 relative min-h-[380px]">
         {/* Dynamic Header Row with Interactive Sorting */}
         <div 
-          className="grid text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-950 p-3 border-b border-slate-800 sticky top-0 z-10 font-mono"
+          className="grid text-[10px] font-bold uppercase tracking-wider text-zinc-400 bg-[#09090b] p-3 border-b border-zinc-800 sticky top-0 z-10 font-mono"
           style={{ gridTemplateColumns: `repeat(${visibleColumns.length}, minmax(130px, 1fr))` }}
         >
           {visibleColumns.map((col) => {
@@ -87,12 +87,12 @@ function BIVirtualizedTableComponent({
               <div 
                 key={col} 
                 onClick={() => onSort(col)}
-                className="truncate px-1.5 cursor-pointer hover:text-indigo-300 flex items-center gap-1 transition-colors select-none"
+                className="truncate px-1.5 cursor-pointer hover:text-zinc-200 flex items-center gap-1 transition-colors select-none"
                 title="Click to Sort"
               >
                 <span>{col.replace(/_/g, " ")}</span>
                 {isSorted ? (
-                  <span className="text-indigo-400 font-bold">{tableSortDir === 'asc' ? '▲' : '▼'}</span>
+                  <span className="text-zinc-200 font-bold">{tableSortDir === 'asc' ? '▲' : '▼'}</span>
                 ) : (
                   <ArrowUpDown className="h-2.5 w-2.5 opacity-40 hover:opacity-100" />
                 )}
@@ -107,8 +107,8 @@ function BIVirtualizedTableComponent({
           className="h-[340px] overflow-auto scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent"
         >
           {sortedFilteredRows.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-xs text-slate-500 italic p-8 space-y-2">
-              <Filter className="h-6 w-6 text-slate-600 mb-1" />
+            <div className="h-full flex flex-col items-center justify-center text-xs text-zinc-500 italic p-8 space-y-2">
+              <Filter className="h-6 w-6 text-zinc-600 mb-1" />
               <span>No transactions match the selected filters or search terms.</span>
             </div>
           ) : (
@@ -126,7 +126,7 @@ function BIVirtualizedTableComponent({
                 return (
                   <div
                     key={virtualRow.index}
-                    className="absolute top-0 left-0 w-full grid text-[11px] text-slate-300 p-2.5 border-b border-slate-800/40 hover:bg-slate-800/40 transition-colors items-center font-mono"
+                    className="absolute top-0 left-0 w-full grid text-[11px] text-zinc-300 p-2.5 border-b border-zinc-800/40 hover:bg-zinc-800/40 transition-colors items-center font-mono"
                     style={{
                       gridTemplateColumns: `repeat(${visibleColumns.length}, minmax(130px, 1fr))`,
                       height: `${virtualRow.size}px`,
@@ -150,11 +150,11 @@ function BIVirtualizedTableComponent({
                               onToggleDimensionFilter(col, String(val));
                             }
                           }}
-                          className={`truncate px-1.5 ${isDim ? 'cursor-pointer hover:text-indigo-400 hover:underline' : ''}`}
+                          className={`truncate px-1.5 ${isDim ? 'cursor-pointer hover:text-zinc-200 hover:underline' : ''}`}
                           title={String(val ?? "-")}
                         >
                           {cIdx === 0 ? (
-                            <span className="text-indigo-400 font-bold">{String(val)}</span>
+                            <span className="text-zinc-200 font-bold">{String(val)}</span>
                           ) : isAmount ? (
                             <span className="text-emerald-400 font-bold">${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                           ) : (

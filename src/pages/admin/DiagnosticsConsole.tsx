@@ -195,25 +195,25 @@ export default function AdminDiagnosticsConsole() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <AlertTriangle className="h-6 w-6 text-indigo-400" />
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-50 flex items-center gap-2">
+            <AlertTriangle className="h-6 w-6 text-zinc-200" />
             Platform Exceptions Sentry V1.2
           </h1>
-          <p className="text-sm text-slate-400 mt-1">Real-time telemetry, crash reporter, and exception tracking dashboard.</p>
+          <p className="text-sm text-zinc-400 mt-1">Real-time telemetry, crash reporter, and exception tracking dashboard.</p>
         </div>
         <div className="flex items-center gap-2.5">
           <Button 
             onClick={handleRefreshDiagnostics}
             variant="outline" 
-            className="bg-slate-900 border-indigo-500/20 hover:bg-slate-800 text-indigo-300 text-xs font-bold gap-1.5 h-9"
+            className="bg-[#111114] border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-xs font-bold gap-1.5 h-9"
           >
-            <RefreshCw className={`h-4 w-4 text-indigo-400 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 text-zinc-200 ${isLoading ? 'animate-spin' : ''}`} />
             Refresh Telemetry Stream
           </Button>
           <Button 
             onClick={handleResolveAll}
             variant="outline" 
-            className="bg-indigo-600/10 border-indigo-500/20 hover:bg-indigo-600/20 text-indigo-400 text-xs font-bold gap-1.5 h-9"
+            className="bg-zinc-900 border-zinc-700 hover:bg-zinc-800/80 text-zinc-200 text-xs font-bold gap-1.5 h-9"
           >
             <CheckCircle2 className="h-4 w-4" />
             Resolve Filtered
@@ -227,36 +227,36 @@ export default function AdminDiagnosticsConsole() {
           { title: "Database Errors", value: activeStats.database, icon: Database, color: "text-rose-400", bg: "bg-rose-500/5", border: "border-l-rose-500" },
           { title: "Backend Systems", value: activeStats.backend, icon: Server, color: "text-amber-400", bg: "bg-amber-500/5", border: "border-l-amber-500" },
           { title: "Frontend Errors", value: activeStats.frontend, icon: AlertTriangle, color: "text-yellow-400", bg: "bg-yellow-500/5", border: "border-l-yellow-500" },
-          { title: "Failed API Calls", value: activeStats.api, icon: CloudOff, color: "text-indigo-400", bg: "bg-indigo-500/5", border: "border-l-indigo-500" },
+          { title: "Failed API Calls", value: activeStats.api, icon: CloudOff, color: "text-zinc-200", bg: "bg-zinc-800/80", border: "border-l-indigo-500" },
           { title: "IAM & Auth", value: activeStats.auth, icon: ShieldAlert, color: "text-emerald-400", bg: "bg-emerald-500/5", border: "border-l-emerald-500" },
-          { title: "Failed Uploads", value: activeStats.uploads, icon: FileWarning, color: "text-purple-400", bg: "bg-purple-500/5", border: "border-l-purple-500" }
+          { title: "Failed Uploads", value: activeStats.uploads, icon: FileWarning, color: "text-zinc-200", bg: "bg-zinc-800/80", border: "border-l-purple-500" }
         ].map((stat, i) => (
-          <Card key={i} className={`bg-slate-900/60 border-slate-800/80 p-4 border-l-4 ${stat.border} ${stat.bg} hover:bg-slate-800/40 transition-all`}>
+          <Card key={i} className={`bg-[#111114] border-zinc-800/80 p-4 border-l-4 ${stat.border} ${stat.bg}hover:bg-zinc-800/40 transition-all`}>
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block truncate">{stat.title}</span>
-              <stat.icon className={`h-3.5 w-3.5 ${stat.color} shrink-0`} />
+              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block truncate">{stat.title}</span>
+              <stat.icon className={`h-3.5 w-3.5 ${stat.color}shrink-0`} />
             </div>
-            <span className="text-2xl font-black mt-2 block text-white">{stat.value}</span>
+            <span className="text-2xl font-black mt-2 block text-zinc-50">{stat.value}</span>
           </Card>
         ))}
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="bg-slate-900/40 border border-slate-800/60 p-4 rounded-2xl flex flex-col lg:flex-row items-center gap-3">
+      <div className="bg-[#111114] border border-zinc-800/60 p-4 rounded-2xl flex flex-col lg:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
           <input 
             type="text" 
             placeholder="Search exceptions by class, message, ID or stack trace..." 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+            className="w-full pl-9 pr-4 py-2 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-700"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
           {/* Status filter */}
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="flex items-center gap-1 bg-[#09090b] p-1 rounded-xl border border-zinc-800">
             {[
               { id: "active", label: "Active" },
               { id: "resolved", label: "Resolved" },
@@ -268,8 +268,8 @@ export default function AdminDiagnosticsConsole() {
                 onClick={() => setStatusFilter(tab.id as any)}
                 className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all ${
                   statusFilter === tab.id 
-                    ? "bg-slate-900 text-indigo-400 border border-slate-800 shadow" 
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-[#111114] text-zinc-200 border border-zinc-800 shadow" 
+                    : "text-zinc-400 hover:text-zinc-50"
                 }`}
               >
                 {tab.label}
@@ -281,7 +281,7 @@ export default function AdminDiagnosticsConsole() {
           <select
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value as any)}
-            className="bg-slate-950 border border-slate-800 text-xs text-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500 shrink-0"
+            className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 rounded-xl px-3 py-2 focus:outline-none focus:border-zinc-700 shrink-0"
           >
             <option value="all">All Severities</option>
             <option value="critical">Critical Only</option>
@@ -293,7 +293,7 @@ export default function AdminDiagnosticsConsole() {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as any)}
-            className="bg-slate-950 border border-slate-800 text-xs text-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500 shrink-0"
+            className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 rounded-xl px-3 py-2 focus:outline-none focus:border-zinc-700 shrink-0"
           >
             <option value="all">All Categories</option>
             <option value="database">Database</option>
@@ -310,11 +310,11 @@ export default function AdminDiagnosticsConsole() {
         
         {/* Table List Column */}
         <div className={`space-y-4 ${selectedException ? "lg:col-span-7" : "lg:col-span-12"}`}>
-          <Card className="bg-slate-900/60 border-slate-800 overflow-hidden rounded-2xl shadow-xl">
+          <Card className="bg-[#111114] border-zinc-800 overflow-hidden rounded-2xl shadow-xl">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
-                <thead className="bg-slate-950/50 border-b border-slate-800">
-                  <tr className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                <thead className="bg-[#09090b]/50 border-b border-zinc-800">
+                  <tr className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
                     <th className="px-5 py-4">Exception class & ID</th>
                     <th className="px-5 py-4">Trigger Event & Context</th>
                     <th className="px-5 py-4">Severity</th>
@@ -322,10 +322,10 @@ export default function AdminDiagnosticsConsole() {
                     <th className="px-5 py-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/40">
+                <tbody className="divide-y divide-zinc-800/40">
                   {filteredExceptions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-5 py-12 text-center text-slate-500">
+                      <td colSpan={5} className="px-5 py-12 text-center text-zinc-500">
                         No platform exceptions match your filter criteria. All clear!
                       </td>
                     </tr>
@@ -334,8 +334,8 @@ export default function AdminDiagnosticsConsole() {
                       <tr 
                         key={ex.id} 
                         onClick={() => setSelectedException(ex)}
-                        className={`hover:bg-slate-800/20 transition-colors cursor-pointer ${
-                          selectedException?.id === ex.id ? "bg-indigo-500/5 border-l-2 border-l-indigo-500" : ""
+                        className={`hover:bg-zinc-800/20 transition-colors cursor-pointer ${
+                          selectedException?.id === ex.id ? "bg-zinc-900 border-l-2 border-l-indigo-500" : ""
                         }`}
                       >
                         <td className="px-5 py-4">
@@ -350,16 +350,16 @@ export default function AdminDiagnosticsConsole() {
                               <AlertTriangle className="h-4 w-4" />
                             </div>
                             <div>
-                              <span className="text-sm font-bold text-white block font-mono leading-none">{ex.errorClass}</span>
-                              <span className="text-[10px] text-slate-500 font-mono mt-1 block">{ex.id}</span>
+                              <span className="text-sm font-bold text-zinc-50 block font-mono leading-none">{ex.errorClass}</span>
+                              <span className="text-[10px] text-zinc-500 font-mono mt-1 block">{ex.id}</span>
                             </div>
                           </div>
                         </td>
                         <td className="px-5 py-4 max-w-xs">
-                          <span className="text-xs text-slate-300 block truncate font-sans font-medium" title={ex.message}>
+                          <span className="text-xs text-zinc-300 block truncate font-sans font-medium" title={ex.message}>
                             {ex.message}
                           </span>
-                          <span className="text-[10px] text-slate-500 mt-1 block font-mono truncate">
+                          <span className="text-[10px] text-zinc-500 mt-1 block font-mono truncate">
                             {ex.httpMethod || "HTTP"} {ex.requestUrl || "Platform Context"}
                           </span>
                         </td>
@@ -374,7 +374,7 @@ export default function AdminDiagnosticsConsole() {
                             {ex.severity}
                           </span>
                         </td>
-                        <td className="px-5 py-4 text-xs font-mono text-slate-400">
+                        <td className="px-5 py-4 text-xs font-mono text-zinc-400">
                           {new Date(ex.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                         </td>
                         <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
@@ -383,7 +383,7 @@ export default function AdminDiagnosticsConsole() {
                               onClick={() => setSelectedException(ex)} 
                               size="sm" 
                               variant="ghost" 
-                              className="h-7 w-7 p-0 hover:bg-slate-800 text-slate-400 hover:text-white"
+                              className="h-7 w-7 p-0 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-50"
                               title="Inspect Exception Details"
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -403,7 +403,7 @@ export default function AdminDiagnosticsConsole() {
                                   onClick={() => handleIgnore(ex.id)} 
                                   size="sm" 
                                   variant="ghost" 
-                                  className="h-7 w-7 p-0 hover:bg-slate-800 text-slate-500 hover:text-slate-400"
+                                  className="h-7 w-7 p-0 hover:bg-zinc-800 text-zinc-500 hover:text-zinc-400"
                                   title="Ignore Exception"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -424,29 +424,29 @@ export default function AdminDiagnosticsConsole() {
         {/* Selected Exception Details Sentry Inspector */}
         {selectedException && (
           <div className="lg:col-span-5 space-y-4">
-            <Card className="bg-slate-900 border-slate-800 rounded-2xl shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
+            <Card className="bg-[#111114] border-zinc-800 rounded-2xl shadow-2xl relative overflow-hidden">
+              <div className="absolute top-0 left-0 w-1 h-full bg-zinc-200" />
               
-              <CardHeader className="p-6 border-b border-slate-800/80 bg-slate-950/20 flex flex-row items-center justify-between gap-4">
+              <CardHeader className="p-6 border-b border-zinc-800/80 bg-[#09090b]/20 flex flex-row items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block font-mono">{selectedException.id}</span>
+                    <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest block font-mono">{selectedException.id}</span>
                     <span className={`px-1.5 py-0.5 rounded text-[8px] font-black tracking-widest uppercase ${
                       selectedException.status === "active"
                         ? "bg-rose-500/15 text-rose-400 border border-rose-500/20"
                         : selectedException.status === "resolved"
                         ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/20"
-                        : "bg-slate-800 text-slate-400"
+                        : "bg-zinc-800 text-zinc-400"
                     }`}>
                       {selectedException.status}
                     </span>
                   </div>
-                  <CardTitle className="text-base font-bold text-white font-mono mt-1">{selectedException.errorClass}</CardTitle>
+                  <CardTitle className="text-base font-bold text-zinc-50 font-mono mt-1">{selectedException.errorClass}</CardTitle>
                 </div>
                 <Button 
                   onClick={() => setSelectedException(null)}
                   variant="ghost" 
-                  className="h-8 w-8 p-0 text-slate-500 hover:text-white hover:bg-slate-800 rounded-lg shrink-0"
+                  className="h-8 w-8 p-0 text-zinc-500 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg shrink-0"
                 >
                   <X className="h-4 w-4" />
                 </Button>
@@ -454,71 +454,71 @@ export default function AdminDiagnosticsConsole() {
 
               <CardContent className="p-6 space-y-5">
                 {/* Exception Message Banner */}
-                <div className="p-4 bg-slate-950 border border-slate-850 rounded-xl">
-                  <span className="text-xs text-slate-400 font-semibold block uppercase tracking-wider mb-1">Exception Message</span>
+                <div className="p-4 bg-[#09090b] border border-zinc-800 rounded-xl">
+                  <span className="text-xs text-zinc-400 font-semibold block uppercase tracking-wider mb-1">Exception Message</span>
                   <p className="text-sm text-rose-400 font-medium leading-relaxed font-sans">{selectedException.message}</p>
                 </div>
 
                 {/* Exception Metadata Info */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Severity Level</span>
-                    <span className="text-xs text-slate-200 mt-1 block font-semibold font-mono capitalize">{selectedException.severity}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Severity Level</span>
+                    <span className="text-xs text-zinc-200 mt-1 block font-semibold font-mono capitalize">{selectedException.severity}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Telemetry Category</span>
-                    <span className="text-xs text-slate-200 mt-1 block font-semibold font-mono capitalize">{selectedException.category}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Telemetry Category</span>
+                    <span className="text-xs text-zinc-200 mt-1 block font-semibold font-mono capitalize">{selectedException.category}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">HTTP Method</span>
-                    <span className="text-xs text-slate-200 mt-1 block font-semibold font-mono">{selectedException.httpMethod || "N/A"}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">HTTP Method</span>
+                    <span className="text-xs text-zinc-200 mt-1 block font-semibold font-mono">{selectedException.httpMethod || "N/A"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">User Context ID</span>
-                    <span className="text-xs text-slate-200 mt-1 block font-semibold font-mono">{selectedException.userId || "System User"}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">User Context ID</span>
+                    <span className="text-xs text-zinc-200 mt-1 block font-semibold font-mono">{selectedException.userId || "System User"}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Request URI Link</span>
-                    <span className="text-xs text-indigo-400 mt-1 block font-mono truncate">{selectedException.requestUrl || "System context / local process"}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Request URI Link</span>
+                    <span className="text-xs text-zinc-200 mt-1 block font-mono truncate">{selectedException.requestUrl || "System context / local process"}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Client User Agent</span>
-                    <span className="text-xs text-slate-300 mt-1 block truncate leading-snug font-sans">{selectedException.userAgent || "Internal Agent Runtime Context"}</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Client User Agent</span>
+                    <span className="text-xs text-zinc-300 mt-1 block truncate leading-snug font-sans">{selectedException.userAgent || "Internal Agent Runtime Context"}</span>
                   </div>
                 </div>
 
                 {/* Stack Trace Field */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Full Trace Log</span>
+                    <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider block">Full Trace Log</span>
                     <Button 
                       onClick={() => handleCopyStack(selectedException.stackTrace)}
                       size="sm" 
                       variant="ghost" 
-                      className="h-6 px-2 text-[10px] text-indigo-400 hover:text-indigo-300 gap-1 font-mono"
+                      className="h-6 px-2 text-[10px] text-zinc-200 hover:text-zinc-200 gap-1 font-mono"
                     >
                       <Copy className="h-3 w-3" /> Copy Log
                     </Button>
                   </div>
-                  <pre className="p-3 bg-slate-950 border border-slate-900 rounded-xl text-[10px] text-slate-400 font-mono leading-normal overflow-x-auto whitespace-pre max-h-56 scrollbar-thin">
+                  <pre className="p-3 bg-[#09090b] border border-zinc-900 rounded-xl text-[10px] text-zinc-400 font-mono leading-normal overflow-x-auto whitespace-pre max-h-56 scrollbar-thin">
                     {selectedException.stackTrace}
                   </pre>
                 </div>
 
                 {/* Context Assignee info */}
                 {selectedException.assignedTo && (
-                  <div className="p-3 bg-indigo-950/20 border border-indigo-900/30 rounded-xl flex items-center gap-2">
-                    <UserCheck className="h-4 w-4 text-indigo-400 shrink-0" />
+                  <div className="p-3 bg-zinc-800/80 border border-zinc-700 rounded-xl flex items-center gap-2">
+                    <UserCheck className="h-4 w-4 text-zinc-200 shrink-0" />
                     <div>
-                      <span className="text-[10px] text-slate-400 block font-semibold leading-none">Assigned Developer</span>
-                      <span className="text-xs text-indigo-300 font-mono font-bold mt-1 block">{selectedException.assignedTo}</span>
+                      <span className="text-[10px] text-zinc-400 block font-semibold leading-none">Assigned Developer</span>
+                      <span className="text-xs text-zinc-200 font-mono font-bold mt-1 block">{selectedException.assignedTo}</span>
                     </div>
                   </div>
                 )}
 
                 {/* Action Row */}
                 {selectedException.status === "active" && (
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800">
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800">
                     <Button 
                       onClick={() => handleResolve(selectedException.id)}
                       size="sm" 
@@ -530,7 +530,7 @@ export default function AdminDiagnosticsConsole() {
                       onClick={() => handleAssignToMe(selectedException.id)}
                       size="sm" 
                       variant="outline"
-                      className="bg-slate-900 border-slate-800 hover:bg-slate-800 text-slate-300 text-xs font-bold"
+                      className="bg-[#111114] border-zinc-800 hover:bg-zinc-800 text-zinc-300 text-xs font-bold"
                     >
                       Assign Me
                     </Button>
@@ -538,7 +538,7 @@ export default function AdminDiagnosticsConsole() {
                       onClick={() => handleIgnore(selectedException.id)}
                       size="sm" 
                       variant="outline"
-                      className="bg-slate-900 border-slate-800 hover:bg-slate-800 text-slate-300 text-xs font-bold"
+                      className="bg-[#111114] border-zinc-800 hover:bg-zinc-800 text-zinc-300 text-xs font-bold"
                     >
                       Mute
                     </Button>

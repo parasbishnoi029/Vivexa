@@ -34,17 +34,17 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
+        <div className="min-h-screen flex items-center justify-center bg-[#09090b] p-4">
           <Card className="max-w-md w-full border-red-500/20 bg-red-500/5">
             <CardContent className="pt-6 flex flex-col items-center text-center">
               <div className="h-12 w-12 rounded-full bg-red-500/20 flex items-center justify-center mb-4">
                 <AlertTriangle className="h-6 w-6 text-red-400" />
               </div>
-              <h2 className="text-lg font-semibold text-white mb-2">Something went wrong</h2>
-              <p className="text-sm text-slate-400 mb-6">
+              <h2 className="text-lg font-semibold text-zinc-50 mb-2">Something went wrong</h2>
+              <p className="text-sm text-zinc-400 mb-6">
                 An unexpected error occurred. Our team has been notified.
               </p>
-              <div className="bg-slate-900/50 p-3 rounded-md w-full text-left overflow-auto mb-6 max-h-32">
+              <div className="bg-[#111114] p-3 rounded-md w-full text-left overflow-auto mb-6 max-h-32">
                 <code className="text-xs text-red-400 font-mono">
                   {this.state.error?.message || "Unknown error"}
                 </code>

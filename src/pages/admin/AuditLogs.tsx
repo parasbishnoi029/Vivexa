@@ -55,34 +55,34 @@ export default function AdminAuditLogs() {
     <div className="space-y-6 pb-12 w-full max-w-7xl mx-auto font-sans">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <FileWarning className="h-6 w-6 text-indigo-400" />
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-50 flex items-center gap-2">
+            <FileWarning className="h-6 w-6 text-zinc-200" />
             Enterprise System Audit Logs V3.0
           </h1>
-          <p className="text-sm text-slate-400 mt-1">Immutable security event trail and administrative operation activity stream.</p>
+          <p className="text-sm text-zinc-400 mt-1">Immutable security event trail and administrative operation activity stream.</p>
         </div>
-        <Button onClick={handleExportCsv} variant="outline" className="bg-slate-900 border-slate-800 hover:bg-slate-800 text-white text-xs font-semibold">
-          <Download className="h-4 w-4 mr-1.5 text-indigo-400" />
+        <Button onClick={handleExportCsv} variant="outline" className="bg-[#111114] border-zinc-800 hover:bg-zinc-800 text-zinc-50 text-xs font-semibold">
+          <Download className="h-4 w-4 mr-1.5 text-zinc-200" />
           Export Audit Log CSV
         </Button>
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
           <input 
             type="text" 
             placeholder="Search action, user email, or IP address..." 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+            className="w-full pl-9 pr-4 py-2 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-700"
           />
         </div>
 
         <select
           value={resourceFilter}
           onChange={(e) => setResourceFilter(e.target.value)}
-          className="bg-slate-950 border border-slate-800 text-xs text-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500"
+          className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 rounded-xl px-3 py-2 focus:outline-none focus:border-zinc-700"
         >
           <option value="all">All Resource Types</option>
           <option value="users">Users & Roles</option>
@@ -93,10 +93,10 @@ export default function AdminAuditLogs() {
         </select>
       </div>
 
-      <Card className="bg-slate-900/60 border-slate-800 overflow-hidden shadow-2xl">
+      <Card className="bg-[#111114] border-zinc-800 overflow-hidden shadow-2xl">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
-            <thead className="text-[11px] text-slate-400 uppercase bg-slate-950/80 border-b border-slate-800 tracking-wider">
+            <thead className="text-[11px] text-zinc-400 uppercase bg-[#09090b]/80 border-b border-zinc-800 tracking-wider">
               <tr>
                 <th className="px-6 py-3.5 font-semibold">Timestamp</th>
                 <th className="px-6 py-3.5 font-semibold">Initiating User</th>
@@ -105,45 +105,45 @@ export default function AdminAuditLogs() {
                 <th className="px-6 py-3.5 font-semibold text-right">IP Address</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
+            <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
               {isLoading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <tr key={i}>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-32 bg-slate-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-40 bg-slate-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-48 bg-slate-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-24 bg-slate-800" /></td>
-                    <td className="px-6 py-4 text-right"><Skeleton className="h-5 w-20 ml-auto bg-slate-800" /></td>
+                    <td className="px-6 py-4"><Skeleton className="h-5 w-32 bg-zinc-800" /></td>
+                    <td className="px-6 py-4"><Skeleton className="h-5 w-40 bg-zinc-800" /></td>
+                    <td className="px-6 py-4"><Skeleton className="h-5 w-48 bg-zinc-800" /></td>
+                    <td className="px-6 py-4"><Skeleton className="h-5 w-24 bg-zinc-800" /></td>
+                    <td className="px-6 py-4 text-right"><Skeleton className="h-5 w-20 ml-auto bg-zinc-800" /></td>
                   </tr>
                 ))
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={5} className="px-6 py-12 text-center text-zinc-500">
                     No matching audit log records found.
                   </td>
                 </tr>
               ) : (
                 filteredLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="px-6 py-3.5 text-slate-400 font-mono text-[11px] whitespace-nowrap">
+                  <tr key={log.id} className="hover:bg-zinc-800/30 transition-colors">
+                    <td className="px-6 py-3.5 text-zinc-400 font-mono text-[11px] whitespace-nowrap">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="px-6 py-3.5 font-semibold text-white">
+                    <td className="px-6 py-3.5 font-semibold text-zinc-50">
                       {log.user_email || log.user_id || 'System'}
                     </td>
-                    <td className="px-6 py-3.5 font-medium text-slate-200">
+                    <td className="px-6 py-3.5 font-medium text-zinc-200">
                       <div className="flex items-center gap-2">
-                        <Activity className="h-3.5 w-3.5 text-indigo-400" />
+                        <Activity className="h-3.5 w-3.5 text-zinc-200" />
                         <span>{log.action}</span>
                       </div>
                     </td>
                     <td className="px-6 py-3.5">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono text-[10px]">
                         {log.resource_type}
                       </span>
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-slate-400 text-[11px]">
-                      {log.ip_address || '192.168.1.1'}
+                    <td className="px-6 py-3.5 text-right font-mono text-zinc-400 text-[11px]">
+                      {log.ip_address || 'N/A'}
                     </td>
                   </tr>
                 ))

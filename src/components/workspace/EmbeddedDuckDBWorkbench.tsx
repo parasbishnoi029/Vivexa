@@ -335,24 +335,24 @@ export function EmbeddedDuckDBWorkbench({
   }, [queryResult]);
 
   return (
-    <Card className="bg-slate-900/95 border-slate-800 shadow-2xl rounded-2xl overflow-hidden flex flex-col h-full gpu-layer">
+    <Card className="bg-[#111114] border-zinc-800 shadow-2xl rounded-2xl overflow-hidden flex flex-col h-full gpu-layer">
       {/* Top Banner / Engine Status Bar */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/80 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 border-b border-zinc-800 bg-[#09090b]/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
             <Zap className="h-5 w-5 animate-pulse" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white tracking-tight">Embedded In-Browser DuckDB-Wasm Engine</h2>
+              <h2 className="text-base font-bold text-zinc-50 tracking-tight">Embedded In-Browser DuckDB-Wasm Engine</h2>
               <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 <CheckCircle2 className="h-3 w-3" /> Zero Cloud Egress
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-200 border border-zinc-700">
                 <Cpu className="h-3 w-3" /> SIMD Vectorized
               </span>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-zinc-400">
               Zero-egress ANSI SQL aggregations executed locally in WebAssembly memory buffers
             </p>
           </div>
@@ -376,7 +376,7 @@ export function EmbeddedDuckDBWorkbench({
           </Button>
 
           {onClose && (
-            <Button variant="ghost" size="sm" onClick={onClose} className="text-slate-400 hover:text-white">
+            <Button variant="ghost" size="sm" onClick={onClose} className="text-zinc-400 hover:text-zinc-50">
               Close
             </Button>
           )}
@@ -385,10 +385,10 @@ export function EmbeddedDuckDBWorkbench({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 flex-1 overflow-hidden">
         {/* Left Sidebar: Tables & Prebuilt SQL Templates (3 cols) */}
-        <div className="lg:col-span-3 border-r border-slate-800 bg-slate-950/40 p-4 flex flex-col gap-4 overflow-y-auto max-h-[680px]">
+        <div className="lg:col-span-3 border-r border-zinc-800 bg-[#09090b]/40 p-4 flex flex-col gap-4 overflow-y-auto max-h-[680px]">
           {/* Tables Ingested */}
           <div>
-            <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
+            <div className="flex items-center justify-between text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2">
               <span className="flex items-center gap-1.5">
                 <Database className="h-3.5 w-3.5 text-amber-400" /> In-Memory Tables ({activeTables.length})
               </span>
@@ -407,18 +407,18 @@ export function EmbeddedDuckDBWorkbench({
                   className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
                     selectedTableName === tbl.name
                       ? "bg-amber-500/10 border-amber-500/40 text-amber-300"
-                      : "bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300"
+                      : "bg-[#111114] border-zinc-800 hover:border-zinc-700 text-zinc-300"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold font-mono truncate">
                       {tbl.name}
                     </span>
-                    <span className="text-[10px] font-mono text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] font-mono text-zinc-400 bg-zinc-800 px-1.5 py-0.5 rounded">
                       {tbl.rowCount.toLocaleString()} rows
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-1 flex items-center justify-between">
+                  <div className="text-[10px] text-zinc-500 mt-1 flex items-center justify-between">
                     <span>{tbl.columnCount} cols</span>
                     <span>{tbl.sizeEstimate}</span>
                   </div>
@@ -439,17 +439,17 @@ export function EmbeddedDuckDBWorkbench({
             }}
             onClick={() => fileInputRef.current?.click()}
             className={`p-3 rounded-xl border-2 border-dashed text-center cursor-pointer transition-all ${
-              isDragging ? "border-amber-400 bg-amber-500/10" : "border-slate-800 hover:border-slate-700 bg-slate-900/30"
+              isDragging ? "border-amber-400 bg-amber-500/10" : "border-zinc-800 hover:border-zinc-700 bg-[#111114]"
             }`}
           >
             <UploadCloud className="h-5 w-5 mx-auto text-amber-400 mb-1" />
-            <span className="text-[11px] font-semibold text-slate-300 block">Drag & Drop CSV / JSON here</span>
-            <span className="text-[9px] text-slate-500">Processed 100% in browser WebAssembly</span>
+            <span className="text-[11px] font-semibold text-zinc-300 block">Drag & Drop CSV / JSON here</span>
+            <span className="text-[9px] text-zinc-500">Processed 100% in browser WebAssembly</span>
           </div>
 
           {/* Prebuilt High-Leverage Templates */}
           <div>
-            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+            <div className="text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-cyan-400" /> High-Performance Templates
             </div>
             <div className="space-y-2">
@@ -460,15 +460,15 @@ export function EmbeddedDuckDBWorkbench({
                     setSqlQuery(pq.sql);
                     runQuery(pq.sql);
                   }}
-                  className="w-full text-left p-2.5 rounded-xl bg-slate-900/40 border border-slate-800/80 hover:border-cyan-500/40 hover:bg-slate-800/60 transition-all text-xs"
+                  className="w-full text-left p-2.5 rounded-xl bg-[#111114] border border-zinc-800/80 hover:border-cyan-500/40 hover:bg-zinc-800/60 transition-all text-xs"
                 >
-                  <div className="font-semibold text-slate-200 flex items-center justify-between">
+                  <div className="font-semibold text-zinc-200 flex items-center justify-between">
                     <span>{pq.name}</span>
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
                       {pq.category}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-relaxed">
+                  <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
                     {pq.description}
                   </p>
                 </button>
@@ -478,13 +478,13 @@ export function EmbeddedDuckDBWorkbench({
         </div>
 
         {/* Center & Right: SQL Editor + Query Output (9 cols) */}
-        <div className="lg:col-span-9 flex flex-col h-full overflow-hidden bg-slate-900/50">
+        <div className="lg:col-span-9 flex flex-col h-full overflow-hidden bg-[#111114]">
           {/* SQL Editor Toolbar */}
-          <div className="p-4 border-b border-slate-800 flex flex-col gap-2">
+          <div className="p-4 border-b border-zinc-800 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Code2 className="h-4 w-4 text-amber-400" />
-                <span className="text-xs font-bold text-white uppercase tracking-wider">Vectorized SQL Query Editor</span>
+                <span className="text-xs font-bold text-zinc-50 uppercase tracking-wider">Vectorized SQL Query Editor</span>
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -511,18 +511,18 @@ export function EmbeddedDuckDBWorkbench({
               onChange={(e) => setSqlQuery(e.target.value)}
               rows={4}
               placeholder="SELECT * FROM table_name WHERE..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-amber-200 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none resize-none leading-relaxed"
+              className="w-full bg-[#09090b] border border-zinc-800 rounded-xl p-3 font-mono text-xs text-amber-200 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none resize-none leading-relaxed"
             />
           </div>
 
           {/* Execution Metrics & Tabs Bar */}
           {queryResult && (
-            <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="px-4 py-2 border-b border-zinc-800 bg-[#09090b]/60 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1 text-emerald-400 font-semibold font-mono">
                   <Clock className="h-3.5 w-3.5" /> {queryResult.executionTimeMs.toFixed(2)} ms
                 </span>
-                <span className="text-slate-400 font-mono">
+                <span className="text-zinc-400 font-mono">
                   {queryResult.rowCount.toLocaleString()} rows
                 </span>
                 <span className="text-amber-400 text-[11px] bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-mono">
@@ -531,11 +531,11 @@ export function EmbeddedDuckDBWorkbench({
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex items-center rounded-lg bg-slate-900 border border-slate-800 p-0.5">
+                <div className="flex items-center rounded-lg bg-[#111114] border border-zinc-800 p-0.5">
                   <button
                     onClick={() => setSelectedTab("results")}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                      selectedTab === "results" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+                      selectedTab === "results" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     <TableIcon className="h-3 w-3 inline mr-1" /> Grid ({queryResult.rowCount})
@@ -543,7 +543,7 @@ export function EmbeddedDuckDBWorkbench({
                   <button
                     onClick={() => setSelectedTab("chart")}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                      selectedTab === "chart" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+                      selectedTab === "chart" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     <BarChart3 className="h-3 w-3 inline mr-1" /> Visual Chart
@@ -551,7 +551,7 @@ export function EmbeddedDuckDBWorkbench({
                   <button
                     onClick={() => setSelectedTab("pivot")}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                      selectedTab === "pivot" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+                      selectedTab === "pivot" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     <Sliders className="h-3 w-3 inline mr-1" /> Pivot Builder
@@ -559,7 +559,7 @@ export function EmbeddedDuckDBWorkbench({
                   <button
                     onClick={() => setSelectedTab("plan")}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                      selectedTab === "plan" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-white"
+                      selectedTab === "plan" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     EXPLAIN Plan
@@ -570,7 +570,7 @@ export function EmbeddedDuckDBWorkbench({
                   variant="outline"
                   size="sm"
                   onClick={handleExportCSV}
-                  className="h-7 text-xs border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300"
+                  className="h-7 text-xs border-zinc-700 bg-[#111114] hover:bg-zinc-800 text-zinc-300"
                 >
                   <Download className="h-3 w-3 mr-1" /> Export CSV
                 </Button>
@@ -585,40 +585,40 @@ export function EmbeddedDuckDBWorkbench({
                 {/* Search in Result */}
                 <div className="mb-3 flex items-center justify-between">
                   <div className="relative w-64">
-                    <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                    <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
                     <input
                       type="text"
                       placeholder="Filter returned rows..."
                       value={searchFilter}
                       onChange={(e) => setSearchFilter(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-amber-500"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-50 placeholder-slate-500 outline-none focus:border-amber-500"
                     />
                   </div>
-                  <span className="text-[11px] text-slate-500 font-mono">
+                  <span className="text-[11px] text-zinc-500 font-mono">
                     Showing {filteredRows.length} of {queryResult.rowCount} rows
                   </span>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+                <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-[#09090b]">
                   <table className="w-full text-left text-xs border-collapse font-mono">
                     <thead>
-                      <tr className="border-b border-slate-800 bg-slate-900/90 text-slate-400 font-bold">
-                        <th className="py-2.5 px-3 w-12 text-slate-600 text-center">#</th>
+                      <tr className="border-b border-zinc-800 bg-[#111114] text-zinc-400 font-bold">
+                        <th className="py-2.5 px-3 w-12 text-zinc-600 text-center">#</th>
                         {queryResult.columns.map((col) => (
-                          <th key={col} className="py-2.5 px-3 text-slate-300 font-bold border-r border-slate-800/40 last:border-0">
+                          <th key={col} className="py-2.5 px-3 text-zinc-300 font-bold border-r border-zinc-800/40 last:border-0">
                             {col}
                           </th>
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60">
+                    <tbody className="divide-y divide-zinc-800/60">
                       {filteredRows.slice(0, 100).map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-900/60 transition-colors">
-                          <td className="py-2 px-3 text-slate-600 text-center select-none text-[11px]">{idx + 1}</td>
+                        <tr key={idx} className="hover:bg-[#111114] transition-colors">
+                          <td className="py-2 px-3 text-zinc-600 text-center select-none text-[11px]">{idx + 1}</td>
                           {queryResult.columns.map((col) => (
-                            <td key={col} className="py-2 px-3 text-slate-200 border-r border-slate-800/30 last:border-0 truncate max-w-[200px]">
+                            <td key={col} className="py-2 px-3 text-zinc-200 border-r border-zinc-800/30 last:border-0 truncate max-w-[200px]">
                               {row[col] === null ? (
-                                <span className="text-slate-600 italic">null</span>
+                                <span className="text-zinc-600 italic">null</span>
                               ) : typeof row[col] === "number" ? (
                                 <span className="text-cyan-300 font-semibold">{row[col].toLocaleString()}</span>
                               ) : (
@@ -638,32 +638,32 @@ export function EmbeddedDuckDBWorkbench({
               <div className="h-full flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Chart Archetype:</span>
-                    <div className="flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5">
+                    <span className="text-xs text-zinc-400">Chart Archetype:</span>
+                    <div className="flex items-center rounded-lg bg-[#09090b] border border-zinc-800 p-0.5">
                       <button
                         onClick={() => setChartType("bar")}
-                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "bar" ? "bg-amber-500/20 text-amber-300" : "text-slate-400"}`}
+                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "bar" ? "bg-amber-500/20 text-amber-300" : "text-zinc-400"}`}
                       >
                         Bar
                       </button>
                       <button
                         onClick={() => setChartType("line")}
-                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "line" ? "bg-amber-500/20 text-amber-300" : "text-slate-400"}`}
+                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "line" ? "bg-amber-500/20 text-amber-300" : "text-zinc-400"}`}
                       >
                         Line
                       </button>
                       <button
                         onClick={() => setChartType("area")}
-                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "area" ? "bg-amber-500/20 text-amber-300" : "text-slate-400"}`}
+                        className={`px-2 py-1 text-xs rounded font-medium ${chartType === "area" ? "bg-amber-500/20 text-amber-300" : "text-zinc-400"}`}
                       >
                         Area
                       </button>
                     </div>
                   </div>
-                  <span className="text-[10px] text-slate-500 font-mono">Rendered client-side directly from DuckDB WASM memory</span>
+                  <span className="text-[10px] text-zinc-500 font-mono">Rendered client-side directly from DuckDB WASM memory</span>
                 </div>
 
-                <div className="h-[300px] w-full bg-slate-950 p-4 rounded-xl border border-slate-800">
+                <div className="h-[300px] w-full bg-[#09090b] p-4 rounded-xl border border-zinc-800">
                   <ResponsiveContainer width="100%" height="100%">
                     {chartType === "bar" ? (
                       <BarChart data={chartData}>
@@ -700,18 +700,18 @@ export function EmbeddedDuckDBWorkbench({
             )}
 
             {selectedTab === "pivot" && (
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-4">
+              <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider">
                   <Sliders className="h-4 w-4" /> Visual Aggregation & Pivot Builder
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                   <div>
-                    <label className="text-slate-400 font-medium block mb-1.5">Group By Dimension</label>
+                    <label className="text-zinc-400 font-medium block mb-1.5">Group By Dimension</label>
                     <select
                       value={pivotGroupBy}
                       onChange={(e) => setPivotGroupBy(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-slate-200 outline-none focus:border-amber-500"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded-lg p-2 text-zinc-200 outline-none focus:border-amber-500"
                     >
                       <option value="segment">segment</option>
                       <option value="region">region</option>
@@ -721,11 +721,11 @@ export function EmbeddedDuckDBWorkbench({
                   </div>
 
                   <div>
-                    <label className="text-slate-400 font-medium block mb-1.5">Aggregation Function</label>
+                    <label className="text-zinc-400 font-medium block mb-1.5">Aggregation Function</label>
                     <select
                       value={pivotAgg}
                       onChange={(e) => setPivotAgg(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-slate-200 outline-none focus:border-amber-500"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded-lg p-2 text-zinc-200 outline-none focus:border-amber-500"
                     >
                       <option value="SUM">SUM (Total)</option>
                       <option value="AVG">AVG (Mean)</option>
@@ -738,11 +738,11 @@ export function EmbeddedDuckDBWorkbench({
                   </div>
 
                   <div>
-                    <label className="text-slate-400 font-medium block mb-1.5">Target Metric Column</label>
+                    <label className="text-zinc-400 font-medium block mb-1.5">Target Metric Column</label>
                     <select
                       value={pivotMetric}
                       onChange={(e) => setPivotMetric(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-slate-200 outline-none focus:border-amber-500"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded-lg p-2 text-zinc-200 outline-none focus:border-amber-500"
                     >
                       <option value="revenue">revenue</option>
                       <option value="orders_count">orders_count</option>
@@ -763,7 +763,7 @@ export function EmbeddedDuckDBWorkbench({
             )}
 
             {selectedTab === "plan" && (
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-cyan-300 whitespace-pre-wrap leading-relaxed">
+              <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 font-mono text-xs text-cyan-300 whitespace-pre-wrap leading-relaxed">
                 {queryPlan || "No EXPLAIN plan available for this query statement."}
               </div>
             )}

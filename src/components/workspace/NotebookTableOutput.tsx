@@ -184,12 +184,12 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
   return (
     <div className="space-y-3 font-sans">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
-        <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#111114] p-2.5 rounded-xl border border-zinc-800">
+        <div className="flex items-center gap-1.5 bg-[#09090b] p-1 rounded-xl border border-zinc-800">
           <button
             onClick={() => setViewMode("table")}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-              viewMode === "table" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-white"
+              viewMode === "table" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-zinc-400 hover:text-zinc-50"
             }`}
           >
             <TableIcon className="h-3.5 w-3.5" /> Interactive Grid
@@ -197,7 +197,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
           <button
             onClick={() => setViewMode("chart")}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-              viewMode === "chart" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-white"
+              viewMode === "chart" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-zinc-400 hover:text-zinc-50"
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" /> Recharts Studio
@@ -205,7 +205,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
           <button
             onClick={() => setViewMode("profiler")}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-              viewMode === "profiler" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-white"
+              viewMode === "profiler" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-zinc-400 hover:text-zinc-50"
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" /> Data Profiler
@@ -215,7 +215,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
         {viewMode === "table" ? (
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
               <Input
                 placeholder="Search rows..."
                 value={searchTerm}
@@ -223,28 +223,28 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-7.5 text-xs pl-8 w-36 sm:w-48 bg-slate-950 border-slate-800 rounded-lg text-slate-200"
+                className="h-7.5 text-xs pl-8 w-36 sm:w-48 bg-[#09090b] border-zinc-800 rounded-lg text-zinc-200"
               />
             </div>
 
-            <div className="flex items-center border border-slate-800 rounded-lg bg-slate-950 p-0.5 text-xs">
+            <div className="flex items-center border border-zinc-800 rounded-lg bg-[#09090b] p-0.5 text-xs">
               <button
                 onClick={copyAsCsv}
-                className="px-2 py-1 text-[11px] text-slate-400 hover:text-white hover:bg-slate-800 rounded font-semibold transition-colors"
+                className="px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold transition-colors"
                 title="Copy as CSV"
               >
                 CSV
               </button>
               <button
                 onClick={copyAsJson}
-                className="px-2 py-1 text-[11px] text-slate-400 hover:text-white hover:bg-slate-800 rounded font-semibold transition-colors"
+                className="px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold transition-colors"
                 title="Copy as JSON"
               >
                 JSON
               </button>
               <button
                 onClick={copyAsMarkdown}
-                className="px-2 py-1 text-[11px] text-slate-400 hover:text-white hover:bg-slate-800 rounded font-semibold transition-colors"
+                className="px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold transition-colors"
                 title="Copy as Markdown table"
               >
                 MD Table
@@ -254,11 +254,11 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
         ) : viewMode === "chart" ? (
           <div className="flex items-center gap-2 text-xs flex-wrap">
             <div className="flex items-center gap-1">
-              <span className="text-slate-500 text-[11px]">Chart:</span>
+              <span className="text-zinc-500 text-[11px]">Chart:</span>
               <select
                 value={chartType}
                 onChange={(e) => setChartType(e.target.value as any)}
-                className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2 py-1 text-xs"
+                className="bg-[#09090b] border border-zinc-800 text-zinc-200 rounded-lg px-2 py-1 text-xs"
               >
                 <option value="bar">Bar Chart</option>
                 <option value="line">Line Trend</option>
@@ -269,11 +269,11 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
             </div>
 
             <div className="flex items-center gap-1">
-              <span className="text-slate-500 text-[11px]">X:</span>
+              <span className="text-zinc-500 text-[11px]">X:</span>
               <select
                 value={xAxisKey}
                 onChange={(e) => setXAxisKey(e.target.value)}
-                className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2 py-1 text-xs max-w-[120px] truncate"
+                className="bg-[#09090b] border border-zinc-800 text-zinc-200 rounded-lg px-2 py-1 text-xs max-w-[120px] truncate"
               >
                 {columns.map((c) => (
                   <option key={c} value={c}>
@@ -284,11 +284,11 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
             </div>
 
             <div className="flex items-center gap-1">
-              <span className="text-slate-500 text-[11px]">Y:</span>
+              <span className="text-zinc-500 text-[11px]">Y:</span>
               <select
                 value={yAxisKey}
                 onChange={(e) => setYAxisKey(e.target.value)}
-                className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2 py-1 text-xs max-w-[120px] truncate"
+                className="bg-[#09090b] border border-zinc-800 text-zinc-200 rounded-lg px-2 py-1 text-xs max-w-[120px] truncate"
               >
                 {columns.map((c) => (
                   <option key={c} value={c}>
@@ -304,11 +304,11 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
       {/* TABLE VIEW */}
       {viewMode === "table" && (
         <div className="space-y-2">
-          <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-slate-950 max-h-96 custom-scrollbar select-text shadow-inner">
+          <div className="overflow-x-auto border border-zinc-800 rounded-2xl bg-[#09090b] max-h-96 custom-scrollbar select-text shadow-inner">
             <table className="w-full text-left font-mono text-xs">
               <thead>
-                <tr className="border-b border-slate-800 bg-slate-900/90 text-slate-400 sticky top-0 z-10 backdrop-blur-md">
-                  <th className="p-3 font-bold border-r border-slate-800 w-12 text-slate-500 text-center">#</th>
+                <tr className="border-b border-zinc-800 bg-[#111114] text-zinc-400 sticky top-0 z-10 backdrop-blur-md">
+                  <th className="p-3 font-bold border-r border-zinc-800 w-12 text-zinc-500 text-center">#</th>
                   {columns.map((col) => {
                     const stats = columnStats[col];
                     const isSorted = sortColumn === col;
@@ -316,13 +316,13 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                       <th
                         key={col}
                         onClick={() => handleSort(col)}
-                        className="p-3 font-bold border-r border-slate-800 last:border-r-0 whitespace-nowrap cursor-pointer hover:text-white hover:bg-slate-850/50 transition-colors group select-none"
+                        className="p-3 font-bold border-r border-zinc-800 last:border-r-0 whitespace-nowrap cursor-pointer hover:text-zinc-50 hover:bg-slate-850/50 transition-colors group select-none"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
                             <span>{col}</span>
                             {stats && (
-                              <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-slate-950 font-mono text-slate-500 group-hover:text-amber-400">
+                              <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-[#09090b] font-mono text-zinc-500 group-hover:text-amber-400">
                                 {stats.type === "number" ? "NUM" : stats.type === "boolean" ? "BOOL" : "STR"}
                               </span>
                             )}
@@ -334,7 +334,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                               <ArrowDown className="h-3.5 w-3.5 text-amber-400" />
                             )
                           ) : (
-                            <ArrowUpDown className="h-3 w-3 text-slate-600 opacity-0 group-hover:opacity-100" />
+                            <ArrowUpDown className="h-3 w-3 text-zinc-600 opacity-0 group-hover:opacity-100" />
                           )}
                         </div>
                       </th>
@@ -345,7 +345,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
               <tbody>
                 {paginatedData.length === 0 ? (
                   <tr>
-                    <td colSpan={columns.length + 1} className="p-8 text-center text-slate-500 text-xs">
+                    <td colSpan={columns.length + 1} className="p-8 text-center text-zinc-500 text-xs">
                       No matching records found.
                     </td>
                   </tr>
@@ -353,17 +353,17 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                   paginatedData.map((row: any, r: number) => {
                     const globalIdx = (currentPage - 1) * pageSize + r + 1;
                     return (
-                      <tr key={r} className="border-b border-slate-850/60 last:border-0 hover:bg-slate-900/40">
-                        <td className="p-3 text-slate-600 border-r border-slate-850/60 text-center font-mono">
+                      <tr key={r} className="border-b border-zinc-800/60 last:border-0 hover:bg-[#111114]">
+                        <td className="p-3 text-zinc-600 border-r border-zinc-800/60 text-center font-mono">
                           {globalIdx}
                         </td>
                         {columns.map((col: string, c: number) => {
                           const val = row[col];
                           const isNull = val === null || val === undefined;
                           return (
-                            <td key={c} className="p-3 text-slate-200 border-r border-slate-850/60 last:border-r-0 whitespace-nowrap">
+                            <td key={c} className="p-3 text-zinc-200 border-r border-zinc-800/60 last:border-r-0 whitespace-nowrap">
                               {isNull ? (
-                                <span className="text-slate-600 italic">None</span>
+                                <span className="text-zinc-600 italic">None</span>
                               ) : typeof val === "number" ? (
                                 <span className="text-amber-300 font-semibold">{val.toLocaleString()}</span>
                               ) : (
@@ -381,7 +381,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
           </div>
 
           {/* Table Pagination Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-1 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-2 py-1 text-xs text-zinc-400">
             <div className="flex items-center gap-2">
               <span>Rows per page:</span>
               <select
@@ -390,14 +390,14 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                   setPageSize(Number(e.target.value));
                   setCurrentPage(1);
                 }}
-                className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2 py-1 text-xs"
+                className="bg-[#09090b] border border-zinc-800 text-zinc-200 rounded-lg px-2 py-1 text-xs"
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
               </select>
-              <span className="font-mono text-slate-500">
+              <span className="font-mono text-zinc-500">
                 Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, processedData.length)} of{" "}
                 {processedData.length} records
               </span>
@@ -409,11 +409,11 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                 disabled={currentPage === 1}
                 size="sm"
                 variant="outline"
-                className="h-7 w-7 p-0 bg-slate-950 border-slate-800 text-slate-300 rounded-lg disabled:opacity-30"
+                className="h-7 w-7 p-0 bg-[#09090b] border-zinc-800 text-zinc-300 rounded-lg disabled:opacity-30"
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <span className="font-mono text-xs px-2 text-slate-300">
+              <span className="font-mono text-xs px-2 text-zinc-300">
                 Page {currentPage} of {totalPages}
               </span>
               <Button
@@ -421,7 +421,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                 disabled={currentPage === totalPages}
                 size="sm"
                 variant="outline"
-                className="h-7 w-7 p-0 bg-slate-950 border-slate-800 text-slate-300 rounded-lg disabled:opacity-30"
+                className="h-7 w-7 p-0 bg-[#09090b] border-zinc-800 text-zinc-300 rounded-lg disabled:opacity-30"
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
@@ -432,7 +432,7 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
 
       {/* CHART VIEW */}
       {viewMode === "chart" && (
-        <div className="w-full h-[280px] min-h-[280px] bg-slate-950 p-4 rounded-2xl border border-slate-800 shadow-inner">
+        <div className="w-full h-[280px] min-h-[280px] bg-[#09090b] p-4 rounded-2xl border border-zinc-800 shadow-inner">
           <ResponsiveContainer width="100%" height={260}>
             {chartType === "line" ? (
               <LineChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
@@ -488,20 +488,20 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
             const st = columnStats[col];
             if (!st) return null;
             return (
-              <div key={col} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
+              <div key={col} className="p-3.5 rounded-2xl bg-[#09090b] border border-zinc-800 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-white font-mono text-xs">{col}</span>
-                  <span className="text-[10px] uppercase px-2 py-0.5 rounded-full font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-mono">
+                  <span className="font-bold text-zinc-50 font-mono text-xs">{col}</span>
+                  <span className="text-[10px] uppercase px-2 py-0.5 rounded-full font-bold bg-zinc-900 text-zinc-200 border border-zinc-700 font-mono">
                     {st.type}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400 pt-1">
+                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-zinc-400 pt-1">
                   <div>
-                    <span className="text-slate-600 block text-[10px]">Distinct Values</span>
-                    <span className="text-slate-200 font-bold">{st.distinct}</span>
+                    <span className="text-zinc-600 block text-[10px]">Distinct Values</span>
+                    <span className="text-zinc-200 font-bold">{st.distinct}</span>
                   </div>
                   <div>
-                    <span className="text-slate-600 block text-[10px]">Null Count</span>
+                    <span className="text-zinc-600 block text-[10px]">Null Count</span>
                     <span className={st.nulls > 0 ? "text-rose-400 font-bold" : "text-emerald-400"}>
                       {st.nulls} ({((st.nulls / data.length) * 100).toFixed(1)}%)
                     </span>
@@ -509,13 +509,13 @@ const NotebookTableOutputComponent: React.FC<NotebookTableOutputProps> = ({ data
                   {st.type === "number" && (
                     <>
                       <div>
-                        <span className="text-slate-600 block text-[10px]">Min / Max</span>
-                        <span className="text-slate-200 font-bold">
+                        <span className="text-zinc-600 block text-[10px]">Min / Max</span>
+                        <span className="text-zinc-200 font-bold">
                           {st.min} / {st.max}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-600 block text-[10px]">Mean / Average</span>
+                        <span className="text-zinc-600 block text-[10px]">Mean / Average</span>
                         <span className="text-amber-400 font-bold">{st.avg}</span>
                       </div>
                     </>

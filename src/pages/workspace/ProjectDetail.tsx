@@ -238,7 +238,7 @@ export default function ProjectDetail() {
   if (isProjectLoading) {
     return (
       <div className="space-y-6 max-w-6xl mx-auto animate-pulse">
-        <div className="bg-slate-900/40 p-6 rounded-2xl border border-slate-800/60 backdrop-blur-md flex items-start gap-4">
+        <div className="bg-[#111114] p-6 rounded-2xl border border-zinc-800/60 backdrop-blur-md flex items-start gap-4">
           <Skeleton className="h-10 w-10 rounded-xl" />
           <div className="space-y-3 flex-1">
             <Skeleton className="h-8 w-1/3" />
@@ -250,12 +250,12 @@ export default function ProjectDetail() {
           </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="bg-slate-900/40 border-slate-800/60 p-6 space-y-4">
+          <Card className="bg-[#111114] border-zinc-800/60 p-6 space-y-4">
             <Skeleton className="h-6 w-32" />
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-full" />
           </Card>
-          <Card className="bg-slate-900/40 border-slate-800/60 p-6 space-y-4 md:col-span-2">
+          <Card className="bg-[#111114] border-zinc-800/60 p-6 space-y-4 md:col-span-2">
             <Skeleton className="h-6 w-32" />
             <Skeleton className="h-[200px] w-full rounded-xl" />
           </Card>
@@ -267,9 +267,9 @@ export default function ProjectDetail() {
   if (!project) {
     return (
       <div className="flex flex-col items-center justify-center h-[60vh] space-y-4">
-        <FolderKanban className="h-16 w-16 text-slate-600" />
-        <h2 className="text-2xl font-bold text-white">Project not found</h2>
-        <p className="text-slate-400">This project may have been deleted or you don't have access.</p>
+        <FolderKanban className="h-16 w-16 text-zinc-600" />
+        <h2 className="text-2xl font-bold text-zinc-50">Project not found</h2>
+        <p className="text-zinc-400">This project may have been deleted or you don't have access.</p>
         <Button onClick={() => navigate('/workspace/projects')} variant="outline" className="mt-4">
           Return to Projects
         </Button>
@@ -284,27 +284,27 @@ export default function ProjectDetail() {
       className="space-y-6 pb-12 max-w-6xl mx-auto"
     >
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/40 p-6 rounded-2xl border border-slate-800/60 backdrop-blur-md">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#111114] p-6 rounded-2xl border border-zinc-800/60 backdrop-blur-md">
         <div className="flex items-start gap-4">
           <Button 
             variant="ghost" 
             size="icon" 
             onClick={() => navigate('/workspace/projects')}
-            className="mt-1 bg-slate-800/50 hover:bg-slate-700 text-slate-400 hover:text-white shrink-0"
+            className="mt-1 bg-zinc-800/50 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-50 shrink-0"
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-3xl font-bold text-white tracking-tight">{project.name}</h1>
-              <Badge variant="outline" className="bg-indigo-500/10 text-indigo-400 border-indigo-500/20">
+              <h1 className="text-3xl font-bold text-zinc-50 tracking-tight">{project.name}</h1>
+              <Badge variant="outline" className="bg-zinc-900 text-zinc-200 border-zinc-700">
                 {project.status || 'Active'}
               </Badge>
             </div>
-            <p className="text-slate-400 mt-2 max-w-2xl text-sm leading-relaxed">
+            <p className="text-zinc-400 mt-2 max-w-2xl text-sm leading-relaxed">
               {project.description || "No description provided."}
             </p>
-            <div className="flex items-center gap-4 mt-4 text-xs text-slate-500">
+            <div className="flex items-center gap-4 mt-4 text-xs text-zinc-500">
               <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Updated {new Date(project.updated_at).toLocaleDateString()}</span>
               <span className="flex items-center gap-1.5"><Info className="h-3.5 w-3.5" /> ID: {project.id.split('-')[0]}...</span>
             </div>
@@ -334,7 +334,7 @@ export default function ProjectDetail() {
           <Button 
             onClick={() => setIsShareOpen(true)}
             variant="outline" 
-            className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-200"
+            className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200"
           >
             <Share2 className="h-4 w-4 mr-2" /> Share
           </Button>
@@ -342,7 +342,7 @@ export default function ProjectDetail() {
           <Button 
             onClick={() => setIsEditOpen(true)}
             variant="outline" 
-            className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-200"
+            className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200"
           >
             <Edit2 className="h-4 w-4 mr-2" /> Edit
           </Button>
@@ -360,39 +360,39 @@ export default function ProjectDetail() {
 
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="bg-slate-900/40 border-slate-800/60">
+        <Card className="bg-[#111114] border-zinc-800/60">
           <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 bg-indigo-500/10 rounded-xl"><Database className="h-5 w-5 text-indigo-400" /></div>
+            <div className="p-3 bg-zinc-900 rounded-xl"><Database className="h-5 w-5 text-zinc-200" /></div>
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Datasets</p>
-              <p className="text-2xl font-bold text-white">{datasets?.length || 0}</p>
+              <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Datasets</p>
+              <p className="text-2xl font-bold text-zinc-50">{datasets?.length || 0}</p>
             </div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/60">
+        <Card className="bg-[#111114] border-zinc-800/60">
           <CardContent className="p-4 flex items-center gap-4">
             <div className="p-3 bg-emerald-500/10 rounded-xl"><BarChart3 className="h-5 w-5 text-emerald-400" /></div>
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Reports</p>
-              <p className="text-2xl font-bold text-white">{reports?.length || 0}</p>
+              <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Reports</p>
+              <p className="text-2xl font-bold text-zinc-50">{reports?.length || 0}</p>
             </div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/60">
+        <Card className="bg-[#111114] border-zinc-800/60">
           <CardContent className="p-4 flex items-center gap-4">
             <div className="p-3 bg-amber-500/10 rounded-xl"><MessageSquare className="h-5 w-5 text-amber-400" /></div>
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">AI Chats</p>
-              <p className="text-2xl font-bold text-white">{aiConversations?.length || 0}</p>
+              <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">AI Chats</p>
+              <p className="text-2xl font-bold text-zinc-50">{aiConversations?.length || 0}</p>
             </div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/60">
+        <Card className="bg-[#111114] border-zinc-800/60">
           <CardContent className="p-4 flex items-center gap-4">
             <div className="p-3 bg-cyan-500/10 rounded-xl"><RefreshCw className="h-5 w-5 text-cyan-400" /></div>
             <div>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Sync Events</p>
-              <p className="text-2xl font-bold text-white">{activities?.length || 0}</p>
+              <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Sync Events</p>
+              <p className="text-2xl font-bold text-zinc-50">{activities?.length || 0}</p>
             </div>
           </CardContent>
         </Card>
@@ -401,10 +401,10 @@ export default function ProjectDetail() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {/* Project Analytics Chart */}
-          <Card className="bg-slate-900/40 border-slate-800">
+          <Card className="bg-[#111114] border-zinc-800">
             <CardHeader>
-              <CardTitle className="text-lg text-white flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-indigo-400" /> Project Analytics
+              <CardTitle className="text-lg text-zinc-50 flex items-center gap-2">
+                <TrendingUp className="h-5 w-5 text-zinc-200" /> Project Analytics
               </CardTitle>
               <CardDescription>Activity volume over the last 7 days</CardDescription>
             </CardHeader>
@@ -454,36 +454,36 @@ export default function ProjectDetail() {
           </Card>
 
           {/* Datasets */}
-          <Card className="bg-slate-900/40 border-slate-800">
+          <Card className="bg-[#111114] border-zinc-800">
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle className="text-lg text-white flex items-center gap-2">
-                  <Database className="h-5 w-5 text-indigo-400" /> Datasets
+                <CardTitle className="text-lg text-zinc-50 flex items-center gap-2">
+                  <Database className="h-5 w-5 text-zinc-200" /> Datasets
                 </CardTitle>
                 <CardDescription>Data sources connected to this project</CardDescription>
               </div>
-              <Button onClick={() => navigate('/workspace/datasets')} size="sm" className="bg-indigo-600 hover:bg-indigo-500"><Plus className="h-4 w-4 mr-1" /> Add</Button>
+              <Button onClick={() => navigate('/workspace/datasets')} size="sm" className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"><Plus className="h-4 w-4 mr-1" /> Add</Button>
             </CardHeader>
             <CardContent>
               {isDatasetsLoading ? (
-                <div className="text-slate-500 text-sm p-4">Loading datasets...</div>
+                <div className="text-zinc-500 text-sm p-4">Loading datasets...</div>
               ) : datasets?.length === 0 ? (
-                <div className="text-slate-500 text-sm p-8 text-center bg-slate-950/50 rounded-xl border border-dashed border-slate-800">
-                  No datasets found. <span onClick={() => navigate('/workspace/datasets')} className="text-indigo-400 underline cursor-pointer">Add a dataset</span> to start analysis.
+                <div className="text-zinc-500 text-sm p-8 text-center bg-[#09090b]/50 rounded-xl border border-dashed border-zinc-800">
+                  No datasets found. <span onClick={() => navigate('/workspace/datasets')} className="text-zinc-200 underline cursor-pointer">Add a dataset</span> to start analysis.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {datasets?.map(ds => (
                     <Link key={ds.id} to={`/workspace/datasets/${ds.id}`}>
-                      <div className="p-4 bg-slate-950/50 rounded-xl border border-slate-800 hover:border-indigo-500/50 transition-colors group cursor-pointer h-full">
+                      <div className="p-4 bg-[#09090b]/50 rounded-xl border border-zinc-800 hover:border-zinc-700 transition-colors group cursor-pointer h-full">
                         <div className="flex items-start justify-between">
                           <div className="flex items-center gap-3">
-                            <div className="p-2 bg-slate-900 rounded-lg group-hover:bg-indigo-500/10 transition-colors">
-                              <FileText className="h-4 w-4 text-slate-400 group-hover:text-indigo-400" />
+                            <div className="p-2 bg-[#111114] rounded-lg group-hover:bg-zinc-900 transition-colors">
+                              <FileText className="h-4 w-4 text-zinc-400 group-hover:text-zinc-200" />
                             </div>
                             <div>
-                              <p className="text-sm font-medium text-white truncate max-w-[120px]" title={ds.name}>{ds.name}</p>
-                              <p className="text-[10px] text-slate-500 mt-0.5">{ds.type?.toUpperCase() || 'CSV'} • {(ds.size_bytes / 1024).toFixed(1)} KB</p>
+                              <p className="text-sm font-medium text-zinc-50 truncate max-w-[120px]" title={ds.name}>{ds.name}</p>
+                              <p className="text-[10px] text-zinc-500 mt-0.5">{ds.type?.toUpperCase() || 'CSV'} • {(ds.size_bytes / 1024).toFixed(1)} KB</p>
                             </div>
                           </div>
                         </div>
@@ -496,10 +496,10 @@ export default function ProjectDetail() {
           </Card>
 
           {/* Reports */}
-          <Card className="bg-slate-900/40 border-slate-800">
+          <Card className="bg-[#111114] border-zinc-800">
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle className="text-lg text-white flex items-center gap-2">
+                <CardTitle className="text-lg text-zinc-50 flex items-center gap-2">
                   <BarChart3 className="h-5 w-5 text-emerald-400" /> Reports
                 </CardTitle>
                 <CardDescription>Generated executive summaries</CardDescription>
@@ -508,23 +508,23 @@ export default function ProjectDetail() {
             </CardHeader>
             <CardContent>
               {isReportsLoading ? (
-                <div className="text-slate-500 text-sm p-4">Loading reports...</div>
+                <div className="text-zinc-500 text-sm p-4">Loading reports...</div>
               ) : reports?.length === 0 ? (
-                <div className="text-slate-500 text-sm p-8 text-center bg-slate-950/50 rounded-xl border border-dashed border-slate-800">
+                <div className="text-zinc-500 text-sm p-8 text-center bg-[#09090b]/50 rounded-xl border border-dashed border-zinc-800">
                   No reports generated yet.
                 </div>
               ) : (
                 <div className="space-y-2">
                   {reports?.map(report => (
-                    <div key={report.id} className="flex items-center justify-between p-3 bg-slate-950/50 border border-slate-800 rounded-lg hover:bg-slate-900 transition-colors">
+                    <div key={report.id} className="flex items-center justify-between p-3 bg-[#09090b]/50 border border-zinc-800 rounded-lg hover:bg-[#111114] transition-colors">
                       <div className="flex items-center gap-3">
-                        <FileText className="h-4 w-4 text-slate-400" />
+                        <FileText className="h-4 w-4 text-zinc-400" />
                         <div>
-                          <p className="text-sm font-medium text-slate-200">{report.title || 'Untitled Report'}</p>
-                          <p className="text-[10px] text-slate-500">{new Date(report.created_at).toLocaleString()}</p>
+                          <p className="text-sm font-medium text-zinc-200">{report.title || 'Untitled Report'}</p>
+                          <p className="text-[10px] text-zinc-500">{new Date(report.created_at).toLocaleString()}</p>
                         </div>
                       </div>
-                      <Button variant="ghost" size="sm" className="h-8 px-2 text-slate-400 hover:text-white">View</Button>
+                      <Button variant="ghost" size="sm" className="h-8 px-2 text-zinc-400 hover:text-zinc-50">View</Button>
                     </div>
                   ))}
                 </div>
@@ -535,24 +535,24 @@ export default function ProjectDetail() {
 
         {/* Sidebar */}
         <div className="space-y-6">
-          <Card className="bg-slate-900/40 border-slate-800">
+          <Card className="bg-[#111114] border-zinc-800">
             <CardHeader>
-              <CardTitle className="text-base text-white flex items-center gap-2">
+              <CardTitle className="text-base text-zinc-50 flex items-center gap-2">
                 <Activity className="h-4 w-4 text-cyan-400" /> Activity Timeline
               </CardTitle>
             </CardHeader>
             <CardContent>
               {isActivitiesLoading ? (
-                <div className="text-slate-500 text-sm">Loading activity...</div>
+                <div className="text-zinc-500 text-sm">Loading activity...</div>
               ) : activities?.length === 0 ? (
-                <div className="text-slate-500 text-sm text-center py-4">No recent activity</div>
+                <div className="text-zinc-500 text-sm text-center py-4">No recent activity</div>
               ) : (
-                <div className="relative border-l border-slate-800 ml-3 space-y-6">
+                <div className="relative border-l border-zinc-800 ml-3 space-y-6">
                   {activities?.map((act, i) => (
                     <div key={act.id || i} className="relative pl-6">
-                      <div className="absolute w-3 h-3 bg-slate-900 border-2 border-cyan-500 rounded-full -left-[1.5px] top-1.5" />
-                      <p className="text-sm text-slate-300">{act.action}</p>
-                      <p className="text-[10px] text-slate-500 mt-1">{new Date(act.created_at).toLocaleString()}</p>
+                      <div className="absolute w-3 h-3 bg-[#111114] border-2 border-cyan-500 rounded-full -left-[1.5px] top-1.5" />
+                      <p className="text-sm text-zinc-300">{act.action}</p>
+                      <p className="text-[10px] text-zinc-500 mt-1">{new Date(act.created_at).toLocaleString()}</p>
                     </div>
                   ))}
                 </div>
@@ -560,21 +560,21 @@ export default function ProjectDetail() {
             </CardContent>
           </Card>
           
-          <Card className="bg-slate-900/40 border-slate-800">
+          <Card className="bg-[#111114] border-zinc-800">
             <CardHeader>
-              <CardTitle className="text-base text-white flex items-center gap-2">
+              <CardTitle className="text-base text-zinc-50 flex items-center gap-2">
                 <Zap className="h-4 w-4 text-amber-400" /> Quick Actions
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Button onClick={() => navigate('/workspace/reports')} variant="outline" className="w-full justify-start text-slate-300 hover:text-white border-slate-700 bg-slate-950/50">
+              <Button onClick={() => navigate('/workspace/reports')} variant="outline" className="w-full justify-start text-zinc-300 hover:text-zinc-50 border-zinc-700 bg-[#09090b]/50">
                 <BarChart3 className="h-4 w-4 mr-2 text-emerald-400" /> Generate Report
               </Button>
-              <Button onClick={() => navigate('/workspace/ai/chat')} variant="outline" className="w-full justify-start text-slate-300 hover:text-white border-slate-700 bg-slate-950/50">
+              <Button onClick={() => navigate('/workspace/ai/chat')} variant="outline" className="w-full justify-start text-zinc-300 hover:text-zinc-50 border-zinc-700 bg-[#09090b]/50">
                 <MessageSquare className="h-4 w-4 mr-2 text-amber-400" /> AI Analyst Chat
               </Button>
-              <Button onClick={() => navigate('/workspace/datasets')} variant="outline" className="w-full justify-start text-slate-300 hover:text-white border-slate-700 bg-slate-950/50">
-                <Database className="h-4 w-4 mr-2 text-indigo-400" /> Import Data
+              <Button onClick={() => navigate('/workspace/datasets')} variant="outline" className="w-full justify-start text-zinc-300 hover:text-zinc-50 border-zinc-700 bg-[#09090b]/50">
+                <Database className="h-4 w-4 mr-2 text-zinc-200" /> Import Data
               </Button>
             </CardContent>
           </Card>
@@ -587,41 +587,41 @@ export default function ProjectDetail() {
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl relative"
+            className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl relative"
           >
-            <h3 className="text-xl font-bold text-white flex items-center gap-2">
-              <Edit2 className="h-5 w-5 text-indigo-400" /> Refine Project Details
+            <h3 className="text-xl font-bold text-zinc-50 flex items-center gap-2">
+              <Edit2 className="h-5 w-5 text-zinc-200" /> Refine Project Details
             </h3>
             
             <div className="space-y-3">
               <div>
-                <label className="text-xs text-slate-400 font-medium block mb-1">Project Name</label>
+                <label className="text-xs text-zinc-400 font-medium block mb-1">Project Name</label>
                 <input 
                   type="text" 
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-sm text-zinc-50 focus:outline-none focus:border-zinc-700"
                   placeholder="e.g., Q3 Financial Audit"
                 />
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 font-medium block mb-1">Description / Focus Scope</label>
+                <label className="text-xs text-zinc-400 font-medium block mb-1">Description / Focus Scope</label>
                 <textarea 
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   rows={3}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 resize-none"
+                  className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-sm text-zinc-50 focus:outline-none focus:border-zinc-700 resize-none"
                   placeholder="Describe project research goals..."
                 />
               </div>
 
               <div>
-                <label className="text-xs text-slate-400 font-medium block mb-1">Industry Vertical</label>
+                <label className="text-xs text-zinc-400 font-medium block mb-1">Industry Vertical</label>
                 <select 
                   value={editIndustry}
                   onChange={(e) => setEditIndustry(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-sm text-zinc-50 focus:outline-none focus:border-zinc-700"
                 >
                   <option value="finance">Finance & Banking</option>
                   <option value="healthcare">Healthcare & Life Sciences</option>
@@ -636,14 +636,14 @@ export default function ProjectDetail() {
               <Button 
                 variant="ghost" 
                 onClick={() => setIsEditOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-zinc-400 hover:text-zinc-50"
               >
                 Cancel
               </Button>
               <Button 
                 onClick={handleSaveEdit}
                 disabled={isSavingEdit}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white"
+                className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
               >
                 {isSavingEdit ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Check className="h-4 w-4 mr-1" />}
                 Save Changes

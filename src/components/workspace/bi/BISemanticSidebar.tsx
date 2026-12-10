@@ -48,19 +48,19 @@ function BISemanticSidebarComponent({
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 left-0 z-40 lg:static lg:z-auto w-72 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 backdrop-blur-md shadow-2xl lg:shadow-none animate-in slide-in-from-left duration-200">
+      <div className="fixed inset-y-0 left-0 z-40 lg:static lg:z-auto w-72 bg-[#111114] border-r border-zinc-800 flex flex-col shrink-0 backdrop-blur-md shadow-2xl lg:shadow-none animate-in slide-in-from-left duration-200">
         
         {/* Source Header */}
-        <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
+        <div className="p-4 border-b border-zinc-800/80 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-indigo-500/10 text-indigo-400 rounded-lg border border-indigo-500/20">
+            <div className="p-1.5 bg-zinc-900 text-zinc-200 rounded-lg border border-zinc-700">
               <Database className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-xs font-bold text-white uppercase tracking-wider">
+              <h2 className="text-xs font-bold text-zinc-50 uppercase tracking-wider">
                 Semantic Data Layer
               </h2>
-              <p className="text-[10px] text-slate-400 font-mono">
+              <p className="text-[10px] text-zinc-400 font-mono">
                 {selectedDataset?.name || "Active Dataset"}
               </p>
             </div>
@@ -69,14 +69,14 @@ function BISemanticSidebarComponent({
           <div className="flex items-center gap-1">
             <button 
               onClick={onOpenUploadModal}
-              className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition-colors"
+              className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-50 rounded-lg transition-colors"
               title="Upload New Dataset"
             >
               <Upload className="h-3.5 w-3.5" />
             </button>
             <button 
               onClick={onClose}
-              className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg lg:hidden"
+              className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-50 rounded-lg lg:hidden"
             >
               <X className="h-4 w-4" />
             </button>
@@ -84,7 +84,7 @@ function BISemanticSidebarComponent({
         </div>
 
         {/* Dataset Summary Pill */}
-        <div className="px-4 py-2 bg-slate-950/60 border-b border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+        <div className="px-4 py-2 bg-[#09090b]/60 border-b border-zinc-800/60 flex items-center justify-between text-[10px] text-zinc-400 font-mono">
           <span>{datasetRowsCount.toLocaleString()} Active Records</span>
           <span className="text-emerald-400 flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -98,8 +98,8 @@ function BISemanticSidebarComponent({
           {/* Active Slicing & Cross Filters */}
           <div>
             <div className="flex items-center justify-between mb-2 px-1">
-              <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                <Filter className="h-3 w-3 text-indigo-400" />
+              <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Filter className="h-3 w-3 text-zinc-200" />
                 Active Slicers
               </h3>
               {(Object.keys(activeFilters).length > 0 || searchQuery || dateRange !== "ALL") && (
@@ -114,22 +114,22 @@ function BISemanticSidebarComponent({
 
             <div className="space-y-1.5">
               {/* Date Scope */}
-              <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-lg p-2 text-xs text-indigo-200">
+              <div className="bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200">
                 <div className="flex items-center gap-1.5 mb-0.5 font-bold text-[11px]">
-                  <Calendar className="h-3 w-3 text-indigo-400" /> Time Scope
+                  <Calendar className="h-3 w-3 text-zinc-200" /> Time Scope
                 </div>
-                <div className="text-[10px] font-mono text-indigo-300/80">
+                <div className="text-[10px] font-mono text-zinc-200/80">
                   {dateRange === "ALL" ? "Full Historical Timeline" : `Active Range: ${dateRange}`}
                 </div>
               </div>
 
               {/* Active Dimension Chips */}
               {Object.entries(activeFilters).map(([dim, val]) => (
-                <div key={dim} className="flex items-center justify-between bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-slate-200">
+                <div key={dim} className="flex items-center justify-between bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-[11px] text-zinc-200">
                   <span className="truncate">{dim}: <strong className="text-emerald-400">{val}</strong></span>
                   <button 
                     onClick={() => onRemoveFilter(dim)} 
-                    className="text-slate-400 hover:text-rose-400 ml-2 font-bold"
+                    className="text-zinc-400 hover:text-rose-400 ml-2 font-bold"
                   >
                     ×
                   </button>
@@ -137,9 +137,9 @@ function BISemanticSidebarComponent({
               ))}
 
               {searchQuery && (
-                <div className="flex items-center justify-between bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-slate-200">
+                <div className="flex items-center justify-between bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-[11px] text-zinc-200">
                   <span className="truncate">Search: <strong className="text-amber-400">{searchQuery}</strong></span>
-                  <button onClick={onClearSearch} className="text-slate-400 hover:text-rose-400 ml-2 font-bold">×</button>
+                  <button onClick={onClearSearch} className="text-zinc-400 hover:text-rose-400 ml-2 font-bold">×</button>
                 </div>
               )}
             </div>
@@ -148,7 +148,7 @@ function BISemanticSidebarComponent({
           {/* Dimensions */}
           <div>
             <div className="flex items-center justify-between mb-2 px-1">
-              <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
                 Dimensions ({dimensions.length})
               </h3>
             </div>
@@ -164,8 +164,8 @@ function BISemanticSidebarComponent({
                     }}
                     className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors group ${
                       isActiveSlicer 
-                        ? "bg-indigo-500/20 border border-indigo-500/50 text-indigo-200" 
-                        : "bg-slate-950/60 border border-slate-800/60 text-slate-300 hover:bg-slate-800 hover:border-slate-700"
+                        ? "bg-zinc-800/80 border border-zinc-700 text-zinc-200" 
+                        : "bg-[#09090b]/60 border border-zinc-800/60 text-zinc-300 hover:bg-zinc-800 hover:border-zinc-700"
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -176,7 +176,7 @@ function BISemanticSidebarComponent({
                       )}
                       <span className="truncate max-w-[140px] font-mono text-[11px]">{dim}</span>
                     </div>
-                    <span className="text-[9px] text-slate-500 uppercase">{isDate ? "DATE" : "STR"}</span>
+                    <span className="text-[9px] text-zinc-500 uppercase">{isDate ? "DATE" : "STR"}</span>
                   </li>
                 );
               })}
@@ -186,7 +186,7 @@ function BISemanticSidebarComponent({
           {/* Measures */}
           <div>
             <div className="flex items-center justify-between mb-2 px-1">
-              <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+              <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
                 Measures (Facts) ({measures.length})
               </h3>
             </div>
@@ -194,7 +194,7 @@ function BISemanticSidebarComponent({
               {measures.map(measure => (
                 <li 
                   key={measure}
-                  className="flex items-center justify-between text-xs text-slate-300 bg-slate-950/60 border border-slate-800/60 hover:bg-slate-800 hover:border-slate-700 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors group"
+                  className="flex items-center justify-between text-xs text-zinc-300 bg-[#09090b]/60 border border-zinc-800/60 hover:bg-zinc-800 hover:border-zinc-700 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors group"
                 >
                   <div className="flex items-center gap-2">
                     <Hash className="h-3.5 w-3.5 text-emerald-400 group-hover:text-emerald-300" />
@@ -209,12 +209,12 @@ function BISemanticSidebarComponent({
         </div>
 
         {/* Sidebar Footer */}
-        <div className="p-3 border-t border-slate-800/80 bg-slate-950/40 text-[10px] text-slate-400 flex items-center justify-between font-mono">
+        <div className="p-3 border-t border-zinc-800/80 bg-[#09090b]/40 text-[10px] text-zinc-400 flex items-center justify-between font-mono">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             Semantic Engine
           </span>
-          <span className="text-slate-500">Aug 2026</span>
+          <span className="text-zinc-500">Aug 2026</span>
         </div>
       </div>
     </>

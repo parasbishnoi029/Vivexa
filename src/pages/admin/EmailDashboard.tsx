@@ -129,11 +129,11 @@ export default function EmailDashboard() {
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-            <Mail className="h-8 w-8 text-indigo-400" />
+          <h1 className="text-3xl font-extrabold tracking-tight text-zinc-50 flex items-center gap-3">
+            <Mail className="h-8 w-8 text-zinc-200" />
             Email Queue & Dispatch Center
           </h1>
-          <p className="text-slate-400 mt-1 text-sm max-w-2xl">
+          <p className="text-zinc-400 mt-1 text-sm max-w-2xl">
             Real-time audit telemetry for enterprise notifications, transaction receipts, workspace invitations, and password reset dispatches.
           </p>
         </div>
@@ -141,7 +141,7 @@ export default function EmailDashboard() {
           onClick={fetchLogs} 
           disabled={isLoading}
           variant="outline"
-          className="border-slate-800 hover:bg-slate-800 text-slate-300 self-start"
+          className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 self-start"
         >
           <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
           Refresh Logs
@@ -150,62 +150,62 @@ export default function EmailDashboard() {
 
       {/* Analytics Widgets */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl">
           <CardContent className="p-5">
-            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Total Queue Load</div>
-            <div className="text-2xl font-extrabold text-white">{stats.total}</div>
-            <div className="text-[9px] text-slate-400 mt-1">Dispatched emails</div>
+            <div className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-1">Total Queue Load</div>
+            <div className="text-2xl font-extrabold text-zinc-50">{stats.total}</div>
+            <div className="text-[9px] text-zinc-400 mt-1">Dispatched emails</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl">
           <CardContent className="p-5">
             <div className="text-[10px] font-bold text-emerald-500 uppercase tracking-wider mb-1">Delivered Successfully</div>
             <div className="text-2xl font-extrabold text-emerald-400 flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
               {stats.success}
             </div>
-            <div className="text-[9px] text-slate-400 mt-1">Provider confirmed</div>
+            <div className="text-[9px] text-zinc-400 mt-1">Provider confirmed</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl">
           <CardContent className="p-5">
             <div className="text-[10px] font-bold text-red-500 uppercase tracking-wider mb-1">Failed Dispatches</div>
             <div className="text-2xl font-extrabold text-red-400 flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-red-400" />
               {stats.failed}
             </div>
-            <div className="text-[9px] text-slate-400 mt-1">Auto-logged rollback records</div>
+            <div className="text-[9px] text-zinc-400 mt-1">Auto-logged rollback records</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl">
           <CardContent className="p-5">
             <div className="text-[10px] font-bold text-blue-500 uppercase tracking-wider mb-1">Queued / Active</div>
             <div className="text-2xl font-extrabold text-blue-400 flex items-center gap-2">
               <Clock className="h-5 w-5 text-blue-400 animate-pulse" />
               {stats.queued}
             </div>
-            <div className="text-[9px] text-slate-400 mt-1">Pending retry/throttle</div>
+            <div className="text-[9px] text-zinc-400 mt-1">Pending retry/throttle</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl col-span-2 lg:col-span-1">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl col-span-2 lg:col-span-1">
           <CardContent className="p-5">
-            <div className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider mb-1">Delivery Success Rate</div>
-            <div className="text-2xl font-extrabold text-indigo-400">{stats.deliveryRate}%</div>
-            <div className="text-[9px] text-slate-400 mt-1">Targeting &gt;99% SLA</div>
+            <div className="text-[10px] font-bold text-zinc-200 uppercase tracking-wider mb-1">Delivery Success Rate</div>
+            <div className="text-2xl font-extrabold text-zinc-200">{stats.deliveryRate}%</div>
+            <div className="text-[9px] text-zinc-400 mt-1">Targeting &gt;99% SLA</div>
           </CardContent>
         </Card>
       </div>
 
       {/* Main Panel */}
-      <Card className="bg-slate-900/30 border-slate-800/60 backdrop-blur-2xl">
-        <CardHeader className="border-b border-slate-800/60 pb-5">
+      <Card className="bg-[#111114] border-zinc-800/60">
+        <CardHeader className="border-b border-zinc-800/60 pb-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
-                <Database className="h-5 w-5 text-indigo-400" />
+              <CardTitle className="text-xl font-bold text-zinc-50 flex items-center gap-2">
+                <Database className="h-5 w-5 text-zinc-200" />
                 Audit Logs Table
               </CardTitle>
-              <CardDescription className="text-xs text-slate-400">
+              <CardDescription className="text-xs text-zinc-400">
                 Inspect every outgoing transaction link, recipient address, and mail delivery response state.
               </CardDescription>
             </div>
@@ -213,20 +213,20 @@ export default function EmailDashboard() {
             {/* Filter controls */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative w-64">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-zinc-500" />
                 <input 
                   type="text" 
                   placeholder="Search recipient, template..." 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-950/60 border border-slate-800/80 rounded-xl py-2 pl-9 pr-4 text-xs text-slate-300 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full bg-[#09090b]/60 border border-zinc-800/80 rounded-xl py-2 pl-9 pr-4 text-xs text-zinc-300 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 focus:border-zinc-700"
                 />
               </div>
 
               <select 
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-slate-950/60 border border-slate-800/80 rounded-xl py-2 px-3 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="bg-[#09090b]/60 border border-zinc-800/80 rounded-xl py-2 px-3 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
               >
                 <option value="all">All Statuses</option>
                 <option value="sent">Sent</option>
@@ -238,7 +238,7 @@ export default function EmailDashboard() {
               <select 
                 value={providerFilter}
                 onChange={(e) => setProviderFilter(e.target.value)}
-                className="bg-slate-950/60 border border-slate-800/80 rounded-xl py-2 px-3 text-xs text-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="bg-[#09090b]/60 border border-zinc-800/80 rounded-xl py-2 px-3 text-xs text-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
               >
                 <option value="all">All Providers</option>
                 <option value="resend">Resend</option>
@@ -254,14 +254,14 @@ export default function EmailDashboard() {
         <CardContent className="p-0">
           {isLoading ? (
             <div className="flex flex-col h-64 items-center justify-center gap-2">
-              <RefreshCw className="h-8 w-8 text-indigo-500 animate-spin" />
-              <span className="text-xs text-slate-400">Loading dispatcher logs...</span>
+              <RefreshCw className="h-8 w-8 text-zinc-200 animate-spin" />
+              <span className="text-xs text-zinc-400">Loading dispatcher logs...</span>
             </div>
           ) : filteredLogs.length === 0 ? (
             <div className="flex flex-col h-64 items-center justify-center text-center p-6">
-              <Mail className="h-12 w-12 text-slate-600 mb-3 opacity-40" />
-              <h3 className="text-lg font-bold text-slate-300">No logs found</h3>
-              <p className="text-xs text-slate-400 max-w-md mt-1">
+              <Mail className="h-12 w-12 text-zinc-600 mb-3 opacity-40" />
+              <h3 className="text-lg font-bold text-zinc-300">No logs found</h3>
+              <p className="text-xs text-zinc-400 max-w-md mt-1">
                 There are no matches for the active filters. Ensure that the email delivery backend has dispatched notifications.
               </p>
             </div>
@@ -269,7 +269,7 @@ export default function EmailDashboard() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-800/80 bg-slate-950/30 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+                  <tr className="border-b border-zinc-800/80 bg-[#09090b]/30 text-zinc-400 uppercase tracking-wider text-[10px] font-bold">
                     <th className="p-4">Recipient</th>
                     <th className="p-4">Template</th>
                     <th className="p-4">Subject</th>
@@ -279,17 +279,17 @@ export default function EmailDashboard() {
                     <th className="p-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-zinc-800/60">
                   {filteredLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-800/10 transition-colors">
-                      <td className="p-4 font-semibold text-slate-200">{log.recipient}</td>
-                      <td className="p-4 font-mono text-[11px] text-slate-300">
-                        <span className="bg-slate-850 px-2 py-0.5 rounded border border-slate-800">
+                    <tr key={log.id} className="hover:bg-zinc-800/10 transition-colors">
+                      <td className="p-4 font-semibold text-zinc-200">{log.recipient}</td>
+                      <td className="p-4 font-mono text-[11px] text-zinc-300">
+                        <span className="bg-slate-850 px-2 py-0.5 rounded border border-zinc-800">
                           {log.template}
                         </span>
                       </td>
-                      <td className="p-4 text-slate-300 max-w-xs truncate">{log.subject}</td>
-                      <td className="p-4 uppercase font-mono font-bold text-[10px] text-indigo-300">{log.provider}</td>
+                      <td className="p-4 text-zinc-300 max-w-xs truncate">{log.subject}</td>
+                      <td className="p-4 uppercase font-mono font-bold text-[10px] text-zinc-200">{log.provider}</td>
                       <td className="p-4">
                         {log.status === "sent" || log.status === "delivered" ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -305,7 +305,7 @@ export default function EmailDashboard() {
                           </span>
                         )}
                       </td>
-                      <td className="p-4 text-slate-400 font-mono text-[11px]">
+                      <td className="p-4 text-zinc-400 font-mono text-[11px]">
                         {new Date(log.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })}
                       </td>
                       <td className="p-4 text-right flex items-center justify-end gap-1.5">
@@ -314,7 +314,7 @@ export default function EmailDashboard() {
                           variant="ghost" 
                           size="icon"
                           title="View Details"
-                          className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800"
+                          className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800"
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
@@ -324,10 +324,10 @@ export default function EmailDashboard() {
                           variant="ghost" 
                           size="icon"
                           title="Resend / Re-deliver"
-                          className="h-8 w-8 text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10"
+                          className="h-8 w-8 text-zinc-200 hover:text-zinc-200 hover:bg-zinc-900"
                         >
                           {isRetrying === log.id ? (
-                            <RefreshCw className="h-4 w-4 animate-spin text-indigo-400" />
+                            <RefreshCw className="h-4 w-4 animate-spin text-zinc-200" />
                           ) : (
                             <Play className="h-4 w-4" />
                           )}
@@ -345,26 +345,26 @@ export default function EmailDashboard() {
       {/* Log Details Modal */}
       <AnimatePresence>
         {activeLogDetails && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-md overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#09090b]/75 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="w-full max-w-2xl bg-slate-900 border border-slate-700/50 rounded-2xl shadow-2xl overflow-hidden my-8"
+              className="w-full max-w-2xl bg-[#111114] border border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden my-8"
             >
-              <div className="flex items-center justify-between p-6 border-b border-slate-800/80 bg-slate-950/40">
+              <div className="flex items-center justify-between p-6 border-b border-zinc-800/80 bg-[#09090b]/40">
                 <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                  <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200">
                     <Mail className="h-5 w-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-white">Log Telemetry Details</h2>
-                    <p className="text-xs text-slate-400 mt-0.5">ID: {activeLogDetails.id}</p>
+                    <h2 className="text-lg font-bold text-zinc-50">Log Telemetry Details</h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">ID: {activeLogDetails.id}</p>
                   </div>
                 </div>
                 <button 
                   onClick={() => setActiveLogDetails(null)} 
-                  className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+                  className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800 transition-colors"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -372,18 +372,18 @@ export default function EmailDashboard() {
 
               <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
                 {/* Info Grid */}
-                <div className="grid grid-cols-2 gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-sm">
+                <div className="grid grid-cols-2 gap-4 bg-[#09090b]/40 p-4 rounded-xl border border-zinc-800/60 text-sm">
                   <div>
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider font-bold mb-0.5">Recipient</div>
-                    <div className="text-white font-medium">{activeLogDetails.recipient}</div>
+                    <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold mb-0.5">Recipient</div>
+                    <div className="text-zinc-50 font-medium">{activeLogDetails.recipient}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider font-bold mb-0.5">Provider Routing</div>
-                    <div className="text-indigo-400 font-mono font-bold uppercase">{activeLogDetails.provider}</div>
+                    <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold mb-0.5">Provider Routing</div>
+                    <div className="text-zinc-200 font-mono font-bold uppercase">{activeLogDetails.provider}</div>
                   </div>
-                  <div className="col-span-2 border-t border-slate-800/40 pt-3 mt-1">
-                    <div className="text-[10px] text-slate-500 uppercase tracking-wider font-bold mb-0.5">Email Subject</div>
-                    <div className="text-white font-medium">{activeLogDetails.subject}</div>
+                  <div className="col-span-2 border-t border-zinc-800/40 pt-3 mt-1">
+                    <div className="text-[10px] text-zinc-500 uppercase tracking-wider font-bold mb-0.5">Email Subject</div>
+                    <div className="text-zinc-50 font-medium">{activeLogDetails.subject}</div>
                   </div>
                 </div>
 
@@ -393,7 +393,7 @@ export default function EmailDashboard() {
                     <AlertTriangle className="h-5 w-5 text-red-400 shrink-0" />
                     <div>
                       <h4 className="text-sm font-bold text-red-400">Dispatch Failure Logged</h4>
-                      <p className="text-xs text-slate-300 mt-1 font-mono leading-relaxed bg-slate-950/40 p-3 rounded-lg border border-slate-800">
+                      <p className="text-xs text-zinc-300 mt-1 font-mono leading-relaxed bg-[#09090b]/40 p-3 rounded-lg border border-zinc-800">
                         {activeLogDetails.error_message}
                       </p>
                     </div>
@@ -402,17 +402,17 @@ export default function EmailDashboard() {
 
                 {/* Response Metadata */}
                 <div className="space-y-2">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Payload & Response JSON</h4>
-                  <pre className="p-4 bg-slate-950/80 border border-slate-800/80 rounded-xl overflow-x-auto text-[11px] font-mono text-indigo-300 leading-relaxed max-h-60">
+                  <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Payload & Response JSON</h4>
+                  <pre className="p-4 bg-[#09090b]/80 border border-zinc-800/80 rounded-xl overflow-x-auto text-[11px] font-mono text-zinc-200 leading-relaxed max-h-60">
                     {JSON.stringify(activeLogDetails.response_metadata || { message: "No supplementary metadata recorded" }, null, 2)}
                   </pre>
                 </div>
               </div>
 
-              <div className="p-6 border-t border-slate-800/60 bg-slate-950/20 flex justify-end gap-3">
+              <div className="p-6 border-t border-zinc-800/60 bg-[#09090b]/20 flex justify-end gap-3">
                 <Button 
                   onClick={() => setActiveLogDetails(null)} 
-                  className="bg-slate-800 hover:bg-slate-700 text-white rounded-xl"
+                  className="bg-zinc-800 hover:bg-zinc-700 text-zinc-50 rounded-xl"
                 >
                   Close Inspection
                 </Button>
@@ -421,7 +421,7 @@ export default function EmailDashboard() {
                     handleResend(activeLogDetails);
                     setActiveLogDetails(null);
                   }}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl"
+                  className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl"
                 >
                   Trigger Redelivery
                 </Button>

@@ -157,30 +157,30 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative text-slate-200">
+      <div className="bg-[#111114] border border-zinc-800 rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative text-zinc-200">
         {/* Header */}
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900/90 to-purple-950/40">
+        <div className="p-6 border-b border-zinc-800 flex items-center justify-between bg-[#111114]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
+            <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-200">
               <GitBranch className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-white tracking-tight">
+                <h2 className="text-lg font-bold text-zinc-50 tracking-tight">
                   AST Reactive Data Lineage & Dependency DAG
                 </h2>
-                <Badge variant="outline" className="bg-purple-500/10 text-purple-300 border-purple-500/30 text-[10px]">
+                <Badge variant="outline" className="bg-zinc-900 text-zinc-200 border-zinc-700 text-[10px]">
                   Reactive Observable Kernel
                 </Badge>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 Live AST dependency graph detecting cross-cell variable inputs, outputs, and stale downstream branches.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800/80 transition-colors"
+            className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800/80 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -189,8 +189,8 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
         {/* Content Body: Split Graph View */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
           {/* Left Canvas: Node Hierarchy Flow */}
-          <div className="flex-1 p-6 overflow-y-auto border-r border-slate-800 space-y-4 custom-scrollbar bg-slate-950/40">
-            <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <div className="flex-1 p-6 overflow-y-auto border-r border-zinc-800 space-y-4 custom-scrollbar bg-[#09090b]/40">
+            <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
               <span>Directed Cell Flow ({dagNodes.length} Nodes)</span>
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Synced</span>
@@ -211,13 +211,13 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                     onClick={() => setSelectedNodeId(node.cellId)}
                     className={`cursor-pointer p-4 rounded-2xl border transition-all duration-200 ${
                       isSelected
-                        ? "bg-slate-800 border-purple-500 shadow-lg ring-2 ring-purple-500/20"
-                        : "bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-800/50"
+                        ? "bg-zinc-800 border-zinc-700 shadow-lg ring-2 ring-zinc-700"
+                        : "bg-[#111114] border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/50"
                     }`}
                   >
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="bg-slate-950 font-mono text-[10px] text-slate-300 border-slate-700">
+                        <Badge variant="outline" className="bg-[#09090b] font-mono text-[10px] text-zinc-300 border-zinc-700">
                           Cell #{node.cellIndex}
                         </Badge>
                         <Badge variant="outline" className={`text-[10px] font-bold uppercase ${
@@ -243,7 +243,7 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                     </div>
 
                     {/* Snippet Header */}
-                    <div className="text-xs font-mono text-slate-300 bg-slate-950/80 p-2 rounded-lg border border-slate-800/80 truncate">
+                    <div className="text-xs font-mono text-zinc-300 bg-[#09090b]/80 p-2 rounded-lg border border-zinc-800/80 truncate">
                       {node.snippet}
                     </div>
 
@@ -251,7 +251,7 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
                       {node.definedVariables.length > 0 && (
                         <div className="flex items-center gap-1 text-emerald-400">
-                          <span className="text-slate-500">Defines:</span>
+                          <span className="text-zinc-500">Defines:</span>
                           {node.definedVariables.map((v) => (
                             <span key={v} className="bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded font-mono text-[10px]">
                               {v}
@@ -262,7 +262,7 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
 
                       {node.referencedVariables.length > 0 && (
                         <div className="flex items-center gap-1 text-blue-400">
-                          <span className="text-slate-500">Reads:</span>
+                          <span className="text-zinc-500">Reads:</span>
                           {node.referencedVariables.map((v) => (
                             <span key={v} className="bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded font-mono text-[10px]">
                               {v}
@@ -278,26 +278,26 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
           </div>
 
           {/* Right Panel: Selected Node Inspector & Cascade Actions */}
-          <div className="w-full md:w-80 p-6 bg-slate-900 flex flex-col justify-between space-y-6">
+          <div className="w-full md:w-80 p-6 bg-[#111114] flex flex-col justify-between space-y-6">
             {activeSelectedNode ? (
               <div className="space-y-4">
                 <div>
-                  <div className="text-xs text-slate-400">Inspecting Node</div>
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <div className="text-xs text-zinc-400">Inspecting Node</div>
+                  <h3 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                     Cell #{activeSelectedNode.cellIndex} ({activeSelectedNode.cellType.toUpperCase()})
                   </h3>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-300">Upstream Dependencies ({activeSelectedNode.upstreamNodeIds.length})</div>
+                <div className="p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2 text-xs">
+                  <div className="font-semibold text-zinc-300">Upstream Dependencies ({activeSelectedNode.upstreamNodeIds.length})</div>
                   {activeSelectedNode.upstreamNodeIds.length === 0 ? (
-                    <div className="text-slate-500 text-[11px]">Root cell (no upstream dependencies)</div>
+                    <div className="text-zinc-500 text-[11px]">Root cell (no upstream dependencies)</div>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
                       {activeSelectedNode.upstreamNodeIds.map((uId) => {
                         const uNode = dagNodes.find((n) => n.cellId === uId);
                         return (
-                          <Badge key={uId} variant="outline" className="bg-slate-900 border-slate-700 text-slate-300 text-[10px]">
+                          <Badge key={uId} variant="outline" className="bg-[#111114] border-zinc-700 text-zinc-300 text-[10px]">
                             Cell #{uNode?.cellIndex || uId}
                           </Badge>
                         );
@@ -306,13 +306,13 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                   )}
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-300">Downstream Consumers ({downstreamCascadeList.length})</div>
+                <div className="p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2 text-xs">
+                  <div className="font-semibold text-zinc-300">Downstream Consumers ({downstreamCascadeList.length})</div>
                   {downstreamCascadeList.length === 0 ? (
-                    <div className="text-slate-500 text-[11px]">Terminal cell (no downstream dependents)</div>
+                    <div className="text-zinc-500 text-[11px]">Terminal cell (no downstream dependents)</div>
                   ) : (
                     <div className="space-y-1">
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-zinc-400">
                         Modifying this cell invalidates variable state in {downstreamCascadeList.length} subsequent cells.
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">
@@ -335,7 +335,7 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                       onExecuteCell(activeSelectedNode.cellId);
                       toast.success(`Executed Cell #${activeSelectedNode.cellIndex}`);
                     }}
-                    className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs gap-2"
+                    className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs gap-2"
                   >
                     <Play className="w-3.5 h-3.5" /> Execute This Cell Only
                   </Button>
@@ -343,20 +343,20 @@ export const NotebookReactiveDAGModal: React.FC<NotebookReactiveDAGModalProps> =
                   <Button
                     onClick={handleTriggerCascade}
                     disabled={downstreamCascadeList.length === 0}
-                    className="w-full bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs gap-2 shadow-lg shadow-purple-900/30"
+                    className="w-full bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-semibold text-xs gap-2 shadow-lg"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Cascade Reactive Run ({1 + downstreamCascadeList.length} Cells)
                   </Button>
                 </div>
               </div>
             ) : (
-              <div className="text-xs text-slate-500 text-center py-12">
+              <div className="text-xs text-zinc-500 text-center py-12">
                 Select a node to inspect its AST lineage.
               </div>
             )}
 
-            <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400">
-              <span className="font-semibold text-slate-200">Reactive Purity:</span> Marimo-style pure variable updates eliminate hidden notebook state bugs.
+            <div className="p-3 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-[11px] text-zinc-400">
+              <span className="font-semibold text-zinc-200">Reactive Purity:</span> Marimo-style pure variable updates eliminate hidden notebook state bugs.
             </div>
           </div>
         </div>

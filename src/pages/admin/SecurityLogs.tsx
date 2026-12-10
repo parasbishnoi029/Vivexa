@@ -54,19 +54,19 @@ export default function AdminSecurityLogs() {
     <div className="space-y-6 pb-12 font-sans">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-zinc-50 flex items-center gap-2">
             <ShieldAlert className="h-6 w-6 text-rose-400" />
             Security Audit & Access Logs
           </h1>
-          <p className="text-sm text-slate-400 mt-1">Monitor authentication attempts, API key usage, and system security events.</p>
+          <p className="text-sm text-zinc-400 mt-1">Monitor authentication attempts, API key usage, and system security events.</p>
         </div>
-        <Button onClick={fetchSecurityLogs} disabled={isLoading} variant="outline" className="bg-slate-900 border-slate-700 text-slate-300 hover:text-white">
+        <Button onClick={fetchSecurityLogs} disabled={isLoading} variant="outline" className="bg-[#111114] border-zinc-700 text-zinc-300 hover:text-zinc-50">
           <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
           Refresh Audit
         </Button>
       </div>
 
-      <Card className="bg-slate-900/60 border-slate-800 shadow-xl overflow-hidden">
+      <Card className="bg-[#111114] border-zinc-800 shadow-xl overflow-hidden">
         <CardContent className="p-6">
           <div className="flex items-center gap-3 mb-6 p-4 rounded-xl bg-emerald-950/20 border border-emerald-800/40 text-emerald-400">
             <ShieldCheck className="h-5 w-5 shrink-0" />
@@ -77,32 +77,32 @@ export default function AdminSecurityLogs() {
           </div>
 
           {isLoading ? (
-            <div className="p-12 flex justify-center text-slate-500">
+            <div className="p-12 flex justify-center text-zinc-500">
               <Loader2 className="h-6 w-6 animate-spin" />
             </div>
           ) : logs.length === 0 ? (
-            <div className="p-12 text-center text-slate-500 text-xs">
+            <div className="p-12 text-center text-zinc-500 text-xs">
               No security audit entries currently recorded in database.
             </div>
           ) : (
             <div className="space-y-2.5">
               {logs.map((log) => (
-                <div key={log.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs gap-3 hover:bg-slate-900/80 transition-colors">
+                <div key={log.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-xl bg-[#09090b]/60 border border-zinc-800/80 text-xs gap-3 hover:bg-[#111114] transition-colors">
                   <div className="flex items-start gap-3">
-                    <span className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 mt-0.5">
+                    <span className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 mt-0.5">
                       <Lock className="h-3.5 w-3.5" />
                     </span>
                     <div>
-                      <span className="font-bold text-slate-200 text-sm block">{log.action}</span>
-                      <div className="flex items-center gap-2 mt-0.5 text-slate-400 font-mono text-[11px]">
+                      <span className="font-bold text-zinc-200 text-sm block">{log.action}</span>
+                      <div className="flex items-center gap-2 mt-0.5 text-zinc-400 font-mono text-[11px]">
                         <span>User: {log.user_email || log.user_id || 'System'}</span>
                         <span>•</span>
-                        <span>IP: {log.ip_address || '192.168.1.1'}</span>
+                        <span>IP: {log.ip_address || 'N/A'}</span>
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 self-end sm:self-center font-mono text-[11px]">
-                    <span className="text-slate-400">{new Date(log.created_at).toLocaleString()}</span>
+                    <span className="text-zinc-400">{new Date(log.created_at).toLocaleString()}</span>
                     <span className="px-2.5 py-1 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 uppercase tracking-wider">
                       {log.resource_type || 'VERIFIED'}
                     </span>

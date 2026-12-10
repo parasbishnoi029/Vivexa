@@ -624,7 +624,7 @@ export function SynthesizeReportModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-[#09090b]/85 backdrop-blur-md overflow-y-auto"
       onClick={onClose}
     >
       <motion.div
@@ -632,29 +632,29 @@ export function SynthesizeReportModal({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 relative my-8 text-slate-100 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-2xl bg-[#111114] border border-zinc-800 rounded-2xl shadow-2xl p-6 relative my-8 text-zinc-100 space-y-4 max-h-[90vh] overflow-y-auto"
       >
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+        <button onClick={onClose} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-50 p-1">
           <X className="h-5 w-5" />
         </button>
 
         <div>
-          <h2 className="text-lg font-extrabold text-white flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-400" /> Synthesize Executive Report
+          <h2 className="text-lg font-extrabold text-zinc-50 flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-zinc-200" /> Synthesize Executive Report
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-zinc-400 mt-0.5">
             Senior Data Scientist decision briefing with 4-pass statistical verification, Z-score outlier audit, and multi-agent consensus.
           </p>
         </div>
 
         {/* Source Mode Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#09090b] rounded-xl border border-zinc-800">
           <button
             onClick={() => setSourceMode("lakehouse")}
             className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               sourceMode === "lakehouse"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-900"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-50 hover:bg-[#111114]"
             }`}
           >
             <Layers className="h-3.5 w-3.5" /> Lakehouse & Files
@@ -663,8 +663,8 @@ export function SynthesizeReportModal({
             onClick={() => setSourceMode("custom_db")}
             className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               sourceMode === "custom_db"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-900"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-50 hover:bg-[#111114]"
             }`}
           >
             <Database className="h-3.5 w-3.5" /> Custom Databases
@@ -673,8 +673,8 @@ export function SynthesizeReportModal({
             onClick={() => setSourceMode("sql_query")}
             className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               sourceMode === "sql_query"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-900"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-50 hover:bg-[#111114]"
             }`}
           >
             <Code2 className="h-3.5 w-3.5" /> SQL Query Studio
@@ -683,8 +683,8 @@ export function SynthesizeReportModal({
             onClick={() => setSourceMode("custom_schema")}
             className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               sourceMode === "custom_schema"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-white hover:bg-slate-900"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-50 hover:bg-[#111114]"
             }`}
           >
             <Sliders className="h-3.5 w-3.5" /> Schema Profiler
@@ -696,11 +696,11 @@ export function SynthesizeReportModal({
           {sourceMode === "lakehouse" && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
                   Target Lakehouse Asset / File
                 </label>
                 {selectedDatasetId && (
-                  <span className="text-[10px] text-violet-400 font-mono">
+                  <span className="text-[10px] text-zinc-200 font-mono">
                     {datasets.find(d => d.id === selectedDatasetId)?.row_count?.toLocaleString() || "10,000"} records indexed
                   </span>
                 )}
@@ -712,7 +712,7 @@ export function SynthesizeReportModal({
                   const d = datasets.find(item => item.id === e.target.value);
                   if (d) setReportTitle(`Senior Data Scientist Briefing: ${d.name.replace(/\.[^/.]+$/, "")}`);
                 }}
-                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
               >
                 {datasets.map(d => (
                   <option key={d.id} value={d.id}>
@@ -726,7 +726,7 @@ export function SynthesizeReportModal({
           {sourceMode === "custom_db" && (
             <div className="space-y-3">
               <div>
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                   Select Custom Database Connector
                 </label>
                 <select
@@ -740,7 +740,7 @@ export function SynthesizeReportModal({
                       setReportDomain(db.domain);
                     }
                   }}
-                  className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                  className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
                 >
                   {ENTERPRISE_CUSTOM_DATABASES.map(db => (
                     <option key={db.id} value={db.id}>
@@ -752,13 +752,13 @@ export function SynthesizeReportModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Target Table / Collection
                   </label>
                   <select
                     value={selectedDbTable}
                     onChange={(e) => setSelectedDbTable(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500 font-mono"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                   >
                     {(ENTERPRISE_CUSTOM_DATABASES.find(d => d.id === selectedDbId)?.tables || []).map(tbl => (
                       <option key={tbl} value={tbl}>{tbl}</option>
@@ -766,24 +766,24 @@ export function SynthesizeReportModal({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Connection Protocol
                   </label>
                   <input
                     type="text"
                     readOnly
                     value={ENTERPRISE_CUSTOM_DATABASES.find(d => d.id === selectedDbId)?.host || "SSL TLS 1.3 Push-Down"}
-                    className="w-full p-2.5 bg-slate-950/70 border border-slate-800 rounded-xl text-[11px] font-mono text-slate-400 truncate cursor-not-allowed"
+                    className="w-full p-2.5 bg-[#09090b]/70 border border-zinc-800 rounded-xl text-[11px] font-mono text-zinc-400 truncate cursor-not-allowed"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1.5">Table Columns & Attributes Preview</span>
+              <div className="p-3 bg-[#09090b]/70 rounded-xl border border-zinc-800/80">
+                <span className="text-[10px] uppercase font-bold text-zinc-400 block mb-1.5">Table Columns & Attributes Preview</span>
                 <div className="flex flex-wrap gap-1.5">
                   {(ENTERPRISE_CUSTOM_DATABASES.find(d => d.id === selectedDbId)?.columns || []).map(col => (
-                    <span key={col.name} className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] text-violet-300 font-mono">
-                      {col.name} <span className="text-slate-500">({col.type})</span>
+                    <span key={col.name} className="px-2 py-0.5 rounded-md bg-[#111114] border border-zinc-800 text-[11px] text-zinc-200 font-mono">
+                      {col.name} <span className="text-zinc-500">({col.type})</span>
                     </span>
                   ))}
                 </div>
@@ -795,13 +795,13 @@ export function SynthesizeReportModal({
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     SQL Engine
                   </label>
                   <select
                     value={sqlDbEngine}
                     onChange={(e) => setSqlDbEngine(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
                   >
                     <option value="PostgreSQL">PostgreSQL / Amazon Redshift</option>
                     <option value="Snowflake">Snowflake Enterprise Cloud</option>
@@ -812,7 +812,7 @@ export function SynthesizeReportModal({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Query Presets
                   </label>
                   <select
@@ -827,7 +827,7 @@ export function SynthesizeReportModal({
                         setReportTitle(`Senior Data Scientist Briefing: ${p.name}`);
                       }
                     }}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
                   >
                     {SQL_QUERY_PRESETS.map(p => (
                       <option key={p.id} value={p.id}>{p.name}</option>
@@ -837,14 +837,14 @@ export function SynthesizeReportModal({
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                   SQL Query Statement
                 </label>
                 <textarea
                   rows={4}
                   value={customSqlQuery}
                   onChange={(e) => setCustomSqlQuery(e.target.value)}
-                  className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-emerald-300 focus:outline-none focus:border-violet-500 leading-relaxed"
+                  className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-mono text-emerald-300 focus:outline-none focus:border-zinc-700 leading-relaxed"
                   placeholder="SELECT col1, AVG(col2) FROM database.table GROUP BY col1;"
                 />
               </div>
@@ -855,26 +855,26 @@ export function SynthesizeReportModal({
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Database Name
                   </label>
                   <input
                     type="text"
                     value={customDbName}
                     onChange={(e) => setCustomDbName(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-mono"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                     placeholder="e.g. snowflake_sales_cloud"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Table / View Name
                   </label>
                   <input
                     type="text"
                     value={customTableName}
                     onChange={(e) => setCustomTableName(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-mono"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                     placeholder="e.g. fact_orders_monthly"
                   />
                 </div>
@@ -882,24 +882,24 @@ export function SynthesizeReportModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Estimated Row Count
                   </label>
                   <input
                     type="number"
                     value={customRowCount}
                     onChange={(e) => setCustomRowCount(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-mono"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                     Domain Focus
                   </label>
                   <select
                     value={reportDomain}
                     onChange={(e) => setReportDomain(e.target.value)}
-                    className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                    className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
                   >
                     {DOMAINS.map(d => (
                       <option key={d} value={d}>{d}</option>
@@ -909,14 +909,14 @@ export function SynthesizeReportModal({
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                   Column Definitions (comma separated: name:type)
                 </label>
                 <input
                   type="text"
                   value={customColumnString}
                   onChange={(e) => setCustomColumnString(e.target.value)}
-                  className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-mono"
+                  className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                   placeholder="amount_usd: numeric, discount: float, region: categorical, tier: categorical"
                 />
               </div>
@@ -925,27 +925,27 @@ export function SynthesizeReportModal({
 
           {/* Briefing Title */}
           <div>
-            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+            <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
               Briefing Title
             </label>
             <input
               type="text"
               value={reportTitle}
               onChange={(e) => setReportTitle(e.target.value)}
-              className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500"
+              className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700"
               placeholder="Enter briefing title..."
             />
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+              <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                 Report Archetype
               </label>
               <select
                 value={reportArchetype}
                 onChange={(e) => setReportArchetype(e.target.value)}
-                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
               >
                 {ARCHETYPES.map(a => (
                   <option key={a} value={a}>{a}</option>
@@ -954,13 +954,13 @@ export function SynthesizeReportModal({
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+              <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
                 Target Executive Audience
               </label>
               <select
                 value={audienceFocus}
                 onChange={(e) => setAudienceFocus(e.target.value)}
-                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+                className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
               >
                 <option value="C-Suite & Board of Directors">C-Suite & Board of Directors</option>
                 <option value="CFO & Capital Allocation">CFO & Capital Allocation</option>
@@ -972,13 +972,13 @@ export function SynthesizeReportModal({
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+            <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
               Statistical Rigor Verification
             </label>
             <select
               value={statisticalRigorMode}
               onChange={(e) => setStatisticalRigorMode(e.target.value)}
-              className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-medium text-slate-200 focus:outline-none focus:border-violet-500"
+              className="w-full p-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs font-medium text-zinc-200 focus:outline-none focus:border-zinc-700"
             >
               <option value="4-Pass Max Precision (95% Bootstrap CI + Z-Score Outlier Audit)">4-Pass Max Precision (95% CI + Outliers)</option>
               <option value="Rapid Strategic Summary">Rapid Strategic Summary</option>
@@ -987,31 +987,31 @@ export function SynthesizeReportModal({
 
           {isGenerating && generationStep && (
             <div className="space-y-2 pt-1">
-              <div className="p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 text-[10px] text-violet-300 flex items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 animate-spin text-violet-400 shrink-0" />
+                  <Activity className="h-4 w-4 animate-spin text-zinc-200 shrink-0" />
                   <span className="font-mono">{generationStep}</span>
                 </div>
-                <span className="font-mono font-bold text-violet-400">{generationProgress}%</span>
+                <span className="font-mono font-bold text-zinc-200">{generationProgress}%</span>
               </div>
-              <div className="h-1.5 w-full bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+              <div className="h-1.5 w-full bg-[#09090b] rounded-full overflow-hidden border border-zinc-800">
                 <motion.div
                   initial={{ width: 0 }}
                   animate={{ width: `${generationProgress}%` }}
-                  className="h-full bg-gradient-to-r from-violet-600 to-indigo-500 shadow-[0_0_10px_rgba(139,92,246,0.3)]"
+                  className="h-full bg-zinc-100 text-zinc-950"
                 />
               </div>
             </div>
           )}
 
-          <div className="pt-3 flex justify-end gap-3 border-t border-slate-800">
-            <Button variant="ghost" onClick={onClose} className="text-slate-400 hover:text-white text-xs">
+          <div className="pt-3 flex justify-end gap-3 border-t border-zinc-800">
+            <Button variant="ghost" onClick={onClose} className="text-zinc-400 hover:text-zinc-50 text-xs">
               Cancel
             </Button>
             <Button
               onClick={handleGenerate}
               disabled={isGenerating}
-              className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-violet-600/30"
+              className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold shadow-lg"
             >
               {isGenerating ? <Activity className="h-4 w-4 animate-spin mr-2" /> : <Sparkles className="h-4 w-4 mr-2" />}
               {isGenerating ? "Synthesizing Briefing..." : "Synthesize Executive Report"}

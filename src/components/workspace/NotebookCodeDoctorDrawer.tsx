@@ -53,30 +53,30 @@ else:
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative text-slate-200">
+      <div className="bg-[#111114] border border-zinc-800 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative text-zinc-200">
         {/* Header */}
-        <div className="p-6 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900/90 to-rose-950/40">
+        <div className="p-6 border-b border-zinc-800 flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900/90 to-rose-950/40">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400">
               <Stethoscope className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-white tracking-tight">
+                <h2 className="text-lg font-bold text-zinc-50 tracking-tight">
                   AI Code Doctor & Self-Healing Loop
                 </h2>
                 <Badge variant="outline" className="bg-rose-500/10 text-rose-300 border-rose-500/30 text-[10px]">
                   Autonomous Traceback Repair
                 </Badge>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 Inspects kernel stack traces and runtime locals() dictionary to synthesize immediate zero-regression code fixes.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800/80 transition-colors"
+            className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800/80 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -95,20 +95,20 @@ else:
           </div>
 
           {/* Diagnosis Breakdown */}
-          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-            <div className="flex items-center gap-2 text-slate-200 font-bold text-xs">
+          <div className="p-4 rounded-2xl bg-[#09090b] border border-zinc-800 space-y-3">
+            <div className="flex items-center gap-2 text-zinc-200 font-bold text-xs">
               <Sparkles className="w-4 h-4 text-amber-400" /> Root Cause Diagnosis:
             </div>
-            <ul className="text-xs text-slate-400 space-y-1.5 list-disc list-inside">
+            <ul className="text-xs text-zinc-400 space-y-1.5 list-disc list-inside">
               <li>Column <code className="text-amber-300 font-mono">revenue_q3</code> does not match the actual DataFrame schema.</li>
               <li>Matched near-homoglyph column <code className="text-emerald-300 font-mono">Sales_Q3</code> in active memory with 94.2% semantic confidence.</li>
-              <li>Added defensive zero-division guard (<code className="text-slate-200 font-mono">.replace(0, np.nan)</code>) to avoid future runtime warnings.</li>
+              <li>Added defensive zero-division guard (<code className="text-zinc-200 font-mono">.replace(0, np.nan)</code>) to avoid future runtime warnings.</li>
             </ul>
           </div>
 
           {/* Recommended Patch Diff */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Proposed Self-Healing Patch:</span>
               <button
                 onClick={() => {
@@ -117,23 +117,23 @@ else:
                   setTimeout(() => setCopied(false), 2000);
                   toast.success("Copied patch to clipboard!");
                 }}
-                className="flex items-center gap-1 text-slate-400 hover:text-slate-200 text-xs"
+                className="flex items-center gap-1 text-zinc-400 hover:text-zinc-200 text-xs"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? "Copied" : "Copy Diff"}
               </button>
             </div>
-            <pre className="p-4 rounded-2xl bg-slate-950 border border-emerald-500/30 text-emerald-300 font-mono text-xs leading-relaxed overflow-x-auto">
+            <pre className="p-4 rounded-2xl bg-[#09090b] border border-emerald-500/30 text-emerald-300 font-mono text-xs leading-relaxed overflow-x-auto">
               {patchRecommendation}
             </pre>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
-          <span className="text-xs text-slate-400">One-click replaces broken cell code and executes immediately.</span>
+        <div className="p-4 border-t border-zinc-800 bg-[#09090b] flex items-center justify-between">
+          <span className="text-xs text-zinc-400">One-click replaces broken cell code and executes immediately.</span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={onClose} className="border-slate-700 text-slate-300">
+            <Button variant="outline" size="sm" onClick={onClose} className="border-zinc-700 text-zinc-300">
               Dismiss
             </Button>
             <Button

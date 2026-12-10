@@ -78,38 +78,36 @@ export function ProfileDropdown() {
 
   return (
     <div className="relative">
-      <motion.div 
-        whileHover={{ scale: 1.05 }} 
-        className="flex items-center gap-2 cursor-pointer"
+      <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
+        className="flex items-center gap-1.5 rounded-lg p-1 hover:bg-zinc-900 transition-colors cursor-pointer"
+        aria-label="Open account menu"
       >
-        <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 p-[1px] shadow-[0_0_15px_rgba(99,102,241,0.2)]">
-          <div className="h-full w-full rounded-[11px] bg-slate-950 flex items-center justify-center font-bold text-sm text-white relative overflow-hidden group">
-            <div className="absolute inset-0 bg-indigo-500/20 group-hover:bg-indigo-500/40 transition-colors pointer-events-none" />
-            {profileData.avatar_url ? (
-              <img loading="lazy" src={profileData.avatar_url} alt={profileData.full_name} className="h-full w-full object-cover relative z-10" />
-            ) : (
-              <span className="relative z-10">{initials}</span>
-            )}
-          </div>
+        <div className="h-7 w-7 rounded-md bg-zinc-800 border border-zinc-700 flex items-center justify-center font-medium text-xs text-zinc-100 overflow-hidden">
+          {profileData.avatar_url ? (
+            <img loading="lazy" src={profileData.avatar_url} alt={profileData.full_name} className="h-full w-full object-cover" />
+          ) : (
+            <span>{initials}</span>
+          )}
         </div>
-        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-      </motion.div>
+        <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+      </button>
 
       <AnimatePresence>
         {isOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
             <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 300, damping: 25 }}
-              className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-slate-800 bg-slate-900/95 backdrop-blur-xl shadow-2xl z-50 overflow-hidden"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={{ duration: 0.14 }}
+              className="absolute right-0 top-full mt-2 w-68 rounded-xl border border-zinc-800 bg-[#111114] shadow-xl z-50 overflow-hidden"
             >
-              <div className="p-4 border-b border-slate-800/60">
+              <div className="p-4 border-b border-zinc-800/80">
                 <div className="flex items-center gap-3 mb-3">
-                  <div className="h-10 w-10 shrink-0 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center font-bold text-indigo-400 overflow-hidden">
+                  <div className="h-9 w-9 shrink-0 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center font-semibold text-xs text-zinc-100 overflow-hidden">
                     {profileData.avatar_url ? (
                       <img loading="lazy" src={profileData.avatar_url} alt={profileData.full_name} className="h-full w-full object-cover" />
                     ) : (
@@ -117,50 +115,44 @@ export function ProfileDropdown() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{profileData.full_name}</p>
-                    <p className="text-xs text-slate-400 truncate">{user?.email}</p>
+                    <p className="text-sm font-medium text-zinc-100 truncate">{profileData.full_name}</p>
+                    <p className="text-xs text-zinc-500 truncate">{user?.email}</p>
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                  <span>Role: <span className="text-slate-200">{metrics.role}</span></span>
-                  <span>Plan: <span className="text-indigo-400 capitalize">{metrics.plan}</span></span>
+                <div className="flex items-center justify-between text-xs text-zinc-500 mb-1">
+                  <span>Role <span className="text-zinc-300 capitalize">{metrics.role}</span></span>
+                  <span>Plan <span className="text-zinc-200 capitalize">{metrics.plan}</span></span>
                 </div>
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="flex items-center gap-1"><FolderKanban className="h-3 w-3" /> {metrics.projects}</span>
+                <div className="flex items-center justify-between text-xs text-zinc-500 font-mono tabular-nums">
+                  <span className="flex items-center gap-1"><FolderKanban className="h-3 w-3" /> {metrics.projects} projects</span>
                   <span className="flex items-center gap-1"><HardDrive className="h-3 w-3" /> {metrics.storage.toFixed(1)} MB</span>
                 </div>
               </div>
-              <div className="p-2 space-y-0.5">
-                <Link to="/workspace/settings" onClick={() => setIsOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-lg transition-colors">
-                  <User className="h-4 w-4 text-slate-400" /> Profile
+
+              <div className="p-1.5 space-y-0.5">
+                <Link to="/workspace/settings" onClick={() => setIsOpen(false)} className="flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-300 hover:text-zinc-50 hover:bg-zinc-900 rounded-lg transition-colors">
+                  <User className="h-4 w-4 text-zinc-500" /> Profile
                 </Link>
-                <Link to="/workspace/settings" onClick={() => setIsOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-lg transition-colors">
-                  <Settings className="h-4 w-4 text-slate-400" /> Settings
+                <Link to="/workspace/settings" onClick={() => setIsOpen(false)} className="flex items-center gap-2.5 px-3 py-2 text-sm text-zinc-300 hover:text-zinc-50 hover:bg-zinc-900 rounded-lg transition-colors">
+                  <Settings className="h-4 w-4 text-zinc-500" /> Settings
                 </Link>
-                <Link to="/workspace/billing" onClick={() => setIsOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-lg transition-colors">
-                  <CreditCard className="h-4 w-4 text-slate-400" /> Billing
-                </Link>
-                <Link to="#" onClick={(e) => { e.preventDefault(); setIsOpen(false); }} className="flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-800/60 rounded-lg transition-colors">
-                  <HelpCircle className="h-4 w-4 text-slate-400" /> Help
-                </Link>
-                
-                {/* Theme Selector */}
-                <div className="pt-2 pb-1 px-3">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 font-medium">
-                    <span>Theme Mode</span>
-                    <span className="text-[10px] text-indigo-400 font-mono capitalize">
+
+                <div className="pt-2 pb-1 px-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1.5">
+                    <span>Appearance</span>
+                    <span className="font-mono capitalize text-zinc-400">
                       {theme === 'system' ? `Auto (${systemTheme})` : theme}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/60 rounded-lg border border-slate-800/80">
+                  <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#09090b] rounded-lg border border-zinc-800">
                     <button
                       type="button"
                       title="Auto-sync with OS"
                       onClick={() => setTheme("system")}
-                      className={`flex items-center justify-center gap-1 py-1 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                         theme === "system"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "text-slate-400 hover:text-slate-200"
+                          ? "bg-zinc-800 text-zinc-50"
+                          : "text-zinc-500 hover:text-zinc-300"
                       }`}
                     >
                       <Laptop className="h-3 w-3" />
@@ -168,12 +160,12 @@ export function ProfileDropdown() {
                     </button>
                     <button
                       type="button"
-                      title="Dark Mode Override"
+                      title="Dark Mode"
                       onClick={() => setTheme("dark")}
-                      className={`flex items-center justify-center gap-1 py-1 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                         theme === "dark"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "text-slate-400 hover:text-slate-200"
+                          ? "bg-zinc-800 text-zinc-50"
+                          : "text-zinc-500 hover:text-zinc-300"
                       }`}
                     >
                       <Moon className="h-3 w-3" />
@@ -181,12 +173,12 @@ export function ProfileDropdown() {
                     </button>
                     <button
                       type="button"
-                      title="Light Mode Override"
+                      title="Light Mode"
                       onClick={() => setTheme("light")}
-                      className={`flex items-center justify-center gap-1 py-1 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                      className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                         theme === "light"
-                          ? "bg-indigo-600 text-white shadow-sm"
-                          : "text-slate-400 hover:text-slate-200"
+                          ? "bg-zinc-800 text-zinc-50"
+                          : "text-zinc-500 hover:text-zinc-300"
                       }`}
                     >
                       <Sun className="h-3 w-3" />
@@ -195,15 +187,16 @@ export function ProfileDropdown() {
                   </div>
                 </div>
 
-                <div className="h-px bg-slate-800/60 my-1 mx-2" />
-                <button 
+                <div className="h-px bg-zinc-800/80 my-1.5 mx-2" />
+                <button
+                  type="button"
                   onClick={async () => {
                     setIsOpen(false);
                     await signOut();
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
                 >
-                  <LogOut className="h-4 w-4" /> Logout
+                  <LogOut className="h-4 w-4" /> Sign out
                 </button>
               </div>
             </motion.div>

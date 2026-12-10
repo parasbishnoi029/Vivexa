@@ -88,27 +88,27 @@ export function AgentActionVerificationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090b]/80 backdrop-blur-md overflow-y-auto">
       <motion.div 
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.96 }}
-        className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-4xl bg-[#111114] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Header with Risk & Confidence Badge */}
-        <div className="p-5 border-b border-slate-800 bg-slate-950/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-5 border-b border-zinc-800 bg-[#09090b]/80 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+            <div className="h-10 w-10 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-200">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase">
+                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-200 border border-zinc-700 uppercase">
                   Verification Step
                 </span>
-                <h2 className="text-base font-bold text-white tracking-tight">Autonomous Agent Action Guardrail</h2>
+                <h2 className="text-base font-bold text-zinc-50 tracking-tight">Autonomous Agent Action Guardrail</h2>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">{proposal.title}</p>
+              <p className="text-xs text-zinc-400 mt-0.5">{proposal.title}</p>
             </div>
           </div>
 
@@ -117,13 +117,13 @@ export function AgentActionVerificationModal({
               <div className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1 justify-end">
                 <Sparkles className="h-3 w-3" /> {proposal.confidenceScore}% Confidence
               </div>
-              <div className="text-[10px] text-slate-500 font-mono">
+              <div className="text-[10px] text-zinc-500 font-mono">
                 Bayesian CI: [{proposal.confidenceInterval[0]}% - {proposal.confidenceInterval[1]}%]
               </div>
             </div>
             <button
               onClick={onClose}
-              className="text-slate-500 hover:text-white text-lg px-2 py-1 rounded-lg"
+              className="text-zinc-500 hover:text-zinc-50 text-lg px-2 py-1 rounded-lg"
             >
               ✕
             </button>
@@ -131,11 +131,11 @@ export function AgentActionVerificationModal({
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-5 border-b border-slate-800 bg-slate-950/40 flex items-center gap-2">
+        <div className="px-5 border-b border-zinc-800 bg-[#09090b]/40 flex items-center gap-2">
           <button
             onClick={() => setActiveTab("plan")}
             className={`py-2.5 px-3 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === "plan" ? "border-indigo-500 text-indigo-300" : "border-transparent text-slate-400 hover:text-white"
+              activeTab === "plan" ? "border-zinc-700 text-zinc-200" : "border-transparent text-zinc-400 hover:text-zinc-50"
             }`}
           >
             Execution Plan & Safety
@@ -143,7 +143,7 @@ export function AgentActionVerificationModal({
           <button
             onClick={() => setActiveTab("explain")}
             className={`py-2.5 px-3 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === "explain" ? "border-indigo-500 text-indigo-300" : "border-transparent text-slate-400 hover:text-white"
+              activeTab === "explain" ? "border-zinc-700 text-zinc-200" : "border-transparent text-zinc-400 hover:text-zinc-50"
             }`}
           >
             SQL Plan & AST AST Details
@@ -151,7 +151,7 @@ export function AgentActionVerificationModal({
           <button
             onClick={() => setActiveTab("sandbox")}
             className={`py-2.5 px-3 text-xs font-semibold border-b-2 transition-all flex items-center gap-1.5 ${
-              activeTab === "sandbox" ? "border-indigo-500 text-indigo-300" : "border-transparent text-slate-400 hover:text-white"
+              activeTab === "sandbox" ? "border-zinc-700 text-zinc-200" : "border-transparent text-zinc-400 hover:text-zinc-50"
             }`}
           >
             <Zap className="h-3 w-3 text-amber-400" /> In-Browser Sandbox Simulation
@@ -159,7 +159,7 @@ export function AgentActionVerificationModal({
           <button
             onClick={() => setActiveTab("feedback")}
             className={`py-2.5 px-3 text-xs font-semibold border-b-2 transition-all ${
-              activeTab === "feedback" ? "border-indigo-500 text-indigo-300" : "border-transparent text-slate-400 hover:text-white"
+              activeTab === "feedback" ? "border-zinc-700 text-zinc-200" : "border-transparent text-zinc-400 hover:text-zinc-50"
             }`}
           >
             Agent Feedback Loop
@@ -171,35 +171,35 @@ export function AgentActionVerificationModal({
           {activeTab === "plan" && (
             <div className="space-y-4">
               {/* Proposal Overview & Rationale */}
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <div className="text-xs font-bold text-indigo-400 uppercase tracking-wider">AI Causal Rationale</div>
-                <p className="text-xs text-slate-300 leading-relaxed">{proposal.rationale}</p>
-                <p className="text-xs text-slate-400">{proposal.description}</p>
+              <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
+                <div className="text-xs font-bold text-zinc-200 uppercase tracking-wider">AI Causal Rationale</div>
+                <p className="text-xs text-zinc-300 leading-relaxed">{proposal.rationale}</p>
+                <p className="text-xs text-zinc-400">{proposal.description}</p>
               </div>
 
               {/* Safety & Guardrail Checklist */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 flex items-center gap-3">
                   <div className={`p-2 rounded-lg ${proposal.astValidationPassed ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
                     <CheckCircle2 className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-white">AST SQL Guardrail</div>
-                    <div className="text-[11px] text-slate-400">Zero Injections Detected</div>
+                    <div className="text-xs font-bold text-zinc-50">AST SQL Guardrail</div>
+                    <div className="text-[11px] text-zinc-400">Zero Injections Detected</div>
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 flex items-center gap-3">
                   <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
                     <Lock className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-white">Data Privacy & PII</div>
-                    <div className="text-[11px] text-slate-400">Masking Rules Applied</div>
+                    <div className="text-xs font-bold text-zinc-50">Data Privacy & PII</div>
+                    <div className="text-[11px] text-zinc-400">Masking Rules Applied</div>
                   </div>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 flex items-center gap-3">
                   <div className={`p-2 rounded-lg ${
                     proposal.riskTier === 'Low' ? 'bg-emerald-500/10 text-emerald-400' : 
                     proposal.riskTier === 'Moderate' ? 'bg-amber-500/10 text-amber-400' : 'bg-rose-500/10 text-rose-400'
@@ -207,24 +207,24 @@ export function AgentActionVerificationModal({
                     <AlertTriangle className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-white">Risk Tier: {proposal.riskTier}</div>
-                    <div className="text-[11px] text-slate-400">Est. Latency: {proposal.estimatedLatency}</div>
+                    <div className="text-xs font-bold text-zinc-50">Risk Tier: {proposal.riskTier}</div>
+                    <div className="text-[11px] text-zinc-400">Est. Latency: {proposal.estimatedLatency}</div>
                   </div>
                 </div>
               </div>
 
               {/* Proposed SQL preview */}
               {proposal.generatedSql && (
-                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
+                <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-300 font-mono flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-zinc-300 font-mono flex items-center gap-1.5">
                       <Terminal className="h-3.5 w-3.5 text-amber-400" /> Proposed Target Query
                     </span>
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setShowSqlEditor(!showSqlEditor)}
-                      className="h-6 text-[11px] text-indigo-400 hover:text-indigo-300"
+                      className="h-6 text-[11px] text-zinc-200 hover:text-zinc-200"
                     >
                       {showSqlEditor ? "Hide Editor" : "Customize Parameters"}
                     </Button>
@@ -235,10 +235,10 @@ export function AgentActionVerificationModal({
                       value={editedSql || proposal.generatedSql}
                       onChange={(e) => setEditedSql(e.target.value)}
                       rows={4}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 font-mono text-xs text-amber-200 outline-none focus:border-indigo-500"
+                      className="w-full bg-[#111114] border border-zinc-700 rounded-lg p-2.5 font-mono text-xs text-amber-200 outline-none focus:border-zinc-700"
                     />
                   ) : (
-                    <pre className="font-mono text-xs text-amber-200/90 overflow-x-auto p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+                    <pre className="font-mono text-xs text-amber-200/90 overflow-x-auto p-3 rounded-lg bg-[#111114] border border-zinc-800">
                       {editedSql || proposal.generatedSql}
                     </pre>
                   )}
@@ -249,18 +249,18 @@ export function AgentActionVerificationModal({
 
           {activeTab === "explain" && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs space-y-2">
+              <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 font-mono text-xs space-y-2">
                 <div className="text-xs font-bold text-cyan-400 uppercase tracking-wider font-sans">
                   Query Execution Plan (EXPLAIN ANALYZE)
                 </div>
-                <div className="p-3 bg-slate-900 rounded-lg text-slate-300 text-[11px] leading-relaxed border border-slate-800">
+                <div className="p-3 bg-[#111114] rounded-lg text-zinc-300 text-[11px] leading-relaxed border border-zinc-800">
                   {`-> Vectorized Filter (Scan table client_analytics_demo, rows=${proposal.estimatedRowImpact})
    -> Hash Aggregate (group_by: [segment], metric: SUM(revenue))
    -> Projection: [segment, customer_count, total_revenue]
    -> Sort: [total_revenue DESC] (memory_used=0.4MB)`}
                 </div>
-                <div className="text-[11px] text-slate-400 font-sans pt-1">
-                  Estimated computational cost: <span className="text-emerald-400 font-bold">0.002 ACU</span> | Target execution engine: <span className="text-indigo-400 font-bold">DuckDB WASM SIMD Vectorizer</span>
+                <div className="text-[11px] text-zinc-400 font-sans pt-1">
+                  Estimated computational cost: <span className="text-emerald-400 font-bold">0.002 ACU</span> | Target execution engine: <span className="text-zinc-200 font-bold">DuckDB WASM SIMD Vectorizer</span>
                 </div>
               </div>
             </div>
@@ -269,7 +269,7 @@ export function AgentActionVerificationModal({
           {activeTab === "sandbox" && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-zinc-400">
                   Simulate the query locally in DuckDB-WASM sandbox before applying changes.
                 </p>
                 <Button
@@ -291,22 +291,22 @@ export function AgentActionVerificationModal({
               </div>
 
               {dryRunResult && (
-                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono text-emerald-400">
                     <span>Simulation Succeeded ({dryRunResult.executionTimeMs.toFixed(2)}ms)</span>
                     <span>{dryRunResult.rowCount} rows produced</span>
                   </div>
-                  <div className="overflow-x-auto max-h-48 rounded border border-slate-800">
+                  <div className="overflow-x-auto max-h-48 rounded border border-zinc-800">
                     <table className="w-full text-left text-xs font-mono">
-                      <thead className="bg-slate-900 text-slate-400 border-b border-slate-800">
+                      <thead className="bg-[#111114] text-zinc-400 border-b border-zinc-800">
                         <tr>
                           {dryRunResult.columns.map(c => <th key={c} className="p-2">{c}</th>)}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800">
+                      <tbody className="divide-y divide-zinc-800">
                         {dryRunResult.rows.slice(0, 5).map((r, i) => (
-                          <tr key={i} className="hover:bg-slate-900/50">
-                            {dryRunResult.columns.map(c => <td key={c} className="p-2 text-slate-300">{String(r[c])}</td>)}
+                          <tr key={i} className="hover:bg-[#111114]">
+                            {dryRunResult.columns.map(c => <td key={c} className="p-2 text-zinc-300">{String(r[c])}</td>)}
                           </tr>
                         ))}
                       </tbody>
@@ -319,11 +319,11 @@ export function AgentActionVerificationModal({
 
           {activeTab === "feedback" && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <div className="text-xs font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+              <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
+                <div className="text-xs font-bold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
                   <MessageSquare className="h-3.5 w-3.5" /> Agent Reinforcement Learning Feedback
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-zinc-400">
                   Provide instructions or constraints for why this action was approved, adjusted, or rejected. The agent will save this context into its project memory.
                 </p>
                 <textarea
@@ -331,7 +331,7 @@ export function AgentActionVerificationModal({
                   onChange={(e) => setUserFeedback(e.target.value)}
                   placeholder="e.g., 'Prefer grouping by region instead of segment' or 'Ensure discount column is subtracted from revenue'..."
                   rows={4}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
+                  className="w-full bg-[#111114] border border-zinc-800 rounded-xl p-3 text-xs text-zinc-50 placeholder-slate-500 outline-none focus:border-zinc-700"
                 />
               </div>
             </div>
@@ -339,7 +339,7 @@ export function AgentActionVerificationModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950/90 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 border-t border-zinc-800 bg-[#09090b]/90 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Button
               variant="outline"

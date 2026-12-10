@@ -108,24 +108,24 @@ export function AnomalyTimelineScrubber({
   });
 
   return (
-    <Card className="bg-slate-900/75 border-slate-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-4 relative overflow-hidden" id="anomaly-timeline-scrubber">
+    <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-4 relative overflow-hidden" id="anomaly-timeline-scrubber">
       <div className="absolute -left-12 -top-12 h-36 w-36 rounded-full bg-rose-600/10 blur-3xl pointer-events-none" />
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800 relative z-10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800 relative z-10">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-rose-600/30 to-amber-600/30 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
             <AlertOctagon className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-white">Anomaly Timeline Scrubber</h3>
+              <h3 className="text-base font-extrabold text-zinc-50">Anomaly Timeline Scrubber</h3>
               <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
                 {scanResult.anomalies.length} Flagged Points
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Interactive temporal scrubber highlighting statistical parametric spikes (▲) and dropouts (▼) in <strong className="text-slate-300">{datasetName}</strong>.
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Interactive temporal scrubber highlighting statistical parametric spikes (▲) and dropouts (▼) in <strong className="text-zinc-300">{datasetName}</strong>.
             </p>
           </div>
         </div>
@@ -135,7 +135,7 @@ export function AnomalyTimelineScrubber({
             size="sm"
             variant="outline"
             onClick={jumpToNextAnomaly}
-            className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl h-8"
+            className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200 text-xs font-bold rounded-xl h-8"
           >
             <Zap className="h-3.5 w-3.5 mr-1.5 text-amber-400" /> Next Anomaly
           </Button>
@@ -144,7 +144,7 @@ export function AnomalyTimelineScrubber({
             <Button
               size="sm"
               onClick={() => onInjectIntoReport(scanResult)}
-              className="bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white text-xs font-bold rounded-xl h-8 shadow-md"
+              className="bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-zinc-50 text-xs font-bold rounded-xl h-8 shadow-md"
             >
               <Sparkles className="h-3.5 w-3.5 mr-1.5" /> Inject Warnings into Report
             </Button>
@@ -194,34 +194,34 @@ export function AnomalyTimelineScrubber({
       </div>
 
       {/* Interactive Range Input Slider */}
-      <div className="space-y-2 bg-slate-950/80 p-4 rounded-xl border border-slate-800">
+      <div className="space-y-2 bg-[#09090b]/80 p-4 rounded-xl border border-zinc-800">
         <div className="flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsPlaying(!isPlaying)}
-              className="p-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white transition-colors flex items-center justify-center h-7 w-7"
+              className="p-1.5 rounded-lg bg-zinc-100 text-zinc-950 hover:bg-zinc-200 transition-colors flex items-center justify-center h-7 w-7"
               title={isPlaying ? "Pause" : "Play"}
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             </button>
             <button
               onClick={() => handleSliderChange((selectedIndex - 1 + dataSeries.length) % dataSeries.length)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors h-7 w-7 flex items-center justify-center"
+              className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors h-7 w-7 flex items-center justify-center"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={() => handleSliderChange((selectedIndex + 1) % dataSeries.length)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors h-7 w-7 flex items-center justify-center"
+              className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors h-7 w-7 flex items-center justify-center"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
-            <span className="font-mono text-slate-200 font-bold ml-1">{activePoint.period}</span>
+            <span className="font-mono text-zinc-200 font-bold ml-1">{activePoint.period}</span>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] font-mono">
-            <span className="text-slate-400">Timestamp: <strong className="text-slate-200">{activePoint.timestamp}</strong></span>
-            <span className="text-slate-400">Point: <strong className="text-violet-400">{selectedIndex + 1}/{dataSeries.length}</strong></span>
+            <span className="text-zinc-400">Timestamp: <strong className="text-zinc-200">{activePoint.timestamp}</strong></span>
+            <span className="text-zinc-400">Point: <strong className="text-zinc-200">{selectedIndex + 1}/{dataSeries.length}</strong></span>
           </div>
         </div>
 
@@ -233,7 +233,7 @@ export function AnomalyTimelineScrubber({
             max={dataSeries.length - 1}
             value={selectedIndex}
             onChange={(e) => handleSliderChange(Number(e.target.value))}
-            className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500 focus:outline-none"
+            className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-violet-500 focus:outline-none"
             id="anomaly-range-slider"
           />
 
@@ -268,7 +268,7 @@ export function AnomalyTimelineScrubber({
       <div className={`p-4 rounded-xl border transition-all ${
         activeAnomaly
           ? (activeAnomaly.type === "Spike" ? "bg-rose-950/40 border-rose-500/40" : "bg-amber-950/40 border-amber-500/40")
-          : "bg-slate-950/60 border-slate-800"
+          : "bg-[#09090b]/60 border-zinc-800"
       }`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="space-y-1">
@@ -288,15 +288,15 @@ export function AnomalyTimelineScrubber({
               )}
             </div>
 
-            <h4 className="text-sm font-bold text-white flex items-center gap-2">
+            <h4 className="text-sm font-bold text-zinc-50 flex items-center gap-2">
               <span>{activePoint.period}</span>
-              <span className="text-xs text-slate-400 font-normal">({activePoint.timestamp})</span>
+              <span className="text-xs text-zinc-400 font-normal">({activePoint.timestamp})</span>
             </h4>
           </div>
 
           <div className="flex items-center gap-4 text-xs font-mono">
-            <div className="bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800">
-              <span className="text-[10px] text-slate-500 uppercase block">Observed Value</span>
+            <div className="bg-[#111114] px-3 py-1.5 rounded-lg border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 uppercase block">Observed Value</span>
               <span className={`text-base font-black ${
                 activeAnomaly
                   ? (activeAnomaly.type === "Spike" ? "text-rose-400" : "text-amber-400")
@@ -306,9 +306,9 @@ export function AnomalyTimelineScrubber({
               </span>
             </div>
 
-            <div className="bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-800">
-              <span className="text-[10px] text-slate-500 uppercase block">Expected Mean</span>
-              <span className="text-base font-black text-slate-300">
+            <div className="bg-[#111114] px-3 py-1.5 rounded-lg border border-zinc-800">
+              <span className="text-[10px] text-zinc-500 uppercase block">Expected Mean</span>
+              <span className="text-base font-black text-zinc-300">
                 {scanResult.mean} k ops/sec
               </span>
             </div>
@@ -316,19 +316,19 @@ export function AnomalyTimelineScrubber({
         </div>
 
         {activeAnomaly && (
-          <div className="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="space-y-1 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
+          <div className="mt-3 pt-3 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="space-y-1 bg-[#09090b]/60 p-2.5 rounded-lg border border-zinc-800/60">
               <span className="font-bold text-rose-400 flex items-center gap-1">
                 <AlertTriangle className="h-3.5 w-3.5" /> Root Cause Diagnosis:
               </span>
-              <p className="text-slate-300 leading-relaxed">{activeAnomaly.explanation}</p>
+              <p className="text-zinc-300 leading-relaxed">{activeAnomaly.explanation}</p>
             </div>
 
-            <div className="space-y-1 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
+            <div className="space-y-1 bg-[#09090b]/60 p-2.5 rounded-lg border border-zinc-800/60">
               <span className="font-bold text-emerald-400 flex items-center gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Prescriptive Mitigation:
               </span>
-              <p className="text-slate-300 leading-relaxed">{activeAnomaly.remediation}</p>
+              <p className="text-zinc-300 leading-relaxed">{activeAnomaly.remediation}</p>
             </div>
           </div>
         )}

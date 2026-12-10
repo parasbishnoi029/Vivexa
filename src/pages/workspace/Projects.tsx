@@ -111,32 +111,32 @@ function ProjectRoadmapMilestones({ projectId }: { projectId: string }) {
   const progressPercent = milestones.length > 0 ? Math.round((completedCount / milestones.length) * 100) : 0;
 
   return (
-    <div className="mt-4 bg-slate-950/40 rounded-xl border border-slate-800 p-3 space-y-2.5">
+    <div className="mt-4 bg-[#09090b]/40 rounded-xl border border-zinc-800 p-3 space-y-2.5">
       <div
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center justify-between cursor-pointer group/header"
       >
         <div className="flex items-center gap-2">
-          <ListTodo className="h-4 w-4 text-indigo-400" />
-          <span className="text-xs font-bold text-slate-300 group-hover/header:text-white transition-colors">
+          <ListTodo className="h-4 w-4 text-zinc-200" />
+          <span className="text-xs font-bold text-zinc-300 group-hover/header:text-zinc-50 transition-colors">
             Roadmap Milestones
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${progressPercent === 100 ? "bg-emerald-500/15 text-emerald-400" : "bg-indigo-500/10 text-indigo-300"}`}>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${progressPercent === 100 ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-900 text-zinc-200"}`}>
             {progressPercent}% Done
           </span>
           {isOpen ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
+            <ChevronUp className="h-4 w-4 text-zinc-400" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
+            <ChevronDown className="h-4 w-4 text-zinc-400" />
           )}
         </div>
       </div>
 
-      <div className="w-full bg-slate-800/60 h-1.5 rounded-full overflow-hidden">
+      <div className="w-full bg-zinc-800/60 h-1.5 rounded-full overflow-hidden">
         <div
-          className="bg-gradient-to-r from-indigo-500 to-emerald-400 h-full rounded-full transition-all duration-300"
+          className="bg-zinc-200 h-full rounded-full transition-all duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>
@@ -148,20 +148,20 @@ function ProjectRoadmapMilestones({ projectId }: { projectId: string }) {
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="overflow-hidden pt-2 space-y-2 border-t border-slate-800/40 mt-2"
+            className="overflow-hidden pt-2 space-y-2 border-t border-zinc-800/40 mt-2"
           >
             {milestones.map((m, idx) => (
               <div
                 key={m.id || `m-${idx}`}
                 onClick={() => toggleMilestone(m.label)}
-                className="flex items-center gap-2.5 p-1.5 rounded hover:bg-slate-900/30 cursor-pointer text-xs group"
+                className="flex items-center gap-2.5 p-1.5 rounded hover:bg-[#111114] cursor-pointer text-xs group"
               >
                 {m.checked ? (
                   <CheckSquare className="h-4 w-4 text-emerald-400 shrink-0" />
                 ) : (
-                  <Square className="h-4 w-4 text-slate-500 group-hover:text-slate-400 shrink-0" />
+                  <Square className="h-4 w-4 text-zinc-500 group-hover:text-zinc-400 shrink-0" />
                 )}
-                <span className={`transition-colors ${m.checked ? "text-slate-400 line-through" : "text-slate-300 group-hover:text-white"}`}>
+                <span className={`transition-colors ${m.checked ? "text-zinc-400 line-through" : "text-zinc-300 group-hover:text-zinc-50"}`}>
                   {m.label}
                 </span>
               </div>
@@ -341,35 +341,35 @@ export default function Projects() {
     <div className="space-y-6 relative z-10 pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white mb-2 flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 shadow-[0_0_15px_rgba(99,102,241,0.2)]">
-              <FolderKanban className="h-6 w-6 text-indigo-400" />
+          <h1 className="text-3xl font-extrabold tracking-tight text-zinc-50 mb-2 flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-700">
+              <FolderKanban className="h-6 w-6 text-zinc-200" />
             </div>
             Projects
           </h1>
-          <p className="text-sm text-slate-400">Manage your analytical workspaces and investigations.</p>
+          <p className="text-sm text-zinc-400">Manage your analytical workspaces and investigations.</p>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
           <Button 
             onClick={() => setIsWizardOpen(true)}
-            className="w-full sm:w-auto group relative overflow-hidden bg-indigo-600 hover:bg-indigo-500 text-white border-0 shadow-[0_0_20px_rgba(79,70,229,0.3)] transition-all hover:shadow-[0_0_30px_rgba(79,70,229,0.5)]"
+            className="w-full sm:w-auto group relative overflow-hidden bg-zinc-100 text-zinc-950 hover:bg-zinc-200 border-0 transition-all hover:"
           >
-            <div className="absolute inset-0 bg-gradient-to-r from-indigo-500/0 via-white/20 to-indigo-500/0 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+            <div className="absolute inset-0 bg-[#111114] -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
             <Plus className="h-4 w-4 mr-2" />
             New Project
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-col md:flex-row gap-4 bg-slate-900/40 p-4 rounded-2xl border border-slate-800/60 backdrop-blur-xl shadow-xl">
+      <div className="flex flex-col md:flex-row gap-4 bg-[#111114] p-4 rounded-2xl border border-zinc-800/60 backdrop-blur-xl shadow-xl">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
           <input 
             type="text" 
             placeholder="Search projects..." 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-slate-800/50 border border-slate-700/50 rounded-xl text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500/50 transition-all"
+            className="w-full pl-10 pr-4 py-2.5 bg-zinc-800/50 border border-zinc-700/50 rounded-xl text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/20 focus:border-zinc-700 transition-all"
           />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -378,12 +378,9 @@ export default function Projects() {
               key={f}
               variant={filter === f ? "default" : "outline"}
               onClick={() => setFilter(f)}
-              className={`
-                ${filter === f 
-                  ? 'bg-slate-700 text-white shadow-inner border-transparent' 
-                  : 'bg-slate-800/30 border-slate-700/50 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}
-                rounded-xl transition-all
-              `}
+              className={` ${filter === f 
+                  ? 'bg-zinc-700 text-zinc-50 shadow-inner border-transparent' 
+                  : 'bg-zinc-800/30 border-zinc-700/50 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'} rounded-xl transition-all`}
             >
               {f === "Favorites" && <Star className="h-3.5 w-3.5 mr-2" />}
               {f}
@@ -395,7 +392,7 @@ export default function Projects() {
       {isLoading ? (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map(i => (
-            <Card key={i} className="h-[380px] bg-slate-900/40 border-slate-800/50 backdrop-blur-xl flex flex-col p-6 space-y-6">
+            <Card key={i} className="h-[380px] bg-[#111114] border-zinc-800/50 backdrop-blur-xl flex flex-col p-6 space-y-6">
               <div className="flex justify-between items-start">
                 <Skeleton className="h-10 w-10 rounded-xl" />
                 <div className="flex gap-2">
@@ -414,11 +411,11 @@ export default function Projects() {
           ))}
         </div>
       ) : filteredProjects.length === 0 ? (
-        <div className="flex flex-col h-64 items-center justify-center space-y-4 bg-slate-900/40 border border-slate-800/60 rounded-2xl">
-          <FolderKanban className="h-12 w-12 text-slate-500 opacity-50" />
-          <h2 className="text-xl font-bold text-slate-300">No projects found</h2>
-          <p className="text-slate-400 max-w-sm text-center">Create a new project to start organizing your datasets and analyses.</p>
-          <Button onClick={() => setIsWizardOpen(true)} className="mt-4 bg-indigo-600 hover:bg-indigo-700">Create Project</Button>
+        <div className="flex flex-col h-64 items-center justify-center space-y-4 bg-[#111114] border border-zinc-800/60 rounded-2xl">
+          <FolderKanban className="h-12 w-12 text-zinc-500 opacity-50" />
+          <h2 className="text-xl font-bold text-zinc-300">No projects found</h2>
+          <p className="text-zinc-400 max-w-sm text-center">Create a new project to start organizing your datasets and analyses.</p>
+          <Button onClick={() => setIsWizardOpen(true)} className="mt-4 bg-zinc-100 text-zinc-950 hover:bg-zinc-200">Create Project</Button>
         </div>
       ) : (
         <motion.div 
@@ -430,7 +427,7 @@ export default function Projects() {
           <AnimatePresence>
             {filteredProjects.map((project) => (
               <motion.div key={project.id} variants={itemVariants} layout exit={{ opacity: 0, scale: 0.9 }}>
-                <Card className="h-full bg-slate-900/40 border-slate-800/50 backdrop-blur-xl flex flex-col group overflow-hidden relative shadow-xl hover:shadow-2xl hover:border-slate-700/50 transition-all duration-300">
+                <Card className="h-full bg-[#111114] border-zinc-800/50 backdrop-blur-xl flex flex-col group overflow-hidden relative shadow-xl hover:shadow-2xl hover:border-zinc-700/50 transition-all duration-300">
                   <div className={`absolute inset-0 bg-gradient-to-br from-${project.color || 'indigo'}-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
                   
                   <CardHeader className="pb-4 relative z-10">
@@ -443,7 +440,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); toggleFavorite(project.id); }}
-                          className={`h-8 w-8 rounded-full ${project.is_favorite ? 'text-amber-400 hover:text-amber-300 bg-amber-400/10 hover:bg-amber-400/20' : 'text-slate-500 hover:text-white hover:bg-slate-800'} transition-colors`}
+                          className={`h-8 w-8 rounded-full ${project.is_favorite ? 'text-amber-400 hover:text-amber-300 bg-amber-400/10 hover:bg-amber-400/20' : 'text-zinc-500 hover:text-zinc-50 hover:bg-zinc-800'} transition-colors`}
                         >
                           <Star className={`h-4 w-4 ${project.is_favorite ? 'fill-amber-400' : ''}`} />
                         </Button>
@@ -452,7 +449,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); handleAIRefineProject(project.id, project.name); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-cyan-400 hover:bg-cyan-400/10 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-cyan-400 hover:bg-cyan-400/10 transition-colors"
                           title="Refine with AI (Gemini)"
                         >
                           <Wand2 className="h-3.5 w-3.5" />
@@ -462,7 +459,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); handleUpgradeProject(project.id, project.name); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-amber-400 hover:bg-amber-400/10 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-amber-400 hover:bg-amber-400/10 transition-colors"
                           title="Upgrade Compute Tier"
                         >
                           <Zap className="h-3.5 w-3.5" />
@@ -472,7 +469,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); shareProject(project.id, project.name); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-indigo-400 hover:bg-indigo-400/10 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900 transition-colors"
                           title="Share Project"
                         >
                           <Share2 className="h-3.5 w-3.5" />
@@ -482,7 +479,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); renameProject(project.id, project.name); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-zinc-50 hover:bg-zinc-800 transition-colors"
                           title="Rename / Edit Project"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
@@ -491,7 +488,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); toggleArchive(project.id, project.status); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-amber-400 hover:bg-amber-400/10 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-amber-400 hover:bg-amber-400/10 transition-colors"
                           title="Archive/Restore Project"
                         >
                           <Archive className="h-3.5 w-3.5" />
@@ -500,7 +497,7 @@ export default function Projects() {
                           variant="ghost" 
                           size="icon" 
                           onClick={(e) => { e.preventDefault(); deleteProject(project.id); }}
-                          className="h-8 w-8 rounded-full text-slate-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
+                          className="h-8 w-8 rounded-full text-zinc-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
                           title="Delete Project"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -509,22 +506,22 @@ export default function Projects() {
                       </div>
                     </div>
                     <Link to={`/workspace/projects/${project.id}`}>
-                      <h3 className="text-lg font-bold text-slate-200 group-hover:text-white transition-colors line-clamp-1">{project.name}</h3>
+                      <h3 className="text-lg font-bold text-zinc-200 group-hover:text-zinc-50 transition-colors line-clamp-1">{project.name}</h3>
                     </Link>
                   </CardHeader>
                   <CardContent className="flex-1 flex flex-col relative z-10">
-                    <p className="text-sm text-slate-400 mb-6 flex-1 line-clamp-2">{project.description || 'No description provided.'}</p>
+                    <p className="text-sm text-zinc-400 mb-6 flex-1 line-clamp-2">{project.description || 'No description provided.'}</p>
                     
                     <ProjectRoadmapMilestones projectId={project.id} />
 
-                    <div className="flex items-center justify-between text-xs text-slate-500 pt-4 border-t border-slate-800/60 mt-4">
+                    <div className="flex items-center justify-between text-xs text-zinc-500 pt-4 border-t border-zinc-800/60 mt-4">
                       <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {new Date(project.updated_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
                       <div className="flex items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded-md ${project.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'} font-medium`}>
+                        <span className={`px-2 py-0.5 rounded-md ${project.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-zinc-800 text-zinc-400'} font-medium`}>
                           {project.status || 'Active'}
                         </span>
                         <Link to={`/workspace/projects/${project.id}`}>
-                          <Button variant="ghost" size="sm" className="h-6 px-2 text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 ml-2">
+                          <Button variant="ghost" size="sm" className="h-6 px-2 text-zinc-200 hover:text-zinc-200 hover:bg-zinc-900 ml-2">
                             View
                           </Button>
                         </Link>

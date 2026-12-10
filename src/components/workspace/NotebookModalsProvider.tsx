@@ -1,12 +1,5 @@
 import React from "react";
 import { useNotebookModalStore } from "@/stores/notebookModalStore";
-import { SIEMForwarderModal } from "./SIEMForwarderModal";
-import { SemanticMemoryRAGModal } from "./SemanticMemoryRAGModal";
-import { EnterpriseGovernanceModal } from "./EnterpriseGovernanceModal";
-import { CollaborativeCRDTStudio } from "./CollaborativeCRDTStudio";
-import { CRDTTimeTravelModal } from "./CRDTTimeTravelModal";
-import { MicroVMPodManagerModal } from "./MicroVMPodManagerModal";
-import { HybridExecutionGatewayModal, ExecutionEngineType } from "./HybridExecutionGatewayModal";
 import { NotebookReactiveDAGModal } from "./NotebookReactiveDAGModal";
 import { NotebookCodeDoctorDrawer } from "./NotebookCodeDoctorDrawer";
 import { NotebookShortcutsModal } from "./NotebookShortcutsModal";
@@ -14,7 +7,7 @@ import { NotebookSnippetsDrawer } from "./NotebookSnippetsDrawer";
 import { NotebookVariableInspectorModal } from "./NotebookVariableInspectorModal";
 import { Cell } from "@/stores/workspaceStore";
 import { toast } from "sonner";
-import { ShieldCheck, Lock, ExternalLink, X } from "lucide-react";
+import { ShieldCheck, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface NotebookModalsProviderProps {
@@ -23,28 +16,19 @@ interface NotebookModalsProviderProps {
   selectedDataset: any;
   kernelVariables: Record<string, any>;
   activeFocusedCellId: string | null;
-  hybridComputeEngine: ExecutionEngineType;
-  setHybridComputeEngine: (engine: ExecutionEngineType) => void;
   updateCellCode: (cellId: string, code: string) => void;
   updateCellType: (cellId: string, type: "python" | "sql" | "markdown") => void;
   executeCell: (cellId: string) => Promise<void>;
-  updateNotebooksWithUndo: (newNbs: any[]) => void;
-  notebooks: any[];
 }
 
 export function NotebookModalsProvider({
-  activeNbId,
   cells,
   selectedDataset,
   kernelVariables,
   activeFocusedCellId,
-  hybridComputeEngine,
-  setHybridComputeEngine,
   updateCellCode,
   updateCellType,
   executeCell,
-  updateNotebooksWithUndo,
-  notebooks,
 }: NotebookModalsProviderProps) {
   const modalStore = useNotebookModalStore();
 
@@ -56,13 +40,13 @@ export function NotebookModalsProvider({
         onClose={() => modalStore.closeModal("showKeyboardShortcuts")}
       />
 
-      {/* WASM Zero-Trust Policy Modal */}
+      {/* WASM Execution Sandbox Policy Modal */}
       {modalStore.showSandboxPolicyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-xl w-full shadow-2xl relative space-y-5 text-left">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#09090b]/80 backdrop-blur-md p-4 animate-in fade-in">
+          <div className="bg-[#111114] border border-zinc-800 rounded-3xl p-6 max-w-xl w-full shadow-2xl relative space-y-5 text-left">
             <button
               onClick={() => modalStore.closeModal("showSandboxPolicyModal")}
-              className="absolute top-5 right-5 text-slate-400 hover:text-white"
+              className="absolute top-5 right-5 text-zinc-400 hover:text-zinc-50"
             >
               <X className="h-5 w-5" />
             </button>
@@ -71,11 +55,11 @@ export function NotebookModalsProvider({
                 <ShieldCheck className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-white">Pyodide WASM Zero-Trust Execution Sandbox</h3>
-                <p className="text-xs text-slate-400 font-mono">Isolated WebAssembly Runtime Security Policy</p>
+                <h3 className="text-lg font-bold text-zinc-50">Pyodide WASM Execution Sandbox</h3>
+                <p className="text-xs text-zinc-400 font-mono">Isolated WebAssembly Runtime Security Policy</p>
               </div>
             </div>
-            <div className="space-y-3 text-xs text-slate-300 bg-slate-950/80 p-4 rounded-2xl border border-slate-800 font-mono leading-relaxed">
+            <div className="space-y-3 text-xs text-zinc-300 bg-[#09090b]/80 p-4 rounded-2xl border border-zinc-800 font-mono leading-relaxed">
               <div className="flex items-start gap-2">
                 <Lock className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>Blocked: Network sockets (`socket`, `urllib`), subprocess spawns, and filesystem write access.</span>
@@ -96,35 +80,6 @@ export function NotebookModalsProvider({
           </div>
         </div>
       )}
-
-      {/* CRDT Collaborative Studio */}
-      <CollaborativeCRDTStudio
-        isOpen={modalStore.showCRDTStudioModal}
-        onClose={() => modalStore.closeModal("showCRDTStudioModal")}
-        notebookTitle={activeNbId}
-        cells={cells}
-      />
-
-      {/* CRDT Write-Ahead Log Time Travel Modal */}
-      <CRDTTimeTravelModal
-        isOpen={modalStore.showTimeTravelModal}
-        onClose={() => modalStore.closeModal("showTimeTravelModal")}
-        docId={`notebook-${activeNbId}`}
-        onRollback={(restoredState) => {
-          if (restoredState && restoredState.cells) {
-            updateNotebooksWithUndo(
-              notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: restoredState.cells } : nb))
-            );
-            toast.success("Successfully rolled back notebook state from CRDT Write-Ahead Log!");
-          }
-        }}
-      />
-
-      {/* MicroVM Pod Manager Modal */}
-      <MicroVMPodManagerModal
-        isOpen={modalStore.showMicroVMModal}
-        onClose={() => modalStore.closeModal("showMicroVMModal")}
-      />
 
       {/* Data Science Recipes / Snippets Drawer */}
       <NotebookSnippetsDrawer
@@ -158,19 +113,6 @@ export function NotebookModalsProvider({
         selectedDataset={selectedDataset}
       />
 
-      {/* Hybrid Execution Gateway Modal */}
-      <HybridExecutionGatewayModal
-        isOpen={modalStore.showHybridComputeModal}
-        onClose={() => modalStore.closeModal("showHybridComputeModal")}
-        currentEngine={hybridComputeEngine}
-        onSelectEngine={(engine) => {
-          setHybridComputeEngine(engine);
-          toast.success(`Active compute route switched to ${engine.toUpperCase()}`);
-        }}
-        datasetSizeMb={(selectedDataset as any)?.size_bytes ? (selectedDataset as any).size_bytes / (1024 * 1024) : 142.5}
-        activeDatasetName={selectedDataset?.name || "Active In-Memory DataFrame"}
-      />
-
       {/* Reactive DAG Lineage Modal */}
       <NotebookReactiveDAGModal
         isOpen={modalStore.showReactiveDAGModal}
@@ -185,49 +127,6 @@ export function NotebookModalsProvider({
               await executeCell(cId);
             }
           })();
-        }}
-      />
-
-      {/* Enterprise Governance & RBAC Modal */}
-      <EnterpriseGovernanceModal
-        isOpen={modalStore.showEnterpriseGovernanceModal}
-        onClose={() => modalStore.closeModal("showEnterpriseGovernanceModal")}
-        userRole="Lead Data Scientist"
-        onOpenSiem={() => {
-          modalStore.closeModal("showEnterpriseGovernanceModal");
-          modalStore.openModal("showSIEMModal");
-        }}
-        activeDatasetColumns={
-          (selectedDataset as any)?.columns?.map((c: any) => (typeof c === "string" ? c : c.name)) || [
-            "user_id",
-            "full_name",
-            "email_address",
-            "credit_card_hash",
-            "salary_usd",
-            "revenue_q3",
-            "country_code",
-          ]
-        }
-      />
-
-      {/* SIEM Forwarder Modal */}
-      <SIEMForwarderModal
-        isOpen={modalStore.showSIEMModal}
-        onClose={() => modalStore.closeModal("showSIEMModal")}
-      />
-
-      {/* Semantic Memory & Organizational RAG Modal */}
-      <SemanticMemoryRAGModal
-        isOpen={modalStore.showSemanticRAGModal}
-        onClose={() => modalStore.closeModal("showSemanticRAGModal")}
-        onInsertSqlToActiveCell={(sql) => {
-          if (modalStore.targetCellId) {
-            updateCellCode(modalStore.targetCellId, sql);
-            updateCellType(modalStore.targetCellId, "sql");
-          } else if (cells.length > 0) {
-            updateCellCode(cells[0].id, sql);
-            updateCellType(cells[0].id, "sql");
-          }
         }}
       />
 

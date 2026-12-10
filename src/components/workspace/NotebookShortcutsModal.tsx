@@ -209,31 +209,31 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
-            className="max-w-3xl w-full bg-slate-900 border border-slate-800 text-slate-100 p-0 overflow-hidden shadow-2xl rounded-2xl relative"
+            className="max-w-3xl w-full bg-[#111114] border border-zinc-800 text-zinc-100 p-0 overflow-hidden shadow-2xl rounded-2xl relative"
           >
             {/* Close button */}
             <button
               onClick={onClose}
-              className="absolute top-5 right-5 p-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-slate-400 hover:text-white hover:bg-slate-800 transition-colors z-10"
+              className="absolute top-5 right-5 p-1.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 transition-colors z-10"
               title="Close"
             >
               <X className="h-4 w-4" />
             </button>
 
             {/* Header */}
-            <div className="p-6 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
+            <div className="p-6 border-b border-zinc-800 bg-[#09090b]/80 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
                   <Keyboard className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
                     Jupyter IDE Keyboard Shortcuts
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-normal flex items-center gap-1">
                       <Sparkles className="h-3 w-3" /> Standard Jupyter & Chords
                     </span>
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     Execute code, navigate cells, and orchestrate analysis pipelines without leaving the keyboard.
                   </p>
                 </div>
@@ -241,14 +241,14 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
             </div>
 
             {/* Search & Category Filter */}
-            <div className="p-4 bg-slate-900/60 border-b border-slate-800 space-y-3">
+            <div className="p-4 bg-[#111114] border-b border-zinc-800 space-y-3">
               <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-zinc-500" />
                 <Input
                   placeholder="Search shortcuts (e.g. 'insert above', 'Shift+Enter', 'markdown')..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 h-9 text-xs bg-slate-950 border-slate-800 rounded-xl focus:border-amber-500"
+                  className="pl-9 h-9 text-xs bg-[#09090b] border-zinc-800 rounded-xl focus:border-amber-500"
                 />
               </div>
 
@@ -260,7 +260,7 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                       selectedCategory === cat
                         ? "bg-amber-500 text-slate-950 shadow-sm"
-                        : "bg-slate-950 text-slate-400 hover:text-white border border-slate-800"
+                        : "bg-[#09090b] text-zinc-400 hover:text-zinc-50 border border-zinc-800"
                     }`}
                   >
                     {cat}
@@ -272,7 +272,7 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
             {/* Shortcuts Table */}
             <div className="p-4 max-h-[420px] overflow-y-auto custom-scrollbar space-y-2">
               {filteredShortcuts.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 text-xs">
+                <div className="p-8 text-center text-zinc-500 text-xs">
                   No shortcuts found matching &quot;{search}&quot;.
                 </div>
               ) : (
@@ -280,24 +280,24 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
                   {filteredShortcuts.map((item, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-850 hover:border-amber-500/30 transition-all gap-3"
+                      className="flex items-start justify-between p-3 rounded-xl bg-[#09090b]/70 border border-zinc-800 hover:border-amber-500/30 transition-all gap-3"
                     >
                       <div className="space-y-1 flex-1 min-w-0">
-                        <p className="text-xs text-slate-200 font-medium leading-snug">
+                        <p className="text-xs text-zinc-200 font-medium leading-snug">
                           {item.description}
                         </p>
                         <div className="flex items-center gap-2">
-                          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
+                          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#111114] border border-zinc-800 text-zinc-400">
                             {item.category}
                           </span>
                           {item.mode && (
                             <span
                               className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${
                                 item.mode === "Command"
-                                  ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/20"
+                                  ? "bg-zinc-900 text-zinc-200 border-zinc-700"
                                   : item.mode === "Edit"
                                   ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                                  : "bg-slate-800 text-slate-300 border-slate-700"
+                                  : "bg-zinc-800 text-zinc-300 border-zinc-700"
                               }`}
                             >
                               {item.mode} Mode
@@ -309,13 +309,13 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
                       <div className="flex items-center gap-1 shrink-0">
                         {item.keys.map((k, kIdx) =>
                           k === "or" ? (
-                            <span key={kIdx} className="text-[10px] text-slate-500 font-sans px-0.5">
+                            <span key={kIdx} className="text-[10px] text-zinc-500 font-sans px-0.5">
                               or
                             </span>
                           ) : (
                             <kbd
                               key={kIdx}
-                              className="px-2 py-1 rounded bg-slate-900 border border-slate-750 text-slate-200 font-mono text-[11px] font-bold shadow-sm"
+                              className="px-2 py-1 rounded bg-[#111114] border border-slate-750 text-zinc-200 font-mono text-[11px] font-bold shadow-sm"
                             >
                               {k}
                             </kbd>
@@ -329,15 +329,15 @@ export const NotebookShortcutsModal: React.FC<NotebookShortcutsModalProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <div className="p-4 bg-[#09090b] border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-indigo-400"></span> Command Mode:{" "}
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-900 font-mono text-[10px] text-white">Esc</kbd>
+                  <span className="w-2 h-2 rounded-full bg-zinc-400"></span> Command Mode:{" "}
+                  <kbd className="px-1.5 py-0.5 rounded bg-[#111114] font-mono text-[10px] text-zinc-50">Esc</kbd>
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-emerald-400"></span> Edit Mode:{" "}
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-900 font-mono text-[10px] text-white">Enter</kbd>
+                  <kbd className="px-1.5 py-0.5 rounded bg-[#111114] font-mono text-[10px] text-zinc-50">Enter</kbd>
                 </span>
               </div>
               <Button

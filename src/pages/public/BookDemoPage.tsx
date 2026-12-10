@@ -49,7 +49,7 @@ export default function BookDemoPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#030712] text-white selection:bg-indigo-500/30">
+    <div className="relative min-h-screen bg-[#09090b] text-zinc-50 selection:bg-zinc-800/80">
       <SEOHead
         title="Book an Executive 1-on-1 Demo | Vivexa AI"
         description="Schedule a technical walkthrough with Vivexa's founders. Explore how our autonomous decision intelligence platform fits into your enterprise data architecture."
@@ -66,13 +66,13 @@ export default function BookDemoPage() {
         <main className="pt-28 pb-20 relative z-10 max-w-7xl mx-auto px-6 lg:px-8 space-y-12">
           {/* Header */}
           <div className="text-center max-w-3xl mx-auto space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-bold">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-bold">
               <Calendar className="h-4 w-4" /> Executive Walkthrough
             </div>
             <h1 className="text-4xl sm:text-6xl font-black tracking-tight">
-              Book a <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-400 to-cyan-400">1-on-1 Demo</span>
+              Book a <span className="text-zinc-50">1-on-1 Demo</span>
             </h1>
-            <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+            <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
               Schedule a personalized technical walkthrough with Paras (CEO) or Karunya Sharma (CTO).
             </p>
           </div>
@@ -85,55 +85,55 @@ export default function BookDemoPage() {
                   <div className="h-16 w-16 bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle2 className="h-8 w-8" />
                   </div>
-                  <h3 className="text-2xl font-bold text-white">Demo Scheduled!</h3>
-                  <p className="text-xs text-slate-300 max-w-md mx-auto">
-                    Thank you, {formData.fullName}. A calendar invitation has been dispatched to <span className="text-indigo-400 font-bold">{formData.workEmail}</span> for {formData.preferredDate} at {formData.preferredTime}.
+                  <h3 className="text-2xl font-bold text-zinc-50">Demo Scheduled!</h3>
+                  <p className="text-xs text-zinc-300 max-w-md mx-auto">
+                    Thank you, {formData.fullName}. A calendar invitation has been dispatched to <span className="text-zinc-200 font-bold">{formData.workEmail}</span> for {formData.preferredDate} at {formData.preferredTime}.
                   </p>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Full Name</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Full Name</label>
                       <input
                         type="text"
                         required
                         placeholder="Paras Bishnoi"
                         value={formData.fullName}
                         onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Work Email</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Work Email</label>
                       <input
                         type="email"
                         required
                         placeholder="paras@company.com"
                         value={formData.workEmail}
                         onChange={(e) => setFormData({ ...formData, workEmail: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
                       />
                     </div>
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Company Name</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Company Name</label>
                       <input
                         type="text"
                         placeholder="Acme Enterprises"
                         value={formData.companyName}
                         onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Your Role</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Your Role</label>
                       <select
                         value={formData.jobTitle}
                         onChange={(e) => setFormData({ ...formData, jobTitle: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 focus:outline-none focus:border-zinc-700"
                       >
                         <option value="CTO / CIO / Head of Data">CTO / CIO / Head of Data</option>
                         <option value="Senior Data Scientist">Senior Data Scientist</option>
@@ -146,21 +146,21 @@ export default function BookDemoPage() {
 
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Preferred Date</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Preferred Date</label>
                       <input
                         type="date"
                         value={formData.preferredDate}
                         onChange={(e) => setFormData({ ...formData, preferredDate: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 focus:outline-none focus:border-zinc-700"
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-slate-300 mb-1 block">Preferred Time</label>
+                      <label className="text-xs font-bold text-zinc-300 mb-1 block">Preferred Time</label>
                       <input
                         type="text"
                         value={formData.preferredTime}
                         onChange={(e) => setFormData({ ...formData, preferredTime: e.target.value })}
-                        className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full px-3.5 py-2.5 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-50 focus:outline-none focus:border-zinc-700"
                       />
                     </div>
                   </div>
@@ -168,7 +168,7 @@ export default function BookDemoPage() {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold text-xs rounded-xl shadow-lg transition-colors flex items-center justify-center gap-2"
                     >
                       Confirm Walkthrough <ArrowRight className="h-4 w-4" />
                     </button>
@@ -180,26 +180,26 @@ export default function BookDemoPage() {
             {/* Sidebar info */}
             <div className="space-y-6">
               <div className="enterprise-card rounded-3xl p-6 space-y-4">
-                <div className="text-sm font-bold text-white">What We Cover in the Demo:</div>
-                <div className="space-y-3 text-xs text-slate-300">
+                <div className="text-sm font-bold text-zinc-50">What We Cover in the Demo:</div>
+                <div className="space-y-3 text-xs text-zinc-300">
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="h-4 w-4 text-zinc-200 shrink-0 mt-0.5" />
                     <span>Live multi-table schema inference on your specific industry schemas</span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="h-4 w-4 text-zinc-200 shrink-0 mt-0.5" />
                     <span>Air-gapped VPC and zero data retention deployment options</span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="h-4 w-4 text-zinc-200 shrink-0 mt-0.5" />
                     <span>Custom model fine-tuning and proprietary connector integrations</span>
                   </div>
                 </div>
               </div>
 
-              <div className="p-6 bg-indigo-950/20 border border-indigo-500/20 rounded-3xl space-y-2">
-                <div className="text-xs font-bold text-indigo-300">Direct Founder Access</div>
-                <p className="text-xs text-slate-400 leading-relaxed">
+              <div className="p-6 bg-zinc-800/80 border border-zinc-700 rounded-3xl space-y-2">
+                <div className="text-xs font-bold text-zinc-200">Direct Founder Access</div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
                   You will meet directly with IIT Jodhpur founding researchers to discuss technical architecture, custom SQL/Python plugins, and enterprise security SLAs.
                 </p>
               </div>

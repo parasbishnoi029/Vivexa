@@ -85,17 +85,17 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-6 relative max-h-[85vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+      <div className="bg-[#111114] border border-zinc-800 rounded-3xl max-w-3xl w-full p-6 shadow-2xl space-y-6 relative max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400">
+            <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-white flex items-center gap-2">
+              <h3 className="text-base font-black text-zinc-50 flex items-center gap-2">
                 Semantic Vector RAG Search
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 pgvector cosine similarity search over PDFs, schemas, business glossary, & governance policy.
               </p>
             </div>
@@ -113,7 +113,7 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
               variant="ghost"
               size="icon"
               onClick={onClose}
-              className="h-8 w-8 text-slate-400 hover:text-white"
+              className="h-8 w-8 text-zinc-400 hover:text-zinc-50"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -128,8 +128,8 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
               onClick={() => setCategoryFilter(cat)}
               className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap ${
                 categoryFilter === cat
-                  ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20"
-                  : "bg-slate-950 text-slate-400 border border-slate-800 hover:text-white"
+                  ? "bg-zinc-100 text-zinc-950 shadow-lg"
+                  : "bg-[#09090b] text-zinc-400 border border-zinc-800 hover:text-zinc-50"
               }`}
             >
               {cat}
@@ -140,19 +140,19 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
         {/* Search Input Bar */}
         <form onSubmit={handleSearch} className="flex gap-2">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
             <input
               type="text"
               placeholder="e.g. What is the revenue discount policy for enterprise customers?"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-3 pl-10 pr-4 text-xs text-white focus:outline-none focus:border-indigo-500/50 transition-all"
+              className="w-full bg-[#09090b] border border-zinc-800 rounded-2xl py-3 pl-10 pr-4 text-xs text-zinc-50 focus:outline-none focus:border-zinc-700 transition-all"
             />
           </div>
           <Button
             type="submit"
             disabled={isSearching || !query.trim()}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs px-6 rounded-2xl h-11 gap-2"
+            className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold text-xs px-6 rounded-2xl h-11 gap-2"
           >
             {isSearching ? <Sparkles className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {isSearching ? "Searching..." : "Vector Search"}
@@ -161,40 +161,40 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
 
         {/* Synthesized RAG Grounded Answer */}
         {answer && (
-          <div className="p-5 bg-indigo-950/30 border border-indigo-500/20 rounded-2xl space-y-2">
-            <div className="flex items-center gap-2 text-indigo-400 font-bold text-xs uppercase tracking-wider">
+          <div className="p-5 bg-zinc-800/80 border border-zinc-700 rounded-2xl space-y-2">
+            <div className="flex items-center gap-2 text-zinc-200 font-bold text-xs uppercase tracking-wider">
               <Sparkles className="h-4 w-4" /> Grounded RAG Synthesis
             </div>
-            <p className="text-xs text-slate-200 leading-relaxed font-medium whitespace-pre-wrap">{answer}</p>
+            <p className="text-xs text-zinc-200 leading-relaxed font-medium whitespace-pre-wrap">{answer}</p>
           </div>
         )}
 
         {/* Top Matches Documents */}
         {matches.length > 0 && (
           <div className="space-y-3">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+            <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
               Top Vector Matches ({matches.length})
             </h4>
             <div className="space-y-3">
               {matches.map((m) => (
-                <div key={m.id} className="p-4 bg-slate-950 border border-slate-800/80 rounded-2xl space-y-2">
+                <div key={m.id} className="p-4 bg-[#09090b] border border-zinc-800/80 rounded-2xl space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 font-mono text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200 font-mono text-[10px] font-bold">
                         {m.category}
                       </span>
-                      <h5 className="text-xs font-bold text-white">{m.title}</h5>
+                      <h5 className="text-xs font-bold text-zinc-50">{m.title}</h5>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px] font-bold">
                       {m.similarityScore}% Match
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">{m.content}</p>
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
+                  <p className="text-xs text-zinc-400 leading-relaxed">{m.content}</p>
+                  <div className="flex items-center justify-between text-[10px] text-zinc-500 pt-1">
                     <span>Source: {m.source}</span>
                     <div className="flex gap-1">
                       {m.tags.map(t => (
-                        <span key={t} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-mono">
+                        <span key={t} className="px-1.5 py-0.5 rounded bg-[#111114] border border-zinc-800 text-zinc-400 font-mono">
                           #{t}
                         </span>
                       ))}

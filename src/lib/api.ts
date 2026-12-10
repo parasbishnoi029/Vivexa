@@ -1,11 +1,19 @@
 import axios from 'axios';
+import { useAuthStore } from '@/stores/authStore';
 
 const api = axios.create({
   baseURL: '/api/v1',
   headers: {
     'Content-Type': 'application/json',
-    'Authorization': 'Bearer dev-sandbox-token-789'
   },
+});
+
+api.interceptors.request.use((config) => {
+  const token = useAuthStore.getState().session?.access_token;
+  if (token && config.headers) {
+    config.headers.set('Authorization', `Bearer ${token}`);
+  }
+  return config;
 });
 
 api.interceptors.response.use(

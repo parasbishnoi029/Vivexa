@@ -47,7 +47,7 @@ export default function PrivacyPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#030712] text-slate-100 selection:bg-indigo-500/30">
+    <div className="relative min-h-screen bg-[#09090b] text-zinc-100 selection:bg-zinc-800/80">
       <SEOHead
         title="Privacy Policy & Security | Vivexa AI"
         description="Review Vivexa's comprehensive privacy policy and enterprise security architecture. Read about our zero-training SLA, SOC 2 compliance, and zero data retention models."
@@ -68,12 +68,12 @@ export default function PrivacyPage() {
               <Shield className="h-4 w-4 text-emerald-400" /> Privacy Policy & Trust Center
             </div>
             <h1 className="text-4xl sm:text-5xl font-black tracking-tight">
-              Enterprise Data Privacy & <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400">Zero Retention Guarantees</span>
+              Enterprise Data Privacy & <span className="text-zinc-50">Zero Retention Guarantees</span>
             </h1>
-            <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+            <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
               Vivexa is built from the ground up to protect customer confidentiality. Your datasets, schema metadata, and AI decision outputs are strictly isolated and never sold or used to train foundational AI models.
             </p>
-            <div className="flex items-center justify-center gap-4 text-xs text-slate-500 pt-2 font-mono">
+            <div className="flex items-center justify-center gap-4 text-xs text-zinc-500 pt-2 font-mono">
               <span>Last Updated: August 12, 2026</span>
               <span>•</span>
               <span>SOC 2 Type II & GDPR Verified</span>
@@ -82,25 +82,25 @@ export default function PrivacyPage() {
 
           {/* Compliance Badges Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center space-y-1">
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
               <div className="flex justify-center text-emerald-400 pb-1"><Shield className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-white">SOC 2 Type II</div>
-              <div className="text-[11px] text-slate-400">Audited Security & Availability</div>
+              <div className="text-sm font-bold text-zinc-50">SOC 2 Type II</div>
+              <div className="text-[11px] text-zinc-400">Audited Security & Availability</div>
             </div>
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center space-y-1">
-              <div className="flex justify-center text-indigo-400 pb-1"><Lock className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-white">ISO 27001 Certified</div>
-              <div className="text-[11px] text-slate-400">Information Security Management</div>
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
+              <div className="flex justify-center text-zinc-200 pb-1"><Lock className="h-5 w-5" /></div>
+              <div className="text-sm font-bold text-zinc-50">ISO 27001 Certified</div>
+              <div className="text-[11px] text-zinc-400">Information Security Management</div>
             </div>
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center space-y-1">
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
               <div className="flex justify-center text-cyan-400 pb-1"><Globe2 className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-white">GDPR & CCPA Compliant</div>
-              <div className="text-[11px] text-slate-400">Full Subject Access & Deletion Rights</div>
+              <div className="text-sm font-bold text-zinc-50">GDPR & CCPA Compliant</div>
+              <div className="text-[11px] text-zinc-400">Full Subject Access & Deletion Rights</div>
             </div>
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 text-center space-y-1">
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
               <div className="flex justify-center text-amber-400 pb-1"><Key className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-white">AES-256 / TLS 1.3</div>
-              <div className="text-[11px] text-slate-400">End-to-End Encryption Standard</div>
+              <div className="text-sm font-bold text-zinc-50">AES-256 / TLS 1.3</div>
+              <div className="text-[11px] text-zinc-400">End-to-End Encryption Standard</div>
             </div>
           </div>
 
@@ -108,8 +108,8 @@ export default function PrivacyPage() {
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 pt-4">
             {/* Sidebar Navigation */}
             <aside className="lg:col-span-1 hidden lg:block">
-              <div className="sticky top-28 bg-slate-900/40 border border-slate-800/80 rounded-2xl p-4 space-y-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-3 py-2 border-b border-slate-800/80 mb-2">
+              <div className="sticky top-28 bg-[#111114] border border-zinc-800/80 rounded-2xl p-4 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-3 py-2 border-b border-zinc-800/80 mb-2">
                   Privacy Policy Navigation
                 </div>
                 {sections.map((sec) => (
@@ -119,14 +119,14 @@ export default function PrivacyPage() {
                     className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                       activeTab === sec.id
                         ? "bg-emerald-600/20 text-emerald-300 font-bold border border-emerald-500/30"
-                        : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+                        : "text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/50"
                     }`}
                   >
                     {sec.title}
                   </button>
                 ))}
-                <div className="pt-4 border-t border-slate-800/80 mt-4 px-3 space-y-2">
-                  <span className="text-[10px] text-slate-500 block font-mono">Data Protection Officer</span>
+                <div className="pt-4 border-t border-zinc-800/80 mt-4 px-3 space-y-2">
+                  <span className="text-[10px] text-zinc-500 block font-mono">Data Protection Officer</span>
                   <a
                     href="mailto:privacy@vivexa.ai"
                     className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 font-bold"
@@ -140,31 +140,31 @@ export default function PrivacyPage() {
             {/* Privacy Policy Content */}
             <div className="lg:col-span-3 space-y-12">
               {/* Section 1 */}
-              <section id="sec-1" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-1" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">01</div>
-                  <h2 className="text-xl font-bold text-white">Information We Collect</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Information We Collect</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     Vivexa collects only the data necessary to provide our AI Decision Intelligence Platform services. We classify collected information into three primary categories:
                   </p>
                   <div className="space-y-3">
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
+                    <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
                       <span className="text-xs font-bold text-emerald-400 block">A. Customer Uploaded Datasets & Metadata</span>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-zinc-400">
                         Raw tabular files (CSV, Parquet, Excel, JSON), schema definitions, SQL queries, column distribution profiles, and notebook execution code uploaded directly by users.
                       </p>
                     </div>
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                      <span className="text-xs font-bold text-indigo-400 block">B. Account & Identity Metadata</span>
-                      <p className="text-xs text-slate-400">
+                    <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
+                      <span className="text-xs font-bold text-zinc-200 block">B. Account & Identity Metadata</span>
+                      <p className="text-xs text-zinc-400">
                         User email addresses, full names, corporate domain names, OAuth tokens, role-based access permissions, and single sign-on (SSO) authentication identifiers.
                       </p>
                     </div>
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
+                    <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
                       <span className="text-xs font-bold text-cyan-400 block">C. System Telemetry & Audit Logs</span>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-zinc-400">
                         Agent execution latencies, API request volumes, error tracebacks, user action audit trails, and browser user-agent strings used for security monitoring.
                       </p>
                     </div>
@@ -173,12 +173,12 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 2 */}
-              <section id="sec-2" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-2" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">02</div>
-                  <h2 className="text-xl font-bold text-white">Zero Third-Party Model Training Guarantee</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Zero Third-Party Model Training Guarantee</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-4 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-4 leading-relaxed font-sans">
                   <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-2xl p-5 space-y-2">
                     <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
                       <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Contractual Non-Training Commitment
@@ -194,14 +194,14 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 3 */}
-              <section id="sec-3" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-3" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">03</div>
-                  <h2 className="text-xl font-bold text-white">How We Use Your Information</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">How We Use Your Information</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>We process customer information solely for legitimate enterprise operations, including:</p>
-                  <ul className="list-disc pl-5 space-y-2 text-slate-400">
+                  <ul className="list-disc pl-5 space-y-2 text-zinc-400">
                     <li>Executing automated statistical profiling, outlier detection, and anomaly screening on your datasets.</li>
                     <li>Generating deterministic SQL queries, Python forecasting code, and decision intelligence reports.</li>
                     <li>Maintaining security audit logs and tracking team collaboration activities within workspaces.</li>
@@ -211,72 +211,72 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 4 */}
-              <section id="sec-4" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-4" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">04</div>
-                  <h2 className="text-xl font-bold text-white">Data Isolation, Encryption & Security Standards</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Data Isolation, Encryption & Security Standards</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     Every workspace environment is enforced with multi-layered tenant isolation and strict cryptographic protection:
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                      <span className="text-xs font-bold text-white block">Encryption at Rest</span>
-                      <p className="text-xs text-slate-400">All data stored in Firestore, BigQuery, and Cloud Storage is encrypted using AES-256 keys managed via Google Cloud KMS.</p>
+                    <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
+                      <span className="text-xs font-bold text-zinc-50 block">Encryption at Rest</span>
+                      <p className="text-xs text-zinc-400">All data stored in Firestore, BigQuery, and Cloud Storage is encrypted using AES-256 keys managed via Google Cloud KMS.</p>
                     </div>
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                      <span className="text-xs font-bold text-white block">Encryption in Transit</span>
-                      <p className="text-xs text-slate-400">All browser connections, API endpoints, and microservice RPCs enforce TLS 1.3 with Perfect Forward Secrecy (PFS).</p>
+                    <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
+                      <span className="text-xs font-bold text-zinc-50 block">Encryption in Transit</span>
+                      <p className="text-xs text-zinc-400">All browser connections, API endpoints, and microservice RPCs enforce TLS 1.3 with Perfect Forward Secrecy (PFS).</p>
                     </div>
                   </div>
                 </div>
               </section>
 
               {/* Section 5 */}
-              <section id="sec-5" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-5" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">05</div>
-                  <h2 className="text-xl font-bold text-white">Data Retention & One-Click Workspace Purging</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Data Retention & One-Click Workspace Purging</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     Vivexa provides full data lifecycle management tools directly within workspace settings. Workspace Administrators can configure automated data retention rules or trigger immediate dataset purging:
                   </p>
-                  <div className="bg-slate-950 p-4 rounded-xl border border-rose-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="bg-[#09090b] p-4 rounded-xl border border-rose-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div>
                       <span className="text-xs font-bold text-rose-300 block">Complete Permanent Workspace Wipe</span>
-                      <p className="text-xs text-slate-400">Executing a workspace purge immediately overwrites all associated datasets, vector embeddings, and cached report artifacts within 24 hours across primary and backup storage.</p>
+                      <p className="text-xs text-zinc-400">Executing a workspace purge immediately overwrites all associated datasets, vector embeddings, and cached report artifacts within 24 hours across primary and backup storage.</p>
                     </div>
                   </div>
                 </div>
               </section>
 
               {/* Section 6 */}
-              <section id="sec-6" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-6" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">06</div>
-                  <h2 className="text-xl font-bold text-white">GDPR, CCPA & International Privacy Rights</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">GDPR, CCPA & International Privacy Rights</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     Under applicable data privacy laws (including EU General Data Protection Regulation and California Consumer Privacy Act), you possess the following enforceable data subject rights:
                   </p>
-                  <ul className="list-disc pl-5 space-y-2 text-slate-400">
-                    <li><strong className="text-white">Right to Access & Data Portability:</strong> Export all workspace data, reports, and notebooks in standard JSON, CSV, or Parquet formats at any time.</li>
-                    <li><strong className="text-white">Right to Erasure ("Right to be Forgotten"):</strong> Request full account and workspace record deletion via the platform or by contacting our Data Protection Officer.</li>
-                    <li><strong className="text-white">Right to Rectification:</strong> Modify or update account profile information directly via Settings.</li>
+                  <ul className="list-disc pl-5 space-y-2 text-zinc-400">
+                    <li><strong className="text-zinc-50">Right to Access & Data Portability:</strong> Export all workspace data, reports, and notebooks in standard JSON, CSV, or Parquet formats at any time.</li>
+                    <li><strong className="text-zinc-50">Right to Erasure ("Right to be Forgotten"):</strong> Request full account and workspace record deletion via the platform or by contacting our Data Protection Officer.</li>
+                    <li><strong className="text-zinc-50">Right to Rectification:</strong> Modify or update account profile information directly via Settings.</li>
                   </ul>
                 </div>
               </section>
 
               {/* Section 7 */}
-              <section id="sec-[#7]" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-[#7]" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">07</div>
-                  <h2 className="text-xl font-bold text-white">Cookies & Local Storage Policy</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Cookies & Local Storage Policy</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     Vivexa uses strictly necessary cookies and local storage tokens to maintain authenticated sessions and remember user UI preferences (e.g., dark/light mode toggle).
                   </p>
@@ -287,32 +287,32 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 8 */}
-              <section id="sec-8" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-8" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">08</div>
-                  <h2 className="text-xl font-bold text-white">Vetted Infrastructure & Subprocessors</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Vetted Infrastructure & Subprocessors</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>Vivexa utilizes trusted enterprise cloud infrastructure providers bound by strict Data Processing Agreements (DPAs):</p>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border border-slate-800 rounded-xl overflow-hidden font-mono">
-                      <thead className="bg-slate-950 text-slate-400 uppercase font-bold text-[10px]">
+                    <table className="w-full text-left text-xs border border-zinc-800 rounded-xl overflow-hidden font-mono">
+                      <thead className="bg-[#09090b] text-zinc-400 uppercase font-bold text-[10px]">
                         <tr>
-                          <th className="px-4 py-2.5 border-b border-slate-800">Subprocessor</th>
-                          <th className="px-4 py-2.5 border-b border-slate-800">Purpose</th>
-                          <th className="px-4 py-2.5 border-b border-slate-800">Data Location</th>
+                          <th className="px-4 py-2.5 border-b border-zinc-800">Subprocessor</th>
+                          <th className="px-4 py-2.5 border-b border-zinc-800">Purpose</th>
+                          <th className="px-4 py-2.5 border-b border-zinc-800">Data Location</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800 text-slate-300">
+                      <tbody className="divide-y divide-zinc-800 text-zinc-300">
                         <tr>
-                          <td className="px-4 py-2 font-bold text-white">Google Cloud Platform (GCP)</td>
+                          <td className="px-4 py-2 font-bold text-zinc-50">Google Cloud Platform (GCP)</td>
                           <td className="px-4 py-2">Primary Cloud Host, Firestore & Cloud Run Runtimes</td>
-                          <td className="px-4 py-2 text-slate-400">United States / European Union (Configurable)</td>
+                          <td className="px-4 py-2 text-zinc-400">United States / European Union (Configurable)</td>
                         </tr>
                         <tr>
-                          <td className="px-4 py-2 font-bold text-white">Google Vertex AI / Gemini API</td>
+                          <td className="px-4 py-2 font-bold text-zinc-50">Google Vertex AI / Gemini API</td>
                           <td className="px-4 py-2">Zero-Data-Retention Intelligence Generation</td>
-                          <td className="px-4 py-2 text-slate-400">United States</td>
+                          <td className="px-4 py-2 text-zinc-400">United States</td>
                         </tr>
                       </tbody>
                     </table>
@@ -321,19 +321,19 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 9 */}
-              <section id="sec-9" className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
-                <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+              <section id="sec-9" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+                <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">09</div>
-                  <h2 className="text-xl font-bold text-white">Incident Response & DPO Contact</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Incident Response & DPO Contact</h2>
                 </div>
-                <div className="text-xs sm:text-sm text-slate-300 space-y-3 leading-relaxed font-sans">
+                <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
                     In the event of a verified security incident or unauthorized access to Customer Data, Vivexa will notify affected account administrators within <strong>72 hours</strong> of confirmation in compliance with GDPR regulations.
                   </p>
-                  <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div>
-                      <span className="text-xs font-bold text-white block">Data Protection Officer (DPO)</span>
-                      <span className="text-xs text-slate-400 font-mono">privacy@vivexa.ai • Attn: DPO Compliance Unit</span>
+                      <span className="text-xs font-bold text-zinc-50 block">Data Protection Officer (DPO)</span>
+                      <span className="text-xs text-zinc-400 font-mono">privacy@vivexa.ai • Attn: DPO Compliance Unit</span>
                     </div>
                     <Link
                       to="/terms"

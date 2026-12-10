@@ -26,6 +26,7 @@ import { incrementAiUsage, checkAndConsumeQuota } from "@/lib/telemetry";
 import { triggerQuotaModal } from "@/components/workspace/QuotaLimitModal";
 import { AgentActionVerificationModal, AgentActionProposal } from "@/components/workspace/AgentActionVerificationModal";
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
+import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, AreaChart, Area, PieChart, Pie, Cell, ScatterChart, Scatter
@@ -73,6 +74,7 @@ type Message = {
     expected_roi: string;
     risk_assessment: string;
   };
+  twoStepPipeline?: TwoStepPipelineData;
   timestamp: string;
   pinned?: boolean;
   isStreaming?: boolean;
@@ -113,12 +115,12 @@ function CopilotChart({ chart }: { chart: { title: string; type: string; interpr
   }, [chart.data]);
 
   return (
-    <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+    <div className="mt-4 p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-bold text-indigo-300 flex items-center gap-2">
-          <BarChart3 className="h-4 w-4 text-indigo-400" /> {chart.title || "Dataset Visualization"}
+        <h4 className="text-xs font-bold text-zinc-200 flex items-center gap-2">
+          <BarChart3 className="h-4 w-4 text-zinc-200" /> {chart.title || "Dataset Visualization"}
         </h4>
-        <span className="text-[10px] text-slate-500 uppercase font-semibold">Interactive Recharts</span>
+        <span className="text-[10px] text-zinc-500 uppercase font-semibold">Interactive Recharts</span>
       </div>
 
       <div className="w-full h-[220px] min-h-[220px] pt-2 relative">
@@ -170,8 +172,8 @@ function CopilotChart({ chart }: { chart: { title: string; type: string; interpr
       </div>
 
       {chart.interpretation && (
-        <p className="text-[11px] text-slate-400 italic pt-1 border-t border-slate-800">
-          💡 <span className="font-semibold text-slate-300">Copilot Interpretation:</span> {chart.interpretation}
+        <p className="text-[11px] text-zinc-400 italic pt-1 border-t border-zinc-800">
+          💡 <span className="font-semibold text-zinc-300">Copilot Interpretation:</span> {chart.interpretation}
         </p>
       )}
     </div>
@@ -237,7 +239,7 @@ export default function AIChat() {
   }, [initialQuery]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedModel, setSelectedModel] = useState("gemini-3.1-pro-preview");
+  const [selectedModel, setSelectedModel] = useState("gemini-4-hydrogen");
   const [tokenUsage, setTokenUsage] = useState({ prompt: 1420, completion: 890, total: 2310, cost: "$0.0042" });
 
   // UI Interactive States
@@ -554,6 +556,7 @@ print(df.describe())`,
           context: datasetContext || `Dataset: ${datasetName || 'Enterprise Workspace Dataset'}`,
           conversation_history: messages.map(m => ({ role: m.role, content: m.content })),
           profile: computedProfile,
+          rawRows: computedProfile?.rawSampleRows?.slice(0, 1000),
           model: selectedModel
         })
       });
@@ -616,6 +619,7 @@ print(df.describe())`,
         python_code: generatedPython,
         scores,
         business_impact,
+        twoStepPipeline: data.twoStepPipeline,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isStreaming: true
       };
@@ -714,32 +718,32 @@ print(df.describe())`,
   const generatedChartsList = useMemo(() => messages.flatMap(m => m.charts || []), [messages]);
 
   return (
-    <div className="h-[calc(100vh-7.5rem)] md:h-[calc(100vh-6.5rem)] flex flex-col w-full bg-slate-950 text-slate-100 overflow-hidden font-sans rounded-2xl border border-slate-800/80 shadow-2xl relative">
+    <div className="h-[calc(100vh-7.5rem)] md:h-[calc(100vh-6.5rem)] flex flex-col w-full bg-[#09090b] text-zinc-100 overflow-hidden font-sans rounded-2xl border border-zinc-800/80 shadow-2xl relative">
       {/* 1. FIXED TOP HEADER BAR */}
-      <header className="h-14 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-4 shrink-0 gap-3 z-20">
+      <header className="h-14 bg-[#111114] border-b border-zinc-800 flex items-center justify-between px-4 shrink-0 gap-3 z-20">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => setShowLeftSidebar(!showLeftSidebar)}
-            className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800"
+            className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800"
             title="Toggle Left Workspace History Panel"
           >
             <PanelLeft className="h-4 w-4" />
           </Button>
 
           <div className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.2)]">
+            <div className="h-7 w-7 rounded-lg bg-zinc-800/80 border border-zinc-700 flex items-center justify-center text-zinc-200">
               <Brain className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+              <div className="text-xs font-extrabold text-zinc-50 flex items-center gap-1.5">
                 Enterprise AI Copilot V4.0
                 <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                   Decision Intelligence
                 </span>
               </div>
-              <div className="text-[10px] text-slate-400 truncate max-w-[180px] sm:max-w-[300px]">
+              <div className="text-[10px] text-zinc-400 truncate max-w-[180px] sm:max-w-[300px]">
                 {selectedProject} • {datasetName || 'All Datasets'}
               </div>
             </div>
@@ -754,16 +758,15 @@ print(df.describe())`,
               setSelectedModel(e.target.value);
               toast.info(`Switched Copilot Model to: ${e.target.value}`);
             }}
-            className="bg-slate-950 border border-slate-800 text-xs text-indigo-300 font-semibold rounded-lg h-8 px-2.5 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-200 font-semibold rounded-lg h-8 px-2.5 focus:outline-none focus:border-zinc-700 cursor-pointer"
           >
-            <option value="gemini-3.6-flash">⚡ Gemini 3.6 Flash (Fast Decision)</option>
-            <option value="gemini-3.1-pro-preview">🧠 Gemini 3.1 Pro (Deep Analytics)</option>
-            <option value="gemini-3.1-flash-lite">🚀 Gemini 3.1 Lite (Ultra-Fast)</option>
+            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (2-Step Python + AI)</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast 2-Step)</option>
           </select>
 
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800/80 text-xs">
-            <div className="text-[11px] text-slate-400">
-              Tokens: <span className="text-white font-bold">{tokenUsage.total}</span> (<span className="text-emerald-400 font-bold">{tokenUsage.cost}</span>)
+          <div className="flex items-center gap-2 bg-[#09090b] px-3 py-1 rounded-lg border border-zinc-800/80 text-xs">
+            <div className="text-[11px] text-zinc-400">
+              Tokens: <span className="text-zinc-50 font-bold">{tokenUsage.total}</span> (<span className="text-emerald-400 font-bold">{tokenUsage.cost}</span>)
             </div>
           </div>
         </div>
@@ -809,14 +812,14 @@ print(df.describe())`,
               setConversationId(`conv-${Date.now()}`);
               toast.success("New chat session created.");
             }}
-            className="text-xs text-slate-400 hover:text-white hover:bg-slate-800 h-8 px-2.5"
+            className="text-xs text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 h-8 px-2.5"
           >
             <Plus className="h-3.5 w-3.5 mr-1" /> New Chat
           </Button>
 
           <select
             onChange={e => e.target.value && exportChat(e.target.value as any)}
-            className="bg-slate-950 border border-slate-800 text-xs text-slate-300 rounded-lg h-8 px-2 focus:outline-none focus:border-indigo-500 cursor-pointer hidden sm:block"
+            className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 rounded-lg h-8 px-2 focus:outline-none focus:border-zinc-700 cursor-pointer hidden sm:block"
           >
             <option value="">Export Thread...</option>
             <option value="markdown">Markdown (.md)</option>
@@ -829,7 +832,7 @@ print(df.describe())`,
             variant="ghost"
             size="icon"
             onClick={() => setShowRightSidebar(!showRightSidebar)}
-            className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800"
+            className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800"
             title="Toggle Right Intelligence Panel"
           >
             <PanelRight className="h-4 w-4" />
@@ -846,39 +849,39 @@ print(df.describe())`,
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 280, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              className="bg-slate-900/90 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto"
+              className="bg-[#111114] border-r border-zinc-800 flex flex-col shrink-0 overflow-y-auto"
             >
               {/* Search Conversations */}
-              <div className="p-3 border-b border-slate-800 space-y-2">
+              <div className="p-3 border-b border-zinc-800 space-y-2">
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
                   <Input
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
                     placeholder="Search conversations..."
-                    className="pl-8 bg-slate-950 border-slate-800 text-xs text-white h-8 rounded-lg"
+                    className="pl-8 bg-[#09090b] border-zinc-800 text-xs text-zinc-50 h-8 rounded-lg"
                   />
                 </div>
 
                 {/* Folder & Pinned Filters */}
-                <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1">
+                <div className="flex items-center justify-between text-[10px] text-zinc-400 pt-1">
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => setSelectedFolder("all")}
-                      className={`px-2 py-0.5 rounded font-bold ${selectedFolder === "all" ? "bg-indigo-600 text-white" : "hover:text-slate-200"}`}
+                      className={`px-2 py-0.5 rounded font-bold ${selectedFolder === "all" ? "bg-zinc-100 text-zinc-950" : "hover:text-zinc-200"}`}
                     >
                       All
                     </button>
                     <button
                       onClick={() => setSelectedFolder("retention")}
-                      className={`px-2 py-0.5 rounded font-bold ${selectedFolder === "retention" ? "bg-indigo-600 text-white" : "hover:text-slate-200"}`}
+                      className={`px-2 py-0.5 rounded font-bold ${selectedFolder === "retention" ? "bg-zinc-100 text-zinc-950" : "hover:text-zinc-200"}`}
                     >
                       Retention
                     </button>
                   </div>
                   <button
                     onClick={() => setPinnedOnly(!pinnedOnly)}
-                    className={`flex items-center gap-1 font-bold ${pinnedOnly ? "text-amber-400" : "text-slate-500"}`}
+                    className={`flex items-center gap-1 font-bold ${pinnedOnly ? "text-amber-400" : "text-zinc-500"}`}
                   >
                     <Pin className="h-3 w-3" /> Pinned
                   </button>
@@ -886,18 +889,18 @@ print(df.describe())`,
               </div>
 
               {/* Saved Chat History List */}
-              <div className="p-3 border-b border-slate-800 flex-1 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">Conversation History</span>
+              <div className="p-3 border-b border-zinc-800 flex-1 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-2">Conversation History</span>
                 {filteredConversations.map(c => (
                   <div
                     key={c.id}
                     onClick={() => setConversationId(c.id)}
                     className={`p-2 rounded-xl text-xs cursor-pointer transition-all flex items-center justify-between ${
-                      conversationId === c.id ? 'bg-indigo-600/20 text-white border border-indigo-500/30' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      conversationId === c.id ? 'bg-zinc-800/80 text-zinc-50 border border-zinc-700' : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
                     }`}
                   >
                     <div className="truncate flex items-center gap-2">
-                      <MessageSquare className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                      <MessageSquare className="h-3.5 w-3.5 text-zinc-200 shrink-0" />
                       <span className="truncate font-medium">{c.title}</span>
                     </div>
                     {c.pinned && <Pin className="h-3 w-3 text-amber-400 shrink-0" />}
@@ -906,22 +909,22 @@ print(df.describe())`,
               </div>
 
               {/* Attached Datasets */}
-              <div className="p-3 border-b border-slate-800 space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Active Workspace Datasets</span>
+              <div className="p-3 border-b border-zinc-800 space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Active Workspace Datasets</span>
                 <div className="space-y-1.5">
                   {availableDatasets.map((ds) => (
                     <div
                       key={ds.id}
                       onClick={() => { setSelectedDataset(ds); setDatasetName(ds.name); setAttachedDatasetName(ds.name); }}
                       className={`p-2 rounded-xl border text-xs cursor-pointer transition-all ${
-                        selectedDataset?.id === ds.id ? 'bg-indigo-600/15 border-indigo-500/40 text-white' : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
+                        selectedDataset?.id === ds.id ? 'bg-zinc-900 border-zinc-700 text-zinc-50' : 'bg-[#09090b]/60 border-zinc-800 text-zinc-400 hover:border-zinc-700'
                       }`}
                     >
-                      <div className="font-semibold text-slate-200 truncate flex items-center gap-1.5">
+                      <div className="font-semibold text-zinc-200 truncate flex items-center gap-1.5">
                         <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         <span className="truncate">{ds.name}</span>
                       </div>
-                      <div className="text-[10px] text-slate-500 mt-0.5 flex justify-between">
+                      <div className="text-[10px] text-zinc-500 mt-0.5 flex justify-between">
                         <span>{ds.rows || 14500} rows</span>
                         <span>{ds.cols || 24} cols</span>
                       </div>
@@ -932,14 +935,14 @@ print(df.describe())`,
 
               {/* Notebook & Report Links */}
               <div className="p-3 text-xs space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Quick Links</span>
-                <a href="/workspace/notebooks" className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-indigo-500/30">
-                  <span className="flex items-center gap-1.5"><TerminalSquare className="h-3.5 w-3.5 text-purple-400" /> Open Notebook Kernel</span>
-                  <ExternalLink className="h-3 w-3 text-slate-500" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">Quick Links</span>
+                <a href="/workspace/notebooks" className="flex items-center justify-between p-2 rounded-lg bg-[#09090b] border border-zinc-800 text-zinc-300 hover:text-zinc-50 hover:border-zinc-700">
+                  <span className="flex items-center gap-1.5"><TerminalSquare className="h-3.5 w-3.5 text-zinc-200" /> Open Notebook Kernel</span>
+                  <ExternalLink className="h-3 w-3 text-zinc-500" />
                 </a>
-                <a href="/workspace/reports" className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-indigo-500/30">
+                <a href="/workspace/reports" className="flex items-center justify-between p-2 rounded-lg bg-[#09090b] border border-zinc-800 text-zinc-300 hover:text-zinc-50 hover:border-zinc-700">
                   <span className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5 text-emerald-400" /> Executive Reports Hub</span>
-                  <ExternalLink className="h-3 w-3 text-slate-500" />
+                  <ExternalLink className="h-3 w-3 text-zinc-500" />
                 </a>
               </div>
             </motion.div>
@@ -947,7 +950,7 @@ print(df.describe())`,
         </AnimatePresence>
 
         {/* CENTER MAIN CHAT AREA */}
-        <div className="flex-1 min-w-0 flex flex-col bg-slate-950 overflow-hidden relative h-full">
+        <div className="flex-1 min-w-0 flex flex-col bg-[#09090b] overflow-hidden relative h-full">
           {/* SCROLLABLE CONVERSATION THREAD */}
           <div
             ref={scrollRef}
@@ -970,32 +973,32 @@ print(df.describe())`,
                     {/* Role Avatar */}
                     <div className={`h-9 w-9 shrink-0 rounded-xl flex items-center justify-center shadow-lg ${
                       isUser
-                        ? 'bg-slate-800 border border-slate-700 text-slate-200'
+                        ? 'bg-zinc-800 border border-zinc-700 text-zinc-200'
                         : isError
                         ? 'bg-rose-950 border border-rose-800 text-rose-400'
-                        : 'bg-indigo-600 border border-indigo-500 text-white shadow-[0_0_15px_rgba(99,102,241,0.3)]'
+                        : 'bg-zinc-100 text-zinc-950 border border-zinc-700'
                     }`}>
                       {isUser ? <User className="h-4 w-4" /> : isError ? <AlertTriangle className="h-4 w-4" /> : <Brain className="h-4 w-4" />}
                     </div>
 
                     {/* Bubble Content Area */}
-                    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} max-w-[92%] md:max-w-[85%]`}>
+                    <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}max-w-[92%] md:max-w-[85%]`}>
                       <div className={`p-4 md:p-5 rounded-2xl ${
                         isUser
-                          ? 'bg-slate-800 text-slate-100 rounded-tr-sm border border-slate-700/80 shadow-md'
+                          ? 'bg-zinc-800 text-zinc-100 rounded-tr-sm border border-zinc-700/80 shadow-md'
                           : isError
                           ? 'bg-rose-950/40 text-rose-200 border border-rose-800/80 rounded-tl-sm'
-                          : 'bg-slate-900/90 text-slate-200 rounded-tl-sm border border-slate-800 shadow-xl'
+                          : 'bg-[#111114] text-zinc-200 rounded-tl-sm border border-zinc-800 shadow-xl'
                       }`}>
                         {/* Header Controls for AI Bubble */}
                         {!isUser && (
-                          <div className="flex flex-wrap items-center justify-between border-b border-slate-800/80 pb-2.5 mb-3 text-[11px] text-slate-400 gap-2">
+                          <div className="flex flex-wrap items-center justify-between border-b border-zinc-800/80 pb-2.5 mb-3 text-[11px] text-zinc-400 gap-2">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-indigo-400 flex items-center gap-1.5">
+                              <span className="font-bold text-zinc-200 flex items-center gap-1.5">
                                 <Sparkles className="h-3.5 w-3.5" /> Senior Data Scientist
                               </span>
                               {msg.intent && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700 flex items-center gap-1">
                                   <Zap className="h-2.5 w-2.5 text-amber-400" /> {msg.intent}
                                 </span>
                               )}
@@ -1008,7 +1011,7 @@ print(df.describe())`,
                               )}
                               <button
                                 onClick={() => setCollapsedMsgMap(prev => ({ ...prev, [msg.id]: !prev[msg.id] }))}
-                                className="hover:text-white transition-colors"
+                                className="hover:text-zinc-50 transition-colors"
                                 title="Toggle Collapse Section"
                               >
                                 {isCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
@@ -1018,7 +1021,7 @@ print(df.describe())`,
                                   navigator.clipboard.writeText(msg.content);
                                   toast.success("AI Response copied to clipboard!");
                                 }}
-                                className="hover:text-white transition-colors"
+                                className="hover:text-zinc-50 transition-colors"
                                 title="Copy Response to Clipboard"
                               >
                                 <Copy className="h-3.5 w-3.5" />
@@ -1042,22 +1045,22 @@ print(df.describe())`,
                           <>
                             {/* KPI Scores Header Banner */}
                             {msg.scores && (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 p-3 rounded-xl bg-slate-950 border border-slate-800">
-                                <div className="text-center p-2 rounded bg-slate-900 border border-slate-800">
-                                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Health Score</span>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 p-3 rounded-xl bg-[#09090b] border border-zinc-800">
+                                <div className="text-center p-2 rounded bg-[#111114] border border-zinc-800">
+                                  <span className="text-[9px] uppercase font-bold text-zinc-400 block">Health Score</span>
                                   <span className="text-sm font-extrabold text-emerald-400">{msg.scores.health_score}/100</span>
                                 </div>
-                                <div className="text-center p-2 rounded bg-slate-900 border border-slate-800">
-                                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Data Quality</span>
+                                <div className="text-center p-2 rounded bg-[#111114] border border-zinc-800">
+                                  <span className="text-[9px] uppercase font-bold text-zinc-400 block">Data Quality</span>
                                   <span className="text-sm font-extrabold text-blue-400">{msg.scores.data_quality_score}%</span>
                                 </div>
-                                <div className="text-center p-2 rounded bg-slate-900 border border-slate-800">
-                                  <span className="text-[9px] uppercase font-bold text-slate-400 block">Business Readiness</span>
+                                <div className="text-center p-2 rounded bg-[#111114] border border-zinc-800">
+                                  <span className="text-[9px] uppercase font-bold text-zinc-400 block">Business Readiness</span>
                                   <span className="text-sm font-extrabold text-amber-400">{msg.scores.business_readiness_score}/100</span>
                                 </div>
-                                <div className="text-center p-2 rounded bg-slate-900 border border-slate-800">
-                                  <span className="text-[9px] uppercase font-bold text-slate-400 block">ML Readiness</span>
-                                  <span className="text-sm font-extrabold text-purple-400">{msg.scores.ml_readiness_score}/100</span>
+                                <div className="text-center p-2 rounded bg-[#111114] border border-zinc-800">
+                                  <span className="text-[9px] uppercase font-bold text-zinc-400 block">ML Readiness</span>
+                                  <span className="text-sm font-extrabold text-zinc-200">{msg.scores.ml_readiness_score}/100</span>
                                 </div>
                               </div>
                             )}
@@ -1065,35 +1068,45 @@ print(df.describe())`,
                             {/* Main Message Text */}
                             <div className="prose prose-invert max-w-none text-xs md:text-sm leading-relaxed whitespace-pre-wrap font-sans">
                               <Markdown>{msg.content}</Markdown>
-                              {msg.isStreaming && <span className="inline-block w-2 h-4 ml-1 bg-indigo-400 animate-pulse" />}
+                              {msg.isStreaming && <span className="inline-block w-2 h-4 ml-1 bg-zinc-400 animate-pulse" />}
                             </div>
 
                             {/* Business Executive Impact Card */}
                             {msg.business_impact && (
-                              <div className="mt-4 p-4 rounded-xl bg-indigo-950/30 border border-indigo-500/30 space-y-3">
-                                <h4 className="text-xs font-bold text-indigo-300 flex items-center justify-between uppercase tracking-wider">
-                                  <span className="flex items-center gap-1.5"><Award className="h-4 w-4 text-indigo-400" /> Executive Business Decision Brief</span>
-                                  <span className="bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 px-2 py-0.5 rounded flex items-center gap-1"><ShieldCheck className="h-3 w-3" /> Audit Ready</span>
+                              <div className="mt-4 p-4 rounded-xl bg-zinc-800/80 border border-zinc-700 space-y-3">
+                                <h4 className="text-xs font-bold text-zinc-200 flex items-center justify-between uppercase tracking-wider">
+                                  <span className="flex items-center gap-1.5"><Award className="h-4 w-4 text-zinc-200" /> Executive Business Decision Brief</span>
+                                  <span className="bg-zinc-900 text-zinc-200 border border-zinc-700 px-2 py-0.5 rounded flex items-center gap-1"><ShieldCheck className="h-3 w-3" /> Audit Ready</span>
                                 </h4>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-2 border-t border-indigo-500/20">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-2 border-t border-zinc-700">
                                   <div className="space-y-1">
-                                    <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider">Statistical Evidence</span>
-                                    <p className="text-slate-200">{msg.business_impact.evidence}</p>
+                                    <span className="text-zinc-400 font-bold block text-[10px] uppercase tracking-wider">Statistical Evidence</span>
+                                    <p className="text-zinc-200">{msg.business_impact.evidence}</p>
                                   </div>
                                   <div className="space-y-1">
-                                    <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider">Recommended Action & ROI</span>
+                                    <span className="text-zinc-400 font-bold block text-[10px] uppercase tracking-wider">Recommended Action & ROI</span>
                                     <p className="text-emerald-400 font-bold">{msg.business_impact.recommended_action} <span className="text-emerald-500/70 block font-normal">{msg.business_impact.expected_roi}</span></p>
                                   </div>
                                   <div className="space-y-1">
-                                    <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider flex items-center gap-1"><HelpCircle className="h-3 w-3" /> Agent Assumptions</span>
-                                    <p className="text-slate-300 italic">{msg.business_impact.assumptions}</p>
+                                    <span className="text-zinc-400 font-bold block text-[10px] uppercase tracking-wider flex items-center gap-1"><HelpCircle className="h-3 w-3" /> Agent Assumptions</span>
+                                    <p className="text-zinc-300 italic">{msg.business_impact.assumptions}</p>
                                   </div>
                                   <div className="space-y-1">
-                                    <span className="text-slate-400 font-bold block text-[10px] uppercase tracking-wider flex items-center gap-1"><AlertTriangle className="h-3 w-3 text-amber-400" /> Risk Assessment</span>
+                                    <span className="text-zinc-400 font-bold block text-[10px] uppercase tracking-wider flex items-center gap-1"><AlertTriangle className="h-3 w-3 text-amber-400" /> Risk Assessment</span>
                                     <p className="text-amber-200/80">{msg.business_impact.risk_assessment}</p>
                                   </div>
                                 </div>
                               </div>
+                            )}
+
+                            {/* 2-Step Python -> AI Verification Panel */}
+                            {msg.twoStepPipeline && !msg.isStreaming && (
+                              <TwoStepResultPanel
+                                pipeline={msg.twoStepPipeline}
+                                title="2-Step Verification (Python 3.11 -> Gemini AI)"
+                                compact
+                                className="mt-4"
+                              />
                             )}
 
                             {/* Interactive Recharts Visualizations */}
@@ -1103,24 +1116,24 @@ print(df.describe())`,
 
                             {/* Interactive Data Table Preview */}
                             {msg.tableData && (
-                              <div className="mt-4 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden text-xs">
-                                <div className="bg-slate-900 px-3 py-2 border-b border-slate-800 flex items-center justify-between font-bold text-slate-300">
-                                  <span className="flex items-center gap-1.5"><Table className="h-3.5 w-3.5 text-indigo-400" /> Query Dataset Records</span>
+                              <div className="mt-4 rounded-xl bg-[#09090b] border border-zinc-800 overflow-hidden text-xs">
+                                <div className="bg-[#111114] px-3 py-2 border-b border-zinc-800 flex items-center justify-between font-bold text-zinc-300">
+                                  <span className="flex items-center gap-1.5"><Table className="h-3.5 w-3.5 text-zinc-200" /> Query Dataset Records</span>
                                   <span className="text-[9px] bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded font-mono uppercase tracking-wider">DuckDB WASM Engine</span>
                                   <span className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-mono uppercase tracking-wider">AST-Sandboxed SQL</span>
                                   <span className="text-[9px] bg-rose-500/10 text-rose-400 border border-rose-500/20 px-2 py-0.5 rounded font-mono uppercase tracking-wider">Backend RLS Enforced</span>
-                                  <span className="text-[10px] text-slate-500 font-normal">Showing top rows of {msg.tableData.totalRows} records</span>
+                                  <span className="text-[10px] text-zinc-500 font-normal">Showing top rows of {msg.tableData.totalRows} records</span>
                                 </div>
                                 <div className="max-h-52 overflow-auto">
                                   <table className="w-full text-left border-collapse">
                                     <thead>
-                                      <tr className="bg-slate-900/80 border-b border-slate-800 text-[11px] text-slate-400 font-bold">
+                                      <tr className="bg-[#111114] border-b border-zinc-800 text-[11px] text-zinc-400 font-bold">
                                         {msg.tableData.headers.map((h, i) => <th key={i} className="p-2.5">{h}</th>)}
                                       </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-800/60 text-[11px] text-slate-300 font-mono">
+                                    <tbody className="divide-y divide-zinc-800/60 text-[11px] text-zinc-300 font-mono">
                                       {msg.tableData.rows.map((row, rIdx) => (
-                                        <tr key={rIdx} className="hover:bg-slate-900/40">
+                                        <tr key={rIdx} className="hover:bg-[#111114]">
                                           {row.map((cell, cIdx) => <td key={cIdx} className="p-2.5 whitespace-nowrap">{cell}</td>)}
                                         </tr>
                                       ))}
@@ -1132,8 +1145,8 @@ print(df.describe())`,
 
                             {/* Code Folding Block: Executable SQL */}
                             {msg.sql_code && (
-                              <div className="mt-4 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shadow-lg">
-                                <div className="bg-slate-900 px-3 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-bold">
+                              <div className="mt-4 rounded-xl bg-[#09090b] border border-zinc-800 overflow-hidden shadow-lg">
+                                <div className="bg-[#111114] px-3 py-2.5 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300 font-bold">
                                   <span className="flex items-center gap-1.5"><Database className="h-3.5 w-3.5 text-blue-400" /> Generated SQL (PostgreSQL, Read-Only)</span>
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <Button
@@ -1158,7 +1171,7 @@ print(df.describe())`,
 
                                     <button
                                       onClick={() => setFoldedCodeMap(prev => ({ ...prev, [`sql-${msg.id}`]: !prev[`sql-${msg.id}`] }))}
-                                      className="text-[10px] text-slate-400 hover:text-white px-1.5"
+                                      className="text-[10px] text-zinc-400 hover:text-zinc-50 px-1.5"
                                     >
                                       {foldedCodeMap[`sql-${msg.id}`] ? "Expand" : "Fold"}
                                     </button>
@@ -1166,7 +1179,7 @@ print(df.describe())`,
                                       variant="ghost"
                                       size="sm"
                                       onClick={() => { navigator.clipboard.writeText(msg.sql_code!); toast.success("SQL copied!"); }}
-                                      className="h-6 text-[10px] text-slate-400 hover:text-white px-1.5"
+                                      className="h-6 text-[10px] text-zinc-400 hover:text-zinc-50 px-1.5"
                                     >
                                       <Copy className="h-3 w-3 mr-1" /> Copy
                                     </Button>
@@ -1180,13 +1193,13 @@ print(df.describe())`,
 
                             {/* Code Folding Block: Executable Python */}
                             {msg.python_code && (
-                              <div className="mt-4 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
-                                <div className="bg-slate-900 px-3 py-2 border-b border-slate-800 flex items-center justify-between text-xs text-slate-300 font-bold">
+                              <div className="mt-4 rounded-xl bg-[#09090b] border border-zinc-800 overflow-hidden">
+                                <div className="bg-[#111114] px-3 py-2 border-b border-zinc-800 flex items-center justify-between text-xs text-zinc-300 font-bold">
                                   <span className="flex items-center gap-1.5"><Code className="h-3.5 w-3.5 text-emerald-400" /> Executable Python Script</span>
                                   <div className="flex items-center gap-2">
                                     <button
                                       onClick={() => setFoldedCodeMap(prev => ({ ...prev, [`py-${msg.id}`]: !prev[`py-${msg.id}`] }))}
-                                      className="text-[10px] text-slate-400 hover:text-white"
+                                      className="text-[10px] text-zinc-400 hover:text-zinc-50"
                                     >
                                       {foldedCodeMap[`py-${msg.id}`] ? "Expand Code" : "Fold Code"}
                                     </button>
@@ -1194,7 +1207,7 @@ print(df.describe())`,
                                       variant="ghost"
                                       size="sm"
                                       onClick={() => { navigator.clipboard.writeText(msg.python_code!); toast.success("Python code copied!"); }}
-                                      className="h-6 text-[10px] text-slate-400 hover:text-white"
+                                      className="h-6 text-[10px] text-zinc-400 hover:text-zinc-50"
                                     >
                                       <Copy className="h-3 w-3 mr-1" /> Copy
                                     </Button>
@@ -1209,31 +1222,31 @@ print(df.describe())`,
                             
                             {/* Glass-Box Transparency UI */}
                             {(!isUser && msg.transparencyScore) ? (
-                              <div className="mt-4 rounded-xl border border-indigo-500/30 bg-indigo-950/20 overflow-hidden">
-                                <div className="bg-indigo-900/40 px-3 py-2 border-b border-indigo-500/20 flex items-center justify-between cursor-pointer" onClick={() => setExpandedTraceMap(prev => ({ ...prev, [`trace-${msg.id}`]: !prev[`trace-${msg.id}`] }))}>
+                              <div className="mt-4 rounded-xl border border-zinc-700 bg-zinc-800/80 overflow-hidden">
+                                <div className="bg-zinc-800/80 px-3 py-2 border-b border-zinc-700 flex items-center justify-between cursor-pointer" onClick={() => setExpandedTraceMap(prev => ({ ...prev, [`trace-${msg.id}`]: !prev[`trace-${msg.id}`] }))}>
                                   <div className="flex items-center gap-2">
-                                    <Eye className="h-4 w-4 text-indigo-400" />
-                                    <span className="text-[11px] font-bold text-indigo-300 uppercase tracking-widest">Glass-Box Reasoning Audit</span>
+                                    <Eye className="h-4 w-4 text-zinc-200" />
+                                    <span className="text-[11px] font-bold text-zinc-200 uppercase tracking-widest">Glass-Box Reasoning Audit</span>
                                   </div>
                                   <div className="flex items-center gap-3">
                                     <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
                                       <CheckCircle2 className="h-3 w-3" /> {msg.transparencyScore}% Confidence
                                     </span>
-                                    {expandedTraceMap[`trace-${msg.id}`] ? <ChevronUp className="h-4 w-4 text-indigo-400" /> : <ChevronDown className="h-4 w-4 text-indigo-400" />}
+                                    {expandedTraceMap[`trace-${msg.id}`] ? <ChevronUp className="h-4 w-4 text-zinc-200" /> : <ChevronDown className="h-4 w-4 text-zinc-200" />}
                                   </div>
                                 </div>
                                 {expandedTraceMap[`trace-${msg.id}`] && (
-                                  <div className="p-3 space-y-3 bg-slate-950/50">
+                                  <div className="p-3 space-y-3 bg-[#09090b]/50">
                                     <div className="space-y-1.5">
-                                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest font-mono">AI Multi-Agent Reasoning Trace:</span>
-                                      <div className="bg-black/50 p-3 rounded-lg border border-slate-800 font-mono text-[10px] text-slate-300 leading-relaxed whitespace-pre-wrap">
+                                      <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest font-mono">AI Multi-Agent Reasoning Trace:</span>
+                                      <div className="bg-black/50 p-3 rounded-lg border border-zinc-800 font-mono text-[10px] text-zinc-300 leading-relaxed whitespace-pre-wrap">
                                         {msg.reasoningTrace || "Agent 1 (SQL Generation): Formulated extraction query.\nAgent 2 (Validation): Verified schema compliance.\nAgent 3 (Review): Evaluated business metric calculations."}
                                       </div>
                                     </div>
                                     {msg.sql_code && (
                                       <div className="space-y-1.5">
-                                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest font-mono">Linked Query Dependency:</span>
-                                        <div className="bg-black/50 p-2 rounded-lg border border-slate-800 font-mono text-[10px] text-slate-400 truncate flex items-center justify-between">
+                                        <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest font-mono">Linked Query Dependency:</span>
+                                        <div className="bg-black/50 p-2 rounded-lg border border-zinc-800 font-mono text-[10px] text-zinc-400 truncate flex items-center justify-between">
                                           <span>{msg.sql_code.split('\n')[0]}...</span>
                                           <Button variant="ghost" size="sm" className="h-5 px-2 text-[9px]" onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(msg.sql_code); toast.success("SQL Trace Copied!"); }}>Copy Full SQL</Button>
                                         </div>
@@ -1246,8 +1259,8 @@ print(df.describe())`,
 
                             {/* Follow-up Action Buttons After Assistant Response */}
                             {!isUser && !msg.isStreaming && (
-                              <div className="mt-4 pt-3 border-t border-slate-800 space-y-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Suggested Analytical Next Steps</span>
+                              <div className="mt-4 pt-3 border-t border-zinc-800 space-y-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Suggested Analytical Next Steps</span>
                                 <div className="flex flex-wrap gap-1.5 text-xs">
                                   {(msg.suggested_next_steps || [
                                     "📊 Generate Dashboard",
@@ -1263,7 +1276,7 @@ print(df.describe())`,
                                     <button
                                       key={aIdx}
                                       onClick={() => handleSend(act)}
-                                      className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-indigo-600/20 hover:text-indigo-300 text-slate-300 border border-slate-800 hover:border-indigo-500/30 text-[11px] transition-all flex items-center gap-1"
+                                      className="px-2.5 py-1 rounded-lg bg-[#09090b] hover:bg-zinc-800/80 hover:text-zinc-200 text-zinc-300 border border-zinc-800 hover:border-zinc-700 text-[11px] transition-all flex items-center gap-1"
                                     >
                                       <Zap className="h-3 w-3 text-amber-400" /> {act}
                                     </button>
@@ -1276,7 +1289,7 @@ print(df.describe())`,
                       </div>
 
                       {/* Message Footer Info */}
-                      <span className="text-[10px] text-slate-500 mt-1 font-medium px-1 flex items-center gap-2">
+                      <span className="text-[10px] text-zinc-500 mt-1 font-medium px-1 flex items-center gap-2">
                         <span>{msg.timestamp}</span>
                         {msg.confidence && <span className="text-emerald-400">({msg.confidence}% confidence)</span>}
                       </span>
@@ -1288,11 +1301,11 @@ print(df.describe())`,
               {/* Streaming Progress Animation */}
               {isStreaming && (
                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex gap-3">
-                  <div className="h-9 w-9 rounded-xl bg-indigo-600 flex items-center justify-center">
-                    <Loader2 className="h-4 w-4 text-white animate-spin" />
+                  <div className="h-9 w-9 rounded-xl bg-zinc-100 text-zinc-950 flex items-center justify-center">
+                    <Loader2 className="h-4 w-4 text-zinc-50 animate-spin" />
                   </div>
-                  <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 text-slate-300 text-xs flex items-center gap-2 shadow-lg">
-                    <Brain className="h-4 w-4 text-indigo-400 animate-pulse" /> Senior Data Science Copilot is computing regression models, statistical bounds, and executive insights...
+                  <div className="p-4 rounded-2xl bg-[#111114] border border-zinc-800 text-zinc-300 text-xs flex items-center gap-2 shadow-lg">
+                    <Brain className="h-4 w-4 text-zinc-200 animate-pulse" /> Senior Data Science Copilot is computing regression models, statistical bounds, and executive insights...
                   </div>
                 </motion.div>
               )}
@@ -1302,7 +1315,7 @@ print(df.describe())`,
             {showUnreadIndicator && (
               <Button
                 onClick={() => scrollToBottom(true)}
-                className="fixed bottom-24 right-8 md:right-80 z-30 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full shadow-2xl text-xs px-4 py-2 flex items-center gap-1.5 animate-bounce"
+                className="fixed bottom-24 right-8 md:right-80 z-30 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-full shadow-2xl text-xs px-4 py-2 flex items-center gap-1.5 animate-bounce"
               >
                 <ChevronDown className="h-4 w-4" /> Jump to Latest
               </Button>
@@ -1310,7 +1323,7 @@ print(df.describe())`,
           </div>
 
           {/* FOLLOW-UP ACTION CHIPS BAR */}
-          <div className="shrink-0 bg-slate-900/90 border-t border-slate-800/80 p-2.5 flex gap-2 overflow-x-auto scrollbar-none z-10">
+          <div className="shrink-0 bg-[#111114] border-t border-zinc-800/80 p-2.5 flex gap-2 overflow-x-auto scrollbar-none z-10">
             {[
               "📊 Generate Interactive Chart",
               "⚡ Generate Optimized SQL Query",
@@ -1322,7 +1335,7 @@ print(df.describe())`,
               <button
                 key={i}
                 onClick={() => handleSend(chip)}
-                className="text-xs font-semibold text-slate-300 bg-slate-950 hover:bg-indigo-600/20 hover:text-indigo-300 border border-slate-800 hover:border-indigo-500/30 px-3 py-1 rounded-full whitespace-nowrap transition-all flex items-center gap-1 shrink-0"
+                className="text-xs font-semibold text-zinc-300 bg-[#09090b] hover:bg-zinc-800/80 hover:text-zinc-200 border border-zinc-800 hover:border-zinc-700 px-3 py-1 rounded-full whitespace-nowrap transition-all flex items-center gap-1 shrink-0"
               >
                 <Zap className="h-3 w-3 text-amber-400" /> {chip}
               </button>
@@ -1330,34 +1343,34 @@ print(df.describe())`,
           </div>
 
           {/* 3. PINNED BOTTOM INPUT AREA */}
-          <div className="shrink-0 bg-slate-900 border-t border-slate-800 p-3 md:p-4 z-10 space-y-2">
+          <div className="shrink-0 bg-[#111114] border-t border-zinc-800 p-3 md:p-4 z-10 space-y-2">
             {/* Attachment Chips Display */}
             {(attachedDatasetName || attachedImage) && (
               <div className="flex items-center gap-2 text-xs">
                 {attachedDatasetName && (
-                  <span className="px-2.5 py-1 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 flex items-center gap-1">
+                  <span className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-700 text-zinc-200 flex items-center gap-1">
                     <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" /> {attachedDatasetName}
-                    <button onClick={() => setAttachedDatasetName(null)} className="ml-1 text-slate-400 hover:text-white"><X className="h-3 w-3" /></button>
+                    <button onClick={() => setAttachedDatasetName(null)} className="ml-1 text-zinc-400 hover:text-zinc-50"><X className="h-3 w-3" /></button>
                   </span>
                 )}
                 {attachedImage && (
-                  <span className="px-2.5 py-1 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 flex items-center gap-1">
+                  <span className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-700 text-zinc-200 flex items-center gap-1">
                     <ImageIcon className="h-3.5 w-3.5 text-blue-400" /> Image Attached
-                    <button onClick={() => setAttachedImage(null)} className="ml-1 text-slate-400 hover:text-white"><X className="h-3 w-3" /></button>
+                    <button onClick={() => setAttachedImage(null)} className="ml-1 text-zinc-400 hover:text-zinc-50"><X className="h-3 w-3" /></button>
                   </span>
                 )}
               </div>
             )}
 
             {/* Input Row */}
-            <div className="flex items-end gap-2 bg-slate-950 p-2 rounded-xl border border-slate-800 focus-within:border-indigo-500 transition-colors">
+            <div className="flex items-end gap-2 bg-[#09090b] p-2 rounded-xl border border-zinc-800 focus-within:border-zinc-700 transition-colors">
               {/* Attachment Buttons */}
               <div className="flex items-center gap-1 pb-1">
                 <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => imageInputRef.current?.click()}
-                  className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg"
+                  className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg"
                   title="Attach Image / Plot"
                 >
                   <Paperclip className="h-4 w-4" />
@@ -1368,7 +1381,7 @@ print(df.describe())`,
                   variant="ghost"
                   size="icon"
                   onClick={toggleVoiceInput}
-                  className={`h-8 w-8 rounded-lg transition-all ${isRecordingVoice ? 'bg-rose-600 text-white animate-pulse' : 'text-slate-400 hover:text-white hover:bg-slate-800'}`}
+                  className={`h-8 w-8 rounded-lg transition-all ${isRecordingVoice ? 'bg-rose-600 text-white animate-pulse' : 'text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800'}`}
                   title="Toggle Voice Input"
                 >
                   {isRecordingVoice ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -1383,7 +1396,7 @@ print(df.describe())`,
                 onKeyDown={handleKeyDown}
                 rows={1}
                 placeholder="Ask your Senior Data Scientist & Business Copilot anything... (Enter = Send, Shift+Enter = New line)"
-                className="flex-1 bg-transparent border-0 text-xs md:text-sm text-white placeholder:text-slate-500 focus:outline-none resize-none min-h-[38px] max-h-32 py-2"
+                className="flex-1 bg-transparent border-0 text-xs md:text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none resize-none min-h-[38px] max-h-32 py-2"
               />
 
               {/* Control Buttons */}
@@ -1399,7 +1412,7 @@ print(df.describe())`,
                   <Button
                     onClick={() => handleSend()}
                     disabled={!input.trim()}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs h-9 px-4 rounded-lg flex items-center gap-1 shadow-lg disabled:opacity-50"
+                    className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 text-xs h-9 px-4 rounded-lg flex items-center gap-1 shadow-lg disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" /> Send
                   </Button>
@@ -1408,7 +1421,7 @@ print(df.describe())`,
             </div>
 
             {/* Bottom Meta & Shortcut Bar */}
-            <div className="flex items-center justify-between text-[10px] text-slate-500 px-1 pt-0.5">
+            <div className="flex items-center justify-between text-[10px] text-zinc-500 px-1 pt-0.5">
               <div className="flex items-center gap-3">
                 <span>Enter = Send</span>
                 <span>Shift+Enter = New Line</span>
@@ -1429,22 +1442,22 @@ print(df.describe())`,
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 300, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              className="bg-slate-900/90 border-l border-slate-800 flex flex-col shrink-0 overflow-y-auto p-3 space-y-4"
+              className="bg-[#111114] border-l border-zinc-800 flex flex-col shrink-0 overflow-y-auto p-3 space-y-4"
             >
               {/* Dataset Details */}
-              <div className="border-b border-slate-800 pb-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Attached Dataset</span>
-                <h4 className="text-xs font-bold text-white truncate">{datasetName || selectedDataset?.name || 'ecommerce_adversarial_test_dataset.csv'}</h4>
+              <div className="border-b border-zinc-800 pb-3">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">Attached Dataset</span>
+                <h4 className="text-xs font-bold text-zinc-50 truncate">{datasetName || selectedDataset?.name || 'ecommerce_adversarial_test_dataset.csv'}</h4>
                 <div className="grid grid-cols-2 gap-2 mt-2">
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800 text-center">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Rows</span>
-                    <span className="text-xs font-extrabold text-white">
+                  <div className="p-2 rounded bg-[#09090b] border border-zinc-800 text-center">
+                    <span className="text-[9px] text-zinc-400 uppercase font-bold block">Rows</span>
+                    <span className="text-xs font-extrabold text-zinc-50">
                       {(selectedDataset?.rows || computedProfile?.totalRows || (datasetName?.toLowerCase().includes('ecommerce') ? 14500 : datasetName?.toLowerCase().includes('sample') ? 200 : 5000)).toLocaleString()}
                     </span>
                   </div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800 text-center">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Columns</span>
-                    <span className="text-xs font-extrabold text-white">
+                  <div className="p-2 rounded bg-[#09090b] border border-zinc-800 text-center">
+                    <span className="text-[9px] text-zinc-400 uppercase font-bold block">Columns</span>
+                    <span className="text-xs font-extrabold text-zinc-50">
                       {selectedDataset?.cols || computedProfile?.totalCols || (datasetName?.toLowerCase().includes('ecommerce') ? 24 : datasetName?.toLowerCase().includes('sample') ? 7 : 12)}
                     </span>
                   </div>
@@ -1452,24 +1465,24 @@ print(df.describe())`,
               </div>
 
               {/* Health Score & Metrics */}
-              <div className="border-b border-slate-800 pb-3 space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Workspace Health Scores</span>
+              <div className="border-b border-zinc-800 pb-3 space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Workspace Health Scores</span>
                 <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between items-center p-2 rounded bg-slate-950">
-                    <span className="text-slate-400">Data Quality Score</span>
+                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
+                    <span className="text-zinc-400">Data Quality Score</span>
                     <span className="font-extrabold text-emerald-400">
                       {computedProfile?.scores?.dataQualityScore || (datasetName?.toLowerCase().includes('ecommerce') ? 92 : 78 + ((datasetName?.length || 5) % 18))}%
                     </span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded bg-slate-950">
-                    <span className="text-slate-400">Business Readiness</span>
+                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
+                    <span className="text-zinc-400">Business Readiness</span>
                     <span className="font-extrabold text-amber-400">
                       {computedProfile?.scores?.businessReadinessScore || (datasetName?.toLowerCase().includes('ecommerce') ? 95 : 82 + ((datasetName?.length || 3) % 15))}/100
                     </span>
                   </div>
-                  <div className="flex justify-between items-center p-2 rounded bg-slate-950">
-                    <span className="text-slate-400">ML Pipeline Readiness</span>
-                    <span className="font-extrabold text-purple-400">
+                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
+                    <span className="text-zinc-400">ML Pipeline Readiness</span>
+                    <span className="font-extrabold text-zinc-200">
                       {computedProfile?.scores?.mlReadinessScore || (datasetName?.toLowerCase().includes('ecommerce') ? 89 : 75 + ((datasetName?.length || 7) % 20))}/100
                     </span>
                   </div>
@@ -1477,21 +1490,21 @@ print(df.describe())`,
               </div>
 
               {/* Project Goal Memory */}
-              <div className="border-b border-slate-800 pb-3 space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Project Objective Memory</span>
-                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1">
-                  <p className="font-semibold text-indigo-400">Business Goal:</p>
-                  <p className="text-[11px] text-slate-400">Reduce Q3 churn by 5% and optimize customer acquisition cost (CAC).</p>
+              <div className="border-b border-zinc-800 pb-3 space-y-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Project Objective Memory</span>
+                <div className="p-2.5 rounded-xl bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 space-y-1">
+                  <p className="font-semibold text-zinc-200">Business Goal:</p>
+                  <p className="text-[11px] text-zinc-400">Reduce Q3 churn by 5% and optimize customer acquisition cost (CAC).</p>
                 </div>
               </div>
 
               {/* Generated SQL Artifacts */}
               {generatedSqlList.length > 0 && (
-                <div className="border-b border-slate-800 pb-3 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Generated SQL Queries ({generatedSqlList.length})</span>
+                <div className="border-b border-zinc-800 pb-3 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Generated SQL Queries ({generatedSqlList.length})</span>
                   <div className="space-y-1 max-h-32 overflow-y-auto">
                     {generatedSqlList.map((sql, idx) => (
-                      <div key={idx} className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono text-blue-300 truncate">
+                      <div key={idx} className="p-2 rounded bg-[#09090b] border border-zinc-800 text-[10px] font-mono text-blue-300 truncate">
                         {sql.slice(0, 60)}...
                       </div>
                     ))}
@@ -1501,11 +1514,11 @@ print(df.describe())`,
 
               {/* Generated Python Artifacts */}
               {generatedPythonList.length > 0 && (
-                <div className="border-b border-slate-800 pb-3 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Generated Python Code ({generatedPythonList.length})</span>
+                <div className="border-b border-zinc-800 pb-3 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Generated Python Code ({generatedPythonList.length})</span>
                   <div className="space-y-1 max-h-32 overflow-y-auto">
                     {generatedPythonList.map((py, idx) => (
-                      <div key={idx} className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono text-emerald-300 truncate">
+                      <div key={idx} className="p-2 rounded bg-[#09090b] border border-zinc-800 text-[10px] font-mono text-emerald-300 truncate">
                         {py.slice(0, 60)}...
                       </div>
                     ))}
@@ -1515,7 +1528,7 @@ print(df.describe())`,
 
               {/* Suggested Prompts */}
               <div className="space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Suggested Questions</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Suggested Questions</span>
                 {[
                   "What is the top feature driving customer churn?",
                   "Generate an executive PowerPoint summary",
@@ -1525,7 +1538,7 @@ print(df.describe())`,
                   <button
                     key={i}
                     onClick={() => handleSend(q)}
-                    className="w-full text-left p-2 rounded-lg bg-slate-950 hover:bg-slate-800 text-[11px] text-slate-300 border border-slate-800 transition-all block truncate"
+                    className="w-full text-left p-2 rounded-lg bg-[#09090b] hover:bg-zinc-800 text-[11px] text-zinc-300 border border-zinc-800 transition-all block truncate"
                   >
                     💡 {q}
                   </button>
@@ -1554,20 +1567,20 @@ print(df.describe())`,
       {/* In-Browser DuckDB-Wasm Slide-over / Modal */}
       <AnimatePresence>
         {isDuckDBWorkbenchOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+          <div className="fixed inset-0 z-50 bg-[#09090b]/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-6xl max-h-[90vh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-y-auto p-6 relative"
+              className="w-full max-w-6xl max-h-[90vh] bg-[#111114] border border-zinc-800 rounded-2xl shadow-2xl overflow-y-auto p-6 relative"
             >
-              <div className="flex items-center justify-between pb-4 border-b border-slate-800 mb-6">
+              <div className="flex items-center justify-between pb-4 border-b border-zinc-800 mb-6">
                 <div>
-                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                  <h2 className="text-xl font-bold text-zinc-50 flex items-center gap-2">
                     <Zap className="h-5 w-5 text-amber-400" />
                     In-Browser DuckDB-Wasm Analytics Engine
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     Zero-egress vectorized OLAP querying running directly inside client WebAssembly memory.
                   </p>
                 </div>
@@ -1575,7 +1588,7 @@ print(df.describe())`,
                   variant="ghost"
                   size="sm"
                   onClick={() => setIsDuckDBWorkbenchOpen(false)}
-                  className="text-slate-400 hover:text-white"
+                  className="text-zinc-400 hover:text-zinc-50"
                 >
                   <X className="h-4 w-4" />
                 </Button>

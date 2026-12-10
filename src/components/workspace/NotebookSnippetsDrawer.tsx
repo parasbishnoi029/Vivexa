@@ -288,42 +288,42 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative">
+      <div className="bg-[#111114] border border-zinc-800 rounded-3xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Header */}
-        <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-[#09090b]/60">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <h3 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                 Data Science Recipes & Snippet Library
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">
                   {NOTEBOOK_RECIPES.length} Pre-built
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-zinc-400">
                 1-click statistical testing, feature engineering, and pushdown SQL templates.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+            className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800 transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Search & Categories */}
-        <div className="p-4 border-b border-slate-800/80 bg-slate-900/40 space-y-3">
+        <div className="p-4 border-b border-zinc-800/80 bg-[#111114] space-y-3">
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-zinc-500" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search recipes by name, keyword, or function (e.g., groupby, t-test, pivot)..."
-              className="h-9 pl-9 text-xs bg-slate-950 border-slate-800 rounded-xl"
+              className="h-9 pl-9 text-xs bg-[#09090b] border-zinc-800 rounded-xl"
             />
           </div>
 
@@ -337,8 +337,8 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
                   onClick={() => setSelectedCat(cat.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all ${
                     isSelected
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "bg-slate-950/80 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800"
+                      ? "bg-zinc-100 text-zinc-950 shadow-sm"
+                      : "bg-[#09090b]/80 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 border border-zinc-800"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -352,14 +352,14 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
         {/* Recipes Grid */}
         <div className="p-4 overflow-y-auto custom-scrollbar space-y-3.5 flex-1">
           {filtered.length === 0 ? (
-            <div className="p-8 text-center text-slate-500 text-xs">
+            <div className="p-8 text-center text-zinc-500 text-xs">
               No matching recipes found. Clear search filters.
             </div>
           ) : (
             filtered.map((item) => (
               <div
                 key={item.id}
-                className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800/80 hover:border-indigo-500/40 transition-all space-y-2.5 group"
+                className="p-4 rounded-2xl bg-[#09090b]/70 border border-zinc-800/80 hover:border-zinc-700 transition-all space-y-2.5 group"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -373,11 +373,11 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
                       >
                         {item.type}
                       </span>
-                      <h4 className="text-sm font-bold text-white group-hover:text-indigo-300 transition-colors">
+                      <h4 className="text-sm font-bold text-zinc-50 group-hover:text-zinc-200 transition-colors">
                         {item.title}
                       </h4>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">{item.desc}</p>
+                    <p className="text-xs text-zinc-400 mt-1">{item.desc}</p>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -389,7 +389,7 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
                       }}
                       size="sm"
                       variant="outline"
-                      className="h-8 px-3 text-xs bg-slate-900 border-slate-700 text-slate-300 hover:text-white rounded-xl"
+                      className="h-8 px-3 text-xs bg-[#111114] border-zinc-700 text-zinc-300 hover:text-zinc-50 rounded-xl"
                     >
                       Insert in Active
                     </Button>
@@ -400,14 +400,14 @@ const NotebookSnippetsDrawerComponent: React.FC<NotebookSnippetsDrawerProps> = (
                         onClose();
                       }}
                       size="sm"
-                      className="h-8 px-3 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl"
+                      className="h-8 px-3 text-xs bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold rounded-xl"
                     >
                       <Plus className="h-3.5 w-3.5 mr-1" /> New Cell
                     </Button>
                   </div>
                 </div>
 
-                <div className="bg-slate-900/80 rounded-xl p-3 border border-slate-800/80 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-32 custom-scrollbar">
+                <div className="bg-[#111114] rounded-xl p-3 border border-zinc-800/80 text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-32 custom-scrollbar">
                   <pre className="whitespace-pre">{item.code}</pre>
                 </div>
               </div>

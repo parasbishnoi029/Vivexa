@@ -103,7 +103,7 @@ export function generateSeedNotifications(userId: string): NotificationItem[] {
       type: "billing_event",
       priority: "medium",
       is_read: false,
-      action_url: "/workspace/billing",
+      action_url: "/workspace/settings",
       created_at: new Date(now.getTime() - 1000 * 60 * 45).toISOString()
     },
     {
@@ -301,10 +301,10 @@ export function getNotificationStyle(type: NotificationType, priority: Notificat
     case 'project_created':
     case 'ai_analysis':
     case 'report_generated':
-      return { bg: 'bg-indigo-500/10 border-indigo-500/30 text-indigo-400', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' };
+      return { bg: 'bg-zinc-800/80 border-zinc-700 text-zinc-300', badge: 'bg-zinc-800/80 text-zinc-300 border-zinc-700' };
     case 'model_trained':
     case 'forecast_completed':
-      return { bg: 'bg-purple-500/10 border-purple-500/30 text-purple-400', badge: 'bg-purple-500/20 text-purple-300 border-purple-500/30' };
+      return { bg: 'bg-zinc-800/80 border-zinc-700 text-zinc-300', badge: 'bg-zinc-800/80 text-zinc-300 border-zinc-700' };
     case 'api_key_created':
     case 'security':
     case 'password_changed':
@@ -315,6 +315,6 @@ export function getNotificationStyle(type: NotificationType, priority: Notificat
     case 'error':
       return { bg: 'bg-rose-500/10 border-rose-500/30 text-rose-400', badge: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
     default:
-      return { bg: 'bg-slate-800 border-slate-700 text-slate-300', badge: 'bg-slate-800 text-slate-300 border-slate-700' };
+      return { bg: 'bg-slate-800 border-zinc-700 text-slate-300', badge: 'bg-slate-800 text-slate-300 border-zinc-700' };
   }
 }

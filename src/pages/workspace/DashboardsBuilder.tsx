@@ -17,12 +17,9 @@ import { jsPDF } from "jspdf";
 import pptxgen from "pptxgenjs";
 import * as XLSX from "xlsx";
 
-import { LineageInspectorModal, LineageTraceData } from "@/components/workspace/LineageInspectorModal";
 import { CustomWidgetModal, CustomWidgetConfig } from "@/components/workspace/CustomWidgetModal";
 import { ChartExpandModal } from "@/components/workspace/ChartExpandModal";
 import { ColumnSelectorModal } from "@/components/workspace/ColumnSelectorModal";
-import { CRDTTimeTravelModal } from "@/components/workspace/CRDTTimeTravelModal";
-import { QueryRouterModal } from "@/components/workspace/QueryRouterModal";
 import { Zap, AlertTriangle } from "lucide-react";
 
 import { 
@@ -92,8 +89,6 @@ export default function DashboardsBuilder() {
   const [nlqFeedback, setNlqFeedback] = useState<{ message: string; confidence: number } | null>(null);
   const [isLiveStreaming, setIsLiveStreaming] = useState<boolean>(false);
   const [isPresentationMode, setIsPresentationMode] = useState<boolean>(false);
-  const [showTimeTravelModal, setShowTimeTravelModal] = useState<boolean>(false);
-  const [showQueryRouterModal, setShowQueryRouterModal] = useState<boolean>(false);
   
   // Filter Slicers State
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
@@ -133,8 +128,6 @@ export default function DashboardsBuilder() {
   const [editingWidget, setEditingWidget] = useState<CustomWidgetConfig | null>(null);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
-  const [isLineageModalOpen, setIsLineageModalOpen] = useState<boolean>(false);
-  const [selectedLineageData, setSelectedLineageData] = useState<LineageTraceData | null>(null);
   const [isColumnSelectorOpen, setIsColumnSelectorOpen] = useState<boolean>(false);
   
   const [expandModalData, setExpandModalData] = useState<{
@@ -597,79 +590,7 @@ export default function DashboardsBuilder() {
     setNlqPrompt("");
   };
 
-  // 12. Lineage Inspection Trigger
-  const openLineageInspector = (
-    chartTitle: string, 
-    chartType: string, 
-    dimension?: string, 
-    measure?: string, 
-    aggregation: string = "SUM"
-  ) => {
-    const activeDatasetMeta = datasetsList.find(d => d.id === selectedDatasetId);
-    const tableName = (activeDatasetMeta?.name || "bi_master_table")
-      .toLowerCase()
-      .replace(/[^a-z0-9_]/g, "_");
-
-    const dim = dimension || primaryDimCol || "product_category";
-    const meas = measure || primaryMeasureCol || "gross_amount_usd";
-
-    const generatedSQL = `-- Compiled Autonomous Semantic Analytical Query
--- Target Engine: DuckDB WASM / PostgreSQL / Snowflake Compatible
-SELECT 
-    ${dim} AS dimension_group,
-    ${aggregation}(${meas}) AS metric_aggregated,
-    COUNT(*) AS record_cardinality,
-    ROUND(${aggregation}(${meas}) / SUM(${aggregation}(${meas})) OVER () * 100, 2) AS pct_of_total
-FROM ${tableName}
-WHERE 1=1
-${Object.entries(activeFilters).map(([k, v]) => `  AND ${k} = '${v}'`).join("\n")}
-GROUP BY ${dim}
-ORDER BY metric_aggregated DESC
-LIMIT 50;`;
-
-    // Map source type to allowed union
-    let mappedSource: "Snowflake" | "PostgreSQL" | "Databricks" | "DuckDB Lakehouse" | "S3 Delta" = "DuckDB Lakehouse";
-    if (activeDatasetMeta?.category === "SaaS") mappedSource = "Snowflake";
-    else if (activeDatasetMeta?.category === "Healthcare") mappedSource = "PostgreSQL";
-    else if (activeDatasetMeta?.category === "Telemetry") mappedSource = "Databricks";
-    else if (activeDatasetMeta?.category === "Supply Chain") mappedSource = "S3 Delta";
-
-    const lineagePayload: LineageTraceData = {
-      chartTitle: chartTitle,
-      chartType: chartType,
-      sourceType: mappedSource,
-      sourceDatabase: "enterprise_dw_gold",
-      sourceTable: tableName,
-      sourceRows: datasetRows.length,
-      lastIngested: isLiveStreaming ? "Real-time Live (WebSocket Stream)" : "August 15, 2026 09:30 UTC",
-      etlModelName: `fct_${tableName}_aggregated`,
-      etlTransforms: [
-        "Column Type Casting & Schema Inferencing",
-        `Categorical Aggregation via ${aggregation}(${meas})`,
-        "Dynamic Window Ratio Calculation",
-        ...(Object.keys(activeFilters).length > 0 ? [`Multi-Dimensional Filter: ${JSON.stringify(activeFilters)}`] : [])
-      ],
-      semanticMetric: `${aggregation} of ${formatColumnTitle(meas)}`,
-      semanticFormula: `${aggregation}(${tableName}.${meas})`,
-      dimensionMapped: dim,
-      measureMapped: meas,
-      compiledSql: generatedSQL,
-      confidenceScore: 99.8,
-      reasoningTrace: [
-        "Identified grain level from primary key and dimensional grouping",
-        "Pushed predicate filters down to execution engine partition",
-        "Applied vectorized WebAssembly aggregation kernel"
-      ],
-      dataFreshness: isLiveStreaming ? "0.0s (Live Telemetry Stream)" : "Cached in WebAssembly Memory",
-      scanVolume: `${(datasetRows.length * 0.12).toFixed(1)} MB`,
-      dataQualityScore: 99.9
-    };
-
-    setSelectedLineageData(lineagePayload);
-    setIsLineageModalOpen(true);
-  };
-
-  // 13. Fullscreen Chart Expand Trigger
+  // 12. Fullscreen Chart Expand Trigger
   const handleExpandChart = (
     title: string, 
     chartType: string, 
@@ -819,14 +740,14 @@ LIMIT 50;`;
   return (
     <div 
       onMouseMove={(e) => updateCursor(e.clientX, e.clientY)}
-      className={`flex flex-col flex-1 min-h-0 bg-slate-950 text-slate-100 font-sans overflow-hidden ${isPresentationMode ? 'fixed inset-0 z-50 bg-slate-950' : ''}`}
+      className={`flex flex-col flex-1 min-h-0 bg-[#09090b] text-zinc-100 font-sans overflow-hidden ${isPresentationMode ? 'fixed inset-0 z-50 bg-[#09090b]' : ''}`}
     >
       <CollaborativeCursorOverlay />
       
       {/* ========================================================================= */}
       {/* 1. TOP HEADER TOOLBAR: Dataset Selector, Controls, Actions */}
       {/* ========================================================================= */}
-      <div className="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur-md px-4 py-2.5 flex flex-col gap-2 shrink-0 z-20">
+      <div className="border-b border-zinc-800/80 bg-[#111114] backdrop-blur-md px-4 py-2.5 flex flex-col gap-2 shrink-0 z-20">
         
         {/* Top Row: Title, Dataset Selector, Sidebar Toggle, Action Buttons */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -839,19 +760,19 @@ LIMIT 50;`;
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               className={`h-8 px-2.5 text-xs font-semibold rounded-xl border transition-all ${
                 isSidebarOpen 
-                  ? "bg-indigo-600/20 border-indigo-500/50 text-indigo-300" 
-                  : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+                  ? "bg-zinc-800/80 border-zinc-700 text-zinc-200" 
+                  : "bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-50"
               }`}
               title="Toggle Semantic Data Layer & Slicers"
             >
-              <Layers className="h-4 w-4 mr-1.5 text-indigo-400" />
+              <Layers className="h-4 w-4 mr-1.5 text-zinc-200" />
               <span>Semantic Layer</span>
             </Button>
 
             <div className="flex items-center gap-2">
-              <div className="h-6 w-px bg-slate-800 hidden sm:block" />
-              <h1 className="text-sm font-black text-white tracking-tight uppercase flex items-center gap-1.5">
-                <BarChart2 className="h-4 w-4 text-indigo-500" />
+              <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
+              <h1 className="text-sm font-black text-zinc-50 tracking-tight uppercase flex items-center gap-1.5">
+                <BarChart2 className="h-4 w-4 text-zinc-200" />
                 <span className="hidden sm:inline">Vivexa</span> BI Studio
               </h1>
             </div>
@@ -873,10 +794,10 @@ LIMIT 50;`;
               className={`h-8 text-xs font-semibold rounded-xl border transition-all ${
                 isLiveStreaming 
                   ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300" 
-                  : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+                  : "bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-50"
               }`}
             >
-              <Activity className={`h-3.5 w-3.5 mr-1.5 ${isLiveStreaming ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
+              <Activity className={`h-3.5 w-3.5 mr-1.5 ${isLiveStreaming ? 'text-emerald-400 animate-pulse' : 'text-zinc-400'}`} />
               <span>{isLiveStreaming ? "Live 2.5s Stream" : "Simulate Stream"}</span>
             </Button>
 
@@ -888,31 +809,11 @@ LIMIT 50;`;
               className={`h-8 text-xs font-semibold rounded-xl border transition-all ${
                 showForecast 
                   ? "bg-amber-500/20 border-amber-500/50 text-amber-300" 
-                  : "bg-slate-900 border-slate-800 text-slate-400 hover:text-white"
+                  : "bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-50"
               }`}
             >
               <Sparkles className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
               <span>{showForecast ? "Forecast On" : "Forecast Off"}</span>
-            </Button>
-
-            {/* Time-Travel WAL */}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowTimeTravelModal(true)}
-              className="h-8 text-xs font-semibold bg-indigo-600/10 border-indigo-500/30 text-indigo-300 hover:bg-indigo-600/20 rounded-xl flex items-center gap-1.5 font-mono"
-            >
-              <History className="h-3.5 w-3.5 text-indigo-400" /> Time-Travel WAL
-            </Button>
-
-            {/* Query Router AST Inspector */}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowQueryRouterModal(true)}
-              className="h-8 text-xs font-semibold bg-cyan-600/10 border-cyan-500/30 text-cyan-300 hover:bg-cyan-600/20 rounded-xl flex items-center gap-1.5 font-mono"
-            >
-              <Zap className="h-3.5 w-3.5 text-cyan-400" /> Query Router
             </Button>
 
             {/* Add Custom Visualization */}
@@ -922,7 +823,7 @@ LIMIT 50;`;
                 setEditingWidget(null);
                 setIsAddWidgetOpen(true);
               }}
-              className="h-8 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md shadow-indigo-600/30 px-3"
+              className="h-8 text-xs font-bold bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl shadow-md px-3"
             >
               <Plus className="h-3.5 w-3.5 mr-1" /> Add Chart
             </Button>
@@ -933,31 +834,31 @@ LIMIT 50;`;
                 size="sm"
                 variant="outline"
                 onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-                className="h-8 text-xs font-semibold bg-slate-900 border-slate-800 text-slate-300 hover:text-white rounded-xl"
+                className="h-8 text-xs font-semibold bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50 rounded-xl"
               >
-                <Download className="h-3.5 w-3.5 mr-1 text-slate-400" />
+                <Download className="h-3.5 w-3.5 mr-1 text-zinc-400" />
                 Export <ChevronDown className="h-3 w-3 ml-1" />
               </Button>
 
               {isExportMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setIsExportMenuOpen(false)} />
-                  <div className="absolute right-0 top-10 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl z-40 p-1.5 space-y-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100">
+                  <div className="absolute right-0 top-10 w-52 bg-[#111114] border border-zinc-800 rounded-xl shadow-2xl z-40 p-1.5 space-y-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100">
                     <button
                       onClick={handleExportPDF}
-                      className="w-full text-left px-2.5 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg flex items-center gap-2"
+                      className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg flex items-center gap-2"
                     >
                       <FileText className="h-3.5 w-3.5 text-rose-400" /> PDF Executive Briefing
                     </button>
                     <button
                       onClick={handleExportPPTX}
-                      className="w-full text-left px-2.5 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg flex items-center gap-2"
+                      className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg flex items-center gap-2"
                     >
                       <Presentation className="h-3.5 w-3.5 text-amber-400" /> PowerPoint (.pptx)
                     </button>
                     <button
                       onClick={handleExportExcel}
-                      className="w-full text-left px-2.5 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg flex items-center gap-2"
+                      className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg flex items-center gap-2"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" /> Excel Workbook (.xlsx)
                     </button>
@@ -966,7 +867,7 @@ LIMIT 50;`;
                         setIsExportMenuOpen(false);
                         handleExportCSV();
                       }}
-                      className="w-full text-left px-2.5 py-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg flex items-center gap-2"
+                      className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-50 hover:bg-zinc-800 rounded-lg flex items-center gap-2"
                     >
                       <Download className="h-3.5 w-3.5 text-blue-400" /> CSV Records
                     </button>
@@ -983,7 +884,7 @@ LIMIT 50;`;
                 setIsPresentationMode(!isPresentationMode);
                 toast(isPresentationMode ? "Exited Fullscreen Presentation Mode" : "Entered Fullscreen Presentation Mode");
               }}
-              className="h-8 text-xs font-semibold bg-slate-900 border-slate-800 text-slate-300 hover:text-white rounded-xl px-2.5"
+              className="h-8 text-xs font-semibold bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50 rounded-xl px-2.5"
               title="Toggle Presentation Mode"
             >
               {isPresentationMode ? <Minimize2 className="h-3.5 w-3.5" /> : <MonitorPlay className="h-3.5 w-3.5" />}
@@ -1000,34 +901,34 @@ LIMIT 50;`;
         />
 
         {/* Third Row: NLQ Semantic Search & Temporal Range Buttons */}
-        <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-800/60 flex-wrap">
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-zinc-800/60 flex-wrap">
           {/* NLQ Bar */}
           <form onSubmit={handleExecuteNLQ} className="flex-1 min-w-[260px] max-w-xl relative flex items-center">
-            <Wand2 className="h-3.5 w-3.5 text-indigo-400 absolute left-3 pointer-events-none" />
+            <Wand2 className="h-3.5 w-3.5 text-zinc-200 absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={nlqPrompt}
               onChange={(e) => setNlqPrompt(e.target.value)}
               placeholder="Ask AI or slice data (e.g., 'switch to ecommerce', 'last 30 days', 'filter Enterprise')..."
-              className="w-full pl-8 pr-8 py-1.5 bg-slate-950/80 border border-slate-800 rounded-xl text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all font-mono"
+              className="w-full pl-8 pr-8 py-1.5 bg-[#09090b]/80 border border-zinc-800 rounded-xl text-xs text-zinc-200 placeholder-slate-500 focus:outline-none focus:border-zinc-700 focus:ring-1 focus:ring-zinc-500/20 transition-all font-mono"
             />
             {nlqPrompt && (
-              <button type="submit" className="absolute right-2 text-indigo-400 hover:text-indigo-300">
+              <button type="submit" className="absolute right-2 text-zinc-200 hover:text-zinc-200">
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}
           </form>
 
           {/* Temporal Range Selector */}
-          <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-xl border border-slate-800">
+          <div className="flex items-center gap-1 bg-[#09090b] p-0.5 rounded-xl border border-zinc-800">
             {["7D", "30D", "90D", "YTD", "ALL"].map(r => (
               <button
                 key={r}
                 onClick={() => setDateRange(r)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                   dateRange === r 
-                    ? "bg-indigo-600 text-white shadow-sm" 
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-zinc-100 text-zinc-950 shadow-sm" 
+                    : "text-zinc-400 hover:text-zinc-50"
                 }`}
               >
                 {r}
@@ -1038,12 +939,12 @@ LIMIT 50;`;
 
         {/* NLQ Feedback Chip */}
         {nlqFeedback && (
-          <div className="flex items-center justify-between bg-indigo-500/10 border border-indigo-500/30 rounded-xl px-3 py-1.5 text-xs text-indigo-200 animate-in fade-in duration-150">
+          <div className="flex items-center justify-between bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-200 animate-in fade-in duration-150">
             <span className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+              <Sparkles className="h-3.5 w-3.5 text-zinc-200 shrink-0" />
               <span>{nlqFeedback.message}</span>
             </span>
-            <span className="text-[10px] font-mono text-indigo-400 bg-indigo-500/20 px-2 py-0.5 rounded">
+            <span className="text-[10px] font-mono text-zinc-200 bg-zinc-800/80 px-2 py-0.5 rounded">
               {nlqFeedback.confidence}% Confidence
             </span>
           </div>
@@ -1099,7 +1000,6 @@ LIMIT 50;`;
             customWidgets={customWidgets}
             filteredRows={filteredRows}
             showForecast={showForecast}
-            onOpenLineage={openLineageInspector}
             onExpandChart={handleExpandChart}
             onToggleDimensionFilter={handleToggleDimensionFilter}
             onEditWidget={(widget) => {
@@ -1163,7 +1063,6 @@ LIMIT 50;`;
         dimensionKey={expandModalData.dimensionKey}
         measureKey={expandModalData.measureKey}
         color={expandModalData.color}
-        onOpenLineage={() => openLineageInspector(expandModalData.title, expandModalData.chartType)}
       />
 
       {/* Modal: Column Selector for Data Grid */}
@@ -1178,25 +1077,25 @@ LIMIT 50;`;
       {/* Modal: Upload Dataset File */}
       {isUploadModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                <Database className="h-4 w-4 text-indigo-400" />
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <h3 className="text-sm font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
+                <Database className="h-4 w-4 text-zinc-200" />
                 Upload Dataset to BI Studio
               </h3>
               <button 
                 onClick={() => setIsUploadModalOpen(false)} 
-                className="text-slate-500 hover:text-white p-1 rounded-lg hover:bg-slate-800"
+                className="text-zinc-500 hover:text-zinc-50 p-1 rounded-lg hover:bg-zinc-800"
               >
                 ×
               </button>
             </div>
 
-            <div className="border-2 border-dashed border-slate-800 hover:border-indigo-500 rounded-xl p-8 text-center space-y-3 cursor-pointer transition-colors">
-              <Database className="h-8 w-8 text-indigo-400 mx-auto animate-bounce" />
+            <div className="border-2 border-dashed border-zinc-800 hover:border-zinc-700 rounded-xl p-8 text-center space-y-3 cursor-pointer transition-colors">
+              <Database className="h-8 w-8 text-zinc-200 mx-auto animate-bounce" />
               <div>
-                <p className="text-xs font-bold text-white">Choose CSV, Excel (.xlsx), or JSON file</p>
-                <p className="text-[10px] text-slate-500 mt-1">Automatic semantic schema discovery and column profiling</p>
+                <p className="text-xs font-bold text-zinc-50">Choose CSV, Excel (.xlsx), or JSON file</p>
+                <p className="text-[10px] text-zinc-500 mt-1">Automatic semantic schema discovery and column profiling</p>
               </div>
               <input 
                 type="file" 
@@ -1227,7 +1126,7 @@ LIMIT 50;`;
                     toast.error("Failed to parse uploaded dataset.");
                   }
                 }}
-                className="text-xs text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer"
+                className="text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-zinc-100 text-zinc-950 file: hover:file:bg-zinc-100 text-zinc-950 cursor-pointer"
               />
             </div>
 
@@ -1236,7 +1135,7 @@ LIMIT 50;`;
                 variant="outline" 
                 size="sm" 
                 onClick={() => setIsUploadModalOpen(false)} 
-                className="bg-slate-950 border-slate-800 text-slate-300"
+                className="bg-[#09090b] border-zinc-800 text-zinc-300"
               >
                 Close
               </Button>
@@ -1244,38 +1143,6 @@ LIMIT 50;`;
           </div>
         </div>
       )}
-
-      {/* Modal: Lineage & Provenance Inspector */}
-      <LineageInspectorModal
-        isOpen={isLineageModalOpen}
-        onClose={() => setIsLineageModalOpen(false)}
-        lineageData={selectedLineageData}
-        onOpenInLakehouse={(sql) => {
-          setIsLineageModalOpen(false);
-          navigate("/workspace/lakehouse");
-          toast.info("Navigated to Lakehouse WASM engine with compiled SQL query.");
-        }}
-      />
-
-      {/* Modal: CRDT Time-Travel & Write-Ahead Log Replay */}
-      <CRDTTimeTravelModal
-        isOpen={showTimeTravelModal}
-        onClose={() => setShowTimeTravelModal(false)}
-        docId={`dashboard-${selectedDatasetId || 'default'}`}
-        onRollback={(restoredState) => {
-          if (restoredState) {
-            toast.success("Synchronized canvas state with CRDT Write-Ahead Log!");
-          }
-        }}
-      />
-
-      {/* Modal: Hybrid Adaptive Query Router Plan Inspector */}
-      <QueryRouterModal
-        isOpen={showQueryRouterModal}
-        onClose={() => setShowQueryRouterModal(false)}
-        datasetName={selectedDatasetId}
-        rowCount={filteredRows.length}
-      />
 
     </div>
   );

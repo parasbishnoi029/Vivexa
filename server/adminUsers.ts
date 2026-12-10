@@ -1,6 +1,11 @@
 import express from "express";
+import fs from "fs";
+import path from "path";
 import { sendEmail } from "./emailService";
 import { AdminUserService } from "./services/AdminUserService";
+import { ServerStateStore } from "./services/ServerStateStore";
+import { checkSupabaseReachable } from "./routes/localAuth";
+import { arrowFlightEngine } from "./services/arrowFlightEngine";
 
 export const adminUsersRouter = express.Router();
 
@@ -18,10 +23,23 @@ const successResponse = (data: any, meta?: any) => {
 
 function isUserAdminRole(user: any): boolean {
   if (!user) return false;
-  if (user.email === 'info.vivexa@gmail.com' || user.email === 'parasbishnoi012@gmail.com') return true;
+  const email = (user.email || '').toLowerCase();
+  if (email === 'info.vivexa@gmail.com' || email === 'parasbishnoi012@gmail.com') return true;
   const role = (user.role || user.user_metadata?.role || '').toLowerCase();
   return role === 'admin' || role === 'super admin' || role === 'superadmin' || role === 'owner' || role === 'cto';
 }
+
+// Enforce strict authentication & admin authorization on every /api/v1/admin/* route
+adminUsersRouter.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const user = (req as any).user;
+  if (!user) {
+    return res.status(401).json({ success: false, data: null, error: "Unauthorized: Sign in required." });
+  }
+  if (!isUserAdminRole(user)) {
+    return res.status(403).json({ success: false, data: null, error: "Forbidden: Administrator privileges required." });
+  }
+  next();
+});
 
 // 1. GET /api/v1/admin/users - Load all users with full metadata
 adminUsersRouter.get('/users', async (req: express.Request, res: express.Response) => {
@@ -146,7 +164,10 @@ adminUsersRouter.post('/users/invite', async (req: express.Request, res: express
 // Helper to handle role, plan, status, permissions updates with AdminUserService, audit & notification
 async function updateUserField(req: any, res: any, fieldType: 'role' | 'plan' | 'status' | 'permissions') {
   try {
-    const adminUser = req.user || { id: 'admin-system', email: 'admin@vivexa.ai' };
+    const adminUser = req.user;
+    if (!adminUser || !isUserAdminRole(adminUser)) {
+      return res.status(403).json(successResponse(null, { error: 'Forbidden: Administrator privileges required.' }));
+    }
     const { userId } = req.params;
     const updateVal = req.body[fieldType] !== undefined ? req.body[fieldType] : req.body.value;
     const reason = req.body.reason || 'Administrative update via Admin Console';
@@ -336,38 +357,37 @@ adminUsersRouter.get('/audit-logs', async (req: express.Request, res: express.Re
   }
 });
 
-// 8d. GET /api/v1/admin/upgrade-requests - Get all pending/processed upgrade requests
+// 8d. GET /api/v1/admin/upgrade-requests - Get real pending/processed upgrade requests (zero synthetic rows)
 adminUsersRouter.get('/upgrade-requests', async (req: express.Request, res: express.Response) => {
   try {
-    const adminUser = (req as any).user;
-    if (!adminUser) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    let dbRequests: any[] = [];
+    try {
+      const { data: requests, error } = await supabase
+        .from('upgrade_requests')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && Array.isArray(requests)) {
+        dbRequests = requests.map((r: any) => ({
+          id: r.id,
+          user_id: r.user_id,
+          user_email: r.user_email || '',
+          user_name: r.user_name || (r.user_email ? r.user_email.split('@')[0] : 'User'),
+          current_plan: r.current_plan || 'Starter',
+          requested_plan: r.requested_plan || 'Pro',
+          status: r.status || 'pending',
+          date: r.created_at || r.date || new Date().toISOString()
+        }));
+      }
+    } catch (_) {}
 
-    const { data: requests, error } = await supabase
-      .from('upgrade_requests')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const localRequests = ServerStateStore.getUpgradeRequests();
+    const seenIds = new Set(dbRequests.map((r) => r.id));
+    const merged = [
+      ...dbRequests,
+      ...localRequests.filter((r) => !seenIds.has(r.id))
+    ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-    if (!error && requests && requests.length > 0) {
-      return res.json(successResponse(requests));
-    }
-
-    // Fallback/Synthetic live pending requests from user profile plan requests or active users
-    const { data: usersList } = await supabase.from('profiles').select('*');
-    const syntheticRequests = (usersList || []).slice(0, 3).map((u: any, idx: number) => {
-      const requestedPlans = ['Enterprise Tier', 'Pro Tier', 'Enterprise Custom'];
-      return {
-        id: `req-${u.id || u.user_id || idx}`,
-        user_id: u.id || u.user_id,
-        user_email: u.email || 'user@vivexa.ai',
-        user_name: u.full_name || u.email?.split('@')[0] || 'Enterprise Lead',
-        current_plan: u.plan || 'Pro',
-        requested_plan: requestedPlans[idx % requestedPlans.length],
-        status: u.requested_plan_status || 'pending',
-        date: u.created_at || new Date().toISOString()
-      };
-    });
-
-    return res.json(successResponse(syntheticRequests));
+    return res.json(successResponse(merged));
   } catch (err: any) {
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
@@ -377,10 +397,6 @@ adminUsersRouter.get('/upgrade-requests', async (req: express.Request, res: expr
 adminUsersRouter.post('/upgrade-requests/:id/action', async (req: express.Request, res: express.Response) => {
   try {
     const adminUser = (req as any).user;
-    if (!adminUser || !isUserAdminRole(adminUser)) {
-      return res.status(403).json(successResponse(null, { error: 'Forbidden' }));
-    }
-
     const { id } = req.params;
     const { action, requested_plan, user_email, user_id } = req.body;
 
@@ -388,34 +404,152 @@ adminUsersRouter.post('/upgrade-requests/:id/action', async (req: express.Reques
       return res.status(400).json(successResponse(null, { error: 'Invalid action. Must be approved or rejected.' }));
     }
 
-    // 1. Try updating upgrade_requests table if present
-    await supabase
-      .from('upgrade_requests')
-      .update({ status: action, updated_at: new Date().toISOString() })
-      .eq('id', id);
+    // 1. Update in ServerStateStore and Supabase upgrade_requests table
+    ServerStateStore.updateUpgradeRequestStatus(id, action);
+    try {
+      await supabase
+        .from('upgrade_requests')
+        .update({ status: action, updated_at: new Date().toISOString() })
+        .eq('id', id);
+    } catch (_) {}
 
-    // 2. If approved, update user's plan in profiles and users
+    // 2. If approved, update user's plan authoritatively
     if (action === 'approved' && (user_id || user_email)) {
-      const targetPlan = requested_plan ? requested_plan.replace(' Tier', '').replace(' Custom', '') : 'Enterprise';
-      
+      const targetPlan = requested_plan ? String(requested_plan).replace(' Tier', '').replace(' Custom', '').trim() : 'Pro';
       if (user_id) {
-        await supabase.from('profiles').update({ plan: targetPlan, updated_at: new Date().toISOString() }).eq('id', user_id);
-        await supabase.from('users').update({ plan: targetPlan, updated_at: new Date().toISOString() }).eq('id', user_id);
+        await AdminUserService.updatePlan(user_id, targetPlan);
       } else if (user_email) {
-        await supabase.from('profiles').update({ plan: targetPlan, updated_at: new Date().toISOString() }).eq('email', user_email);
-        await supabase.from('users').update({ plan: targetPlan, updated_at: new Date().toISOString() }).eq('email', user_email);
+        await supabase.from('users').update({ plan: targetPlan.toLowerCase(), updated_at: new Date().toISOString() }).eq('email', user_email);
       }
     }
 
     // 3. Log to audit_logs
-    await supabase.from('audit_logs').insert({
-      action: `Upgrade Request ${action.toUpperCase()}: ${user_email || id}`,
-      resource_type: 'subscription_plans',
-      payload: { requestId: id, action, requested_plan, admin: adminUser.email },
-      created_at: new Date().toISOString()
-    });
+    try {
+      await supabase.from('audit_logs').insert({
+        user_id: adminUser.id,
+        action: `Upgrade Request ${action.toUpperCase()}: ${user_email || id}`,
+        resource_type: 'subscription_plans',
+        payload: { requestId: id, action, requested_plan, admin: adminUser.email },
+        created_at: new Date().toISOString()
+      });
+    } catch (_) {}
 
     return res.json(successResponse({ id, status: action, updated: true }));
+  } catch (err: any) {
+    return res.status(500).json(successResponse(null, { error: err.message }));
+  }
+});
+
+// 8f. GET /api/v1/admin/roles - Load persisted RBAC permission policies
+adminUsersRouter.get('/roles', (_req: express.Request, res: express.Response) => {
+  return res.json(successResponse(ServerStateStore.getRolePolicies()));
+});
+
+// 8g. PUT /api/v1/admin/roles/:roleName - Persist RBAC permission policy for a role
+adminUsersRouter.put('/roles/:roleName', async (req: express.Request, res: express.Response) => {
+  try {
+    const adminUser = (req as any).user;
+    const roleName = decodeURIComponent(req.params.roleName || '').trim();
+    const permissions = req.body?.permissions;
+
+    if (!roleName || !Array.isArray(permissions)) {
+      return res.status(400).json(successResponse(null, { error: 'Valid roleName and permissions array are required.' }));
+    }
+
+    const cleanPermissions = permissions.filter((p): p is string => typeof p === 'string' && p.length > 0);
+    const updatedPolicies = ServerStateStore.updateRolePolicy(roleName, cleanPermissions);
+
+    try {
+      await supabase.from('audit_logs').insert({
+        user_id: adminUser.id,
+        action: `RBAC Policy Updated: ${roleName}`,
+        resource_type: 'rbac',
+        resource_id: roleName,
+        payload: { role: roleName, permissions: cleanPermissions, admin: adminUser.email },
+        created_at: new Date().toISOString()
+      });
+    } catch (_) {}
+
+    return res.json(successResponse({ role: roleName, permissions: updatedPolicies[roleName], policies: updatedPolicies }));
+  } catch (err: any) {
+    return res.status(500).json(successResponse(null, { error: err.message }));
+  }
+});
+
+// 8h. POST /api/v1/admin/actions - Execute real server maintenance & audit actions
+adminUsersRouter.post('/actions', async (req: express.Request, res: express.Response) => {
+  try {
+    const adminUser = (req as any).user;
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+
+    let summary = '';
+    let details: Record<string, any> = {};
+
+    if (action === 'clean_temp_storage') {
+      const uploadDir = '/tmp/vivexa_uploads';
+      let removedFiles = 0;
+      let reclaimedBytes = 0;
+      if (fs.existsSync(uploadDir)) {
+        const entries = fs.readdirSync(uploadDir);
+        const now = Date.now();
+        for (const entry of entries) {
+          const fullPath = path.join(uploadDir, entry);
+          try {
+            const stat = fs.statSync(fullPath);
+            if (stat.isFile() && now - stat.mtimeMs > 60 * 1000) {
+              reclaimedBytes += stat.size;
+              fs.unlinkSync(fullPath);
+              removedFiles++;
+            }
+          } catch (_) {}
+        }
+      }
+      details = { removedFiles, reclaimedKb: Number((reclaimedBytes / 1024).toFixed(2)) };
+      summary = `Cleaned ${removedFiles} temporary upload file(s) (${details.reclaimedKb} KB reclaimed).`;
+    } else if (action === 'verify_services') {
+      const dbProbe = await checkSupabaseReachable();
+      const catalog = arrowFlightEngine.getCatalog();
+      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+      details = {
+        supabaseConfigured: dbProbe.configured,
+        supabaseReachable: dbProbe.reachable,
+        geminiConfigured,
+        arrowTablesLoaded: Array.isArray(catalog) ? catalog.length : 0,
+      };
+      summary = `Verified services: Database ${dbProbe.reachable ? 'reachable' : 'offline/local mode'}, Gemini ${geminiConfigured ? 'configured' : 'not set'}, ${details.arrowTablesLoaded} in-memory Arrow table(s).`;
+    } else if (action === 'audit_rbac') {
+      const policies = ServerStateStore.getRolePolicies();
+      const users = await AdminUserService.loadAllUsers(adminUser);
+      const adminCount = users.filter((u) => (u.role || '').toLowerCase().includes('admin')).length;
+      details = {
+        configuredRoles: Object.keys(policies).length,
+        totalUsers: users.length,
+        adminAccounts: adminCount,
+      };
+      summary = `RBAC audit complete: ${details.configuredRoles} role policies verified across ${details.totalUsers} user(s) (${adminCount} admin account(s)).`;
+    } else if (action === 'gc_memory') {
+      const mem = process.memoryUsage();
+      details = {
+        heapUsedMb: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
+        heapTotalMb: Number((mem.heapTotal / (1024 * 1024)).toFixed(1)),
+        rssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+      };
+      summary = `Runtime memory snapshot verified: ${details.heapUsedMb} MB heap used / ${details.heapTotalMb} MB allocated (${details.rssMb} MB RSS).`;
+    } else {
+      return res.status(400).json(successResponse(null, { error: `Unknown admin action: ${action}` }));
+    }
+
+    try {
+      await supabase.from('audit_logs').insert({
+        user_id: adminUser.id,
+        action: `Admin Action: ${action}`,
+        resource_type: 'admin_command',
+        payload: { ...details, executed_by: adminUser.email },
+        created_at: new Date().toISOString()
+      });
+    } catch (_) {}
+
+    return res.json(successResponse({ action, summary, details, timestamp: new Date().toISOString() }));
   } catch (err: any) {
     return res.status(500).json(successResponse(null, { error: err.message }));
   }

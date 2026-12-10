@@ -177,44 +177,44 @@ export default function ResetPassword() {
   return (
     <AppBackground>
       <div className="flex flex-col items-center mb-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-400 font-bold text-2xl shadow-inner border border-indigo-500/30 mb-6">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-800/80 text-zinc-200 font-bold text-2xl shadow-inner border border-zinc-700 mb-6">
           V
         </div>
-        <h2 className="text-3xl font-bold tracking-tight text-white mb-2">
+        <h2 className="text-3xl font-bold tracking-tight text-zinc-50 mb-2">
           Update password
         </h2>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-zinc-400">
           Set a secure new password for your Vivexa account.
         </p>
       </div>
 
-      <div className="backdrop-blur-xl bg-slate-900/60 border border-slate-800/60 rounded-2xl shadow-2xl p-8 relative overflow-hidden max-w-md w-full mx-auto">
+      <div className="backdrop-blur-xl bg-[#111114] border border-zinc-800/60 rounded-2xl shadow-2xl p-8 relative overflow-hidden max-w-md w-full mx-auto">
         <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-indigo-500/50 to-transparent" />
 
         {isVerifyingSession ? (
           <div className="flex flex-col items-center justify-center py-10">
-            <Loader2 className="h-8 w-8 text-indigo-400 animate-spin mb-4" />
-            <p className="text-sm text-slate-400">Verifying password reset security token...</p>
+            <Loader2 className="h-8 w-8 text-zinc-200 animate-spin mb-4" />
+            <p className="text-sm text-zinc-400">Verifying password reset security token...</p>
           </div>
         ) : !hasValidSession ? (
           <div className="flex flex-col items-center py-6 text-center">
             <div className="h-14 w-14 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-4 text-amber-400">
               <AlertTriangle className="h-7 w-7" />
             </div>
-            <h3 className="text-xl font-semibold text-white mb-2">Invalid or Expired Link</h3>
-            <p className="text-sm text-slate-400 mb-6 leading-relaxed">
+            <h3 className="text-xl font-semibold text-zinc-50 mb-2">Invalid or Expired Link</h3>
+            <p className="text-sm text-zinc-400 mb-6 leading-relaxed">
               {sessionError || "Your password recovery link is invalid or has expired. Recovery links can only be used once."}
             </p>
             <div className="w-full space-y-3">
               <Link
                 to="/forgot-password"
-                className="w-full flex h-10 items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 transition-all"
+                className="w-full flex h-10 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950 px-4 py-2 text-sm font-medium shadow-sm hover:bg-zinc-200 transition-all"
               >
                 Request new reset link
               </Link>
               <Link
                 to="/login"
-                className="w-full flex h-10 items-center justify-center rounded-lg bg-slate-800 border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-all"
+                className="w-full flex h-10 items-center justify-center rounded-lg bg-zinc-800 border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-700 hover:text-zinc-50 transition-all"
               >
                 Return to sign in
               </Link>
@@ -225,13 +225,13 @@ export default function ResetPassword() {
             <div className="h-14 w-14 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-4 text-emerald-400">
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <h3 className="text-xl font-semibold text-white mb-2">Password Updated!</h3>
-            <p className="text-sm text-slate-400 mb-6">
+            <h3 className="text-xl font-semibold text-zinc-50 mb-2">Password Updated!</h3>
+            <p className="text-sm text-zinc-400 mb-6">
               Your account password has been reset successfully. Redirecting you to sign in...
             </p>
             <Link
               to="/login"
-              className="w-full flex h-10 items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 transition-all"
+              className="w-full flex h-10 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950 px-4 py-2 text-sm font-medium shadow-sm hover:bg-zinc-200 transition-all"
             >
               Sign in now
             </Link>
@@ -245,8 +245,8 @@ export default function ResetPassword() {
             )}
 
             <div className="space-y-2">
-              <label htmlFor="password" className="text-sm font-medium text-slate-300 flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-slate-400" /> New Password
+              <label htmlFor="password" className="text-sm font-medium text-zinc-300 flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 text-zinc-400" /> New Password
               </label>
               <div className="relative">
                 <input
@@ -257,12 +257,12 @@ export default function ResetPassword() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
-                  className="flex h-10 w-full rounded-lg border border-slate-700 bg-slate-950/50 px-3 py-2 pr-10 text-sm text-slate-50 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all"
+                  className="flex h-10 w-full rounded-lg border border-zinc-700 bg-[#09090b]/50 px-3 py-2 pr-10 text-sm text-slate-50 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/20 focus:border-zinc-700 transition-all"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 transition-colors"
+                  className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-200 transition-colors"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -270,8 +270,8 @@ export default function ResetPassword() {
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="confirmPassword" className="text-sm font-medium text-slate-300 flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-slate-400" /> Confirm New Password
+              <label htmlFor="confirmPassword" className="text-sm font-medium text-zinc-300 flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5 text-zinc-400" /> Confirm New Password
               </label>
               <input
                 id="confirmPassword"
@@ -280,14 +280,14 @@ export default function ResetPassword() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter new password"
-                className="flex h-10 w-full rounded-lg border border-slate-700 bg-slate-950/50 px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all"
+                className="flex h-10 w-full rounded-lg border border-zinc-700 bg-[#09090b]/50 px-3 py-2 text-sm text-slate-50 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-500/20 focus:border-zinc-700 transition-all"
               />
             </div>
 
             <button
               type="submit"
               disabled={isLoading || !password || !confirmPassword}
-              className="w-full relative flex h-10 items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-slate-900 transition-all disabled:opacity-70 disabled:cursor-not-allowed overflow-hidden"
+              className="w-full relative flex h-10 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950 px-4 py-2 text-sm font-medium shadow-sm hover:bg-zinc-200 focus:outline-none focus:ring-2 focus:ring-zinc-500/20 focus:ring-offset-2 focus:ring-offset-slate-900 transition-all disabled:opacity-70 disabled:cursor-not-allowed overflow-hidden"
             >
               <AnimatePresence mode="wait">
                 {isLoading ? (
@@ -317,7 +317,7 @@ export default function ResetPassword() {
       </div>
 
       <div className="mt-8 text-center">
-        <Link to="/login" className="inline-flex items-center text-sm font-medium text-slate-400 hover:text-white transition-colors">
+        <Link to="/login" className="inline-flex items-center text-sm font-medium text-zinc-400 hover:text-zinc-50 transition-colors">
           <ArrowLeft className="h-4 w-4 mr-2" /> Back to sign in
         </Link>
       </div>

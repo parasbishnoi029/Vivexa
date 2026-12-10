@@ -20,7 +20,7 @@ export function CollaborativeCursorOverlay({
     <>
       {/* Top Collaboration Status Pill */}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-xs text-slate-300 shadow-sm backdrop-blur-sm">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#111114] border border-zinc-800 text-xs text-zinc-300 shadow-sm backdrop-blur-sm">
           <span className={`w-2 h-2 rounded-full ${connected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
           <span className="font-mono text-[11px]">
             {connected ? "CRDT Real-time Sync" : "Connecting..."}
@@ -33,7 +33,7 @@ export function CollaborativeCursorOverlay({
               <div
                 key={c.userId}
                 title={`${c.userName} (Active)`}
-                className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shadow-sm ring-2 ring-slate-950 transition-transform hover:scale-110"
+                className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-zinc-50 shadow-sm ring-2 ring-slate-950 transition-transform hover:scale-110"
                 style={{ backgroundColor: c.color }}
               >
                 {c.userName.charAt(0).toUpperCase()}
@@ -61,7 +61,7 @@ export function CollaborativeCursorOverlay({
               style={{ color: c.color, fill: c.color }}
             />
             <div
-              className="mt-0.5 ml-3 px-1.5 py-0.5 rounded text-[10px] font-medium text-white shadow-md whitespace-nowrap"
+              className="mt-0.5 ml-3 px-1.5 py-0.5 rounded text-[10px] font-medium text-zinc-50 shadow-md whitespace-nowrap"
               style={{ backgroundColor: c.color }}
             >
               {c.userName}

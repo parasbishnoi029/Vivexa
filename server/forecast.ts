@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import { enforceAiQuotaMiddleware } from "./limits";
 import { PythonCalculationEngine } from "./services/PythonCalculationEngine";
+import { TwoStepOrchestratorService } from "./services/TwoStepOrchestratorService";
 
 export const forecastRouter = express.Router();
 
@@ -540,11 +541,13 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       }
     }
 
-    // 5. Fit selected models or Auto Model Selection using Python Engine
+    // 5. Step 1: Fit selected models or Auto Model Selection using Python Engine
     let finalModelResult: any = null;
+    let pyRawResult: any = null;
+    const pyStartMs = Date.now();
 
     try {
-      const pyResult = await PythonCalculationEngine.calculateForecast(
+      pyRawResult = await PythonCalculationEngine.calculateForecast(
         dates,
         values,
         requestedHorizon,
@@ -553,14 +556,15 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         modelPref
       );
       finalModelResult = {
-        name: pyResult.model_name,
-        forecast: pyResult.forecast,
-        fitted: pyResult.fitted,
-        mae: pyResult.mae,
-        rmse: pyResult.rmse,
-        mape: pyResult.mape,
-        smape: pyResult.smape,
-        wape: pyResult.wape,
+        name: pyRawResult.model_name,
+        forecast: pyRawResult.forecast,
+        fitted: pyRawResult.fitted,
+        mae: pyRawResult.mae,
+        rmse: pyRawResult.rmse,
+        mape: pyRawResult.mape,
+        smape: pyRawResult.smape,
+        wape: pyRawResult.wape,
+        r2: pyRawResult.r2,
       };
     } catch (pyErr: any) {
       console.warn("[FORECAST ENGINE] Python subprocessor notice, engaging internal solver fallback:", pyErr.message);
@@ -586,6 +590,38 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         });
         finalModelResult = candidates[0] || prophetResult;
       }
+    }
+    const pyExecMs = Date.now() - pyStartMs;
+
+    // 5b. Step 2: Run AI synthesis & numerical reconciliation grounded in Step 1 Python output
+    let twoStepPipeline: any = null;
+    try {
+      const normalizedPyForecast = pyRawResult || {
+        model_name: finalModelResult.name,
+        forecast: finalModelResult.forecast,
+        fitted: finalModelResult.fitted || [],
+        mae: Number(finalModelResult.mae || 0),
+        rmse: Number(finalModelResult.rmse || 0),
+        mape: Number(finalModelResult.mape || 0),
+        smape: Number(finalModelResult.smape || finalModelResult.mape || 0),
+        wape: Number(finalModelResult.wape || finalModelResult.mape || 0),
+        r2: Number(finalModelResult.r2 || 0),
+      };
+      const twoStep = await TwoStepOrchestratorService.runForecastTwoStep({
+        datasetName: dataset.name,
+        targetColumn: target_column,
+        dates,
+        values,
+        horizon: requestedHorizon,
+        freq,
+        confidenceInterval: confidence,
+        modelPreference: modelPref,
+        precomputedPythonForecast: normalizedPyForecast,
+        pythonExecutionMs: pyExecMs,
+      });
+      twoStepPipeline = twoStep.envelope;
+    } catch (step2Err: any) {
+      console.warn("[FORECAST 2-STEP] Step 2 reconciliation notice:", step2Err.message);
     }
 
     // 6. Generate downloadable Python replication notebook
@@ -628,10 +664,11 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       returnedResult = {
         id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         created_at: new Date().toISOString(),
-        ...forecastPayload
+        ...forecastPayload,
+        twoStepPipeline
       };
     } else {
-      returnedResult = dbForecast;
+      returnedResult = { ...dbForecast, twoStepPipeline };
     }
 
     // Log in audit logs table

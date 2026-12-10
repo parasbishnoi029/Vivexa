@@ -113,7 +113,7 @@ export const INITIAL_PLUGINS: Plugin[] = [
     installed: true,
     enabled: true,
     version: "v1.4.2",
-    color: "text-purple-400",
+    color: "text-zinc-200",
     desc: "Push real-time dataset anomaly alerts, forecast summaries, and system audit logs directly to Slack channels.",
     permissions: ["Send Messages", "Read Alerts"],
     configKeys: [
@@ -151,7 +151,7 @@ export const INITIAL_PLUGINS: Plugin[] = [
     installed: true,
     enabled: true,
     version: "v1.1.0",
-    color: "text-indigo-400",
+    color: "text-zinc-200",
     desc: "Interactive financial charting widgets for stock, FX, crypto series, and technical indicator overlays.",
     permissions: ["Render Canvas"],
     hooks: ["dataset_charts", "custom_visualizations"]
@@ -289,7 +289,7 @@ export class PluginEngine {
       installed: true,
       enabled: true,
       version: plugin.version || "v1.0.0",
-      color: plugin.color || "text-purple-400",
+      color: plugin.color || "text-zinc-300",
       desc: plugin.desc || "Custom registered workspace plugin.",
       permissions: plugin.permissions || ["Execute Code"],
       configKeys: plugin.configKeys || [],

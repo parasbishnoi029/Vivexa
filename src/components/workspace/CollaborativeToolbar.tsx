@@ -61,7 +61,7 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
               title={`${c.name} (${c.role}) ${isMe ? "• You" : "• Click to Follow"}`}
             >
               <div
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white shadow-sm ring-2 ring-background"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-zinc-50 shadow-sm ring-2 ring-background"
                 style={{ backgroundColor: c.color }}
               >
                 {c.name.charAt(0).toUpperCase()}
@@ -69,7 +69,7 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
 
               {/* Typing indicator pulse */}
               {c.isTyping && (
-                <span className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-indigo-600 text-[8px] text-white">
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-zinc-200 text-[8px] text-zinc-50">
                   ✍️
                 </span>
               )}
@@ -92,7 +92,7 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
         onClick={() => setShowActivity(!showActivity)}
         className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1.5"
       >
-        <Radio className="w-3.5 h-3.5 text-indigo-500" />
+        <Radio className="w-3.5 h-3.5 text-zinc-200" />
         <span className="hidden sm:inline">Activity</span>
       </Button>
 
@@ -101,9 +101,9 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
         variant="outline"
         size="sm"
         onClick={handleCopyShareLink}
-        className="h-7 px-2.5 text-xs gap-1.5 border-border/80 hover:border-indigo-500/50"
+        className="h-7 px-2.5 text-xs gap-1.5 border-border/80 hover:border-zinc-700"
       >
-        {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5 text-indigo-500" />}
+        {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5 text-zinc-200" />}
         <span className="hidden sm:inline">{copiedLink ? "Copied" : "Live Room"}</span>
       </Button>
 
@@ -118,7 +118,7 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border">
               <span className="font-semibold flex items-center gap-1.5 text-foreground">
-                <Users className="w-3.5 h-3.5 text-indigo-500" />
+                <Users className="w-3.5 h-3.5 text-zinc-200" />
                 Collaborative Session Stream
               </span>
               <span className="text-[10px] text-muted-foreground font-mono">CRDT-Sync v2.4</span>
@@ -147,7 +147,7 @@ export const CollaborativeToolbar: React.FC<CollaborativeToolbarProps> = ({
                         </span>
                       </p>
                       {act.targetName && (
-                        <p className="text-[10px] text-indigo-500 font-mono truncate">{act.targetName}</p>
+                        <p className="text-[10px] text-zinc-200 font-mono truncate">{act.targetName}</p>
                       )}
                     </div>
                     <span className="text-[9px] text-muted-foreground shrink-0">{act.timestamp}</span>

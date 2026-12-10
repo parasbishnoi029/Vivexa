@@ -52,7 +52,7 @@ const DEFAULT_TABLES: SemanticTableNode[] = [
     name: "dim_customers",
     type: "Dimension",
     schema: "lakehouse_gold",
-    color: "from-indigo-500/20 to-cyan-500/20 border-indigo-500/40",
+    color: "bg-zinc-900 border-zinc-700",
     columns: [
       { name: "customer_id", type: "VARCHAR", isKey: true },
       { name: "company_name", type: "VARCHAR" },
@@ -81,7 +81,7 @@ const DEFAULT_TABLES: SemanticTableNode[] = [
     name: "dim_date",
     type: "Dimension",
     schema: "lakehouse_gold",
-    color: "from-purple-500/20 to-pink-500/20 border-purple-500/40",
+    color: "bg-zinc-900 border-zinc-700",
     columns: [
       { name: "date_key", type: "DATE", isKey: true },
       { name: "calendar_year", type: "INTEGER" },
@@ -256,21 +256,21 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
   };
 
   return (
-    <Card className="bg-slate-900/95 border-slate-800 shadow-2xl rounded-2xl overflow-hidden flex flex-col gpu-layer">
+    <Card className="bg-[#111114] border-zinc-800 shadow-2xl rounded-2xl overflow-hidden flex flex-col gpu-layer">
       {/* Top Controls Header */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/80 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 border-b border-zinc-800 bg-[#09090b]/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
             <Boxes className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white tracking-tight">Visual Semantic Dimension & Join Builder</h2>
+              <h2 className="text-base font-bold text-zinc-50 tracking-tight">Visual Semantic Dimension & Join Builder</h2>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
                 DAG Relationship Matrix
               </span>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-zinc-400">
               Graph-based dimension modeling, chasm trap prevention, and real-time dbt / Cube.js sync
             </p>
           </div>
@@ -280,7 +280,7 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
           <Button
             size="sm"
             onClick={() => setIsCreatingNew(true)}
-            className="bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20"
+            className="bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-bold text-xs shadow-lg"
           >
             <Plus className="h-3.5 w-3.5 mr-1" /> Add Relationship
           </Button>
@@ -289,12 +289,12 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-0">
         {/* Visual Graph & Table Node Canvas (7 cols) */}
-        <div className="lg:col-span-7 border-r border-slate-800 bg-slate-950/60 p-5 space-y-4">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wider">
+        <div className="lg:col-span-7 border-r border-zinc-800 bg-[#09090b]/60 p-5 space-y-4">
+          <div className="flex items-center justify-between text-xs font-bold text-zinc-300 uppercase tracking-wider">
             <span className="flex items-center gap-1.5">
               <GitBranch className="h-3.5 w-3.5 text-cyan-400" /> Visual Schema Entities ({tables.length})
             </span>
-            <span className="text-[10px] text-slate-500 font-mono">
+            <span className="text-[10px] text-zinc-500 font-mono">
               {relationships.length} active relationships
             </span>
           </div>
@@ -306,18 +306,18 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
               return (
                 <div
                   key={table.id}
-                  className={`p-3.5 rounded-xl border bg-slate-900/80 shadow-md flex flex-col justify-between transition-all hover:scale-[1.01] ${
-                    isFact ? "border-amber-500/40" : "border-indigo-500/30"
+                  className={`p-3.5 rounded-xl border bg-[#111114] shadow-md flex flex-col justify-between transition-all hover:scale-[1.01] ${
+                    isFact ? "border-amber-500/40" : "border-zinc-700"
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-mono font-bold text-white flex items-center gap-1.5">
-                        <TableIcon className={`h-3.5 w-3.5 ${isFact ? "text-amber-400" : "text-indigo-400"}`} />
+                      <span className="text-xs font-mono font-bold text-zinc-50 flex items-center gap-1.5">
+                        <TableIcon className={`h-3.5 w-3.5 ${isFact ? "text-amber-400" : "text-zinc-200"}`} />
                         {table.name}
                       </span>
                       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
-                        isFact ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
+                        isFact ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" : "bg-zinc-900 text-zinc-200 border border-zinc-700"
                       }`}>
                         {table.type}
                       </span>
@@ -328,13 +328,13 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                       {table.columns.map((col) => (
                         <div
                           key={col.name}
-                          className="flex items-center justify-between text-[11px] py-1 px-2 rounded bg-slate-950/60 border border-slate-800/40 text-slate-300 font-mono"
+                          className="flex items-center justify-between text-[11px] py-1 px-2 rounded bg-[#09090b]/60 border border-zinc-800/40 text-zinc-300 font-mono"
                         >
                           <span className="flex items-center gap-1">
                             {col.isKey && <Key className="h-2.5 w-2.5 text-amber-400" />}
                             {col.name}
                           </span>
-                          <span className="text-[10px] text-slate-500">{col.type}</span>
+                          <span className="text-[10px] text-zinc-500">{col.type}</span>
                         </div>
                       ))}
                     </div>
@@ -346,8 +346,8 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
 
           {/* Active Relationship Connectors List */}
           <div className="pt-2">
-            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-              <Link2 className="h-3.5 w-3.5 text-indigo-400" /> Active Relationships
+            <div className="text-xs font-bold text-zinc-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+              <Link2 className="h-3.5 w-3.5 text-zinc-200" /> Active Relationships
             </div>
             <div className="space-y-2">
               {relationships.map((rel) => {
@@ -358,19 +358,19 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                     onClick={() => setSelectedRelId(rel.id)}
                     className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                       isSelected
-                        ? "bg-indigo-950/40 border-indigo-500/60 shadow-lg shadow-indigo-500/10"
-                        : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                        ? "bg-zinc-800/80 border-zinc-700 shadow-lg"
+                        : "bg-[#111114] border-zinc-800 hover:border-zinc-700"
                     }`}
                   >
                     <div className="flex items-center gap-2 text-xs font-mono">
                       <span className="text-amber-300 font-bold">{rel.sourceTable}</span>
-                      <span className="text-slate-500">.{rel.sourceColumn}</span>
+                      <span className="text-zinc-500">.{rel.sourceColumn}</span>
                       <span className="text-cyan-400 font-bold px-1.5 py-0.5 rounded bg-cyan-500/10 text-[10px]">
                         {rel.joinType} JOIN ({rel.cardinality.replace("_", ":")})
                       </span>
-                      <ArrowRight className="h-3 w-3 text-slate-500" />
-                      <span className="text-indigo-300 font-bold">{rel.targetTable}</span>
-                      <span className="text-slate-500">.{rel.targetColumn}</span>
+                      <ArrowRight className="h-3 w-3 text-zinc-500" />
+                      <span className="text-zinc-200 font-bold">{rel.targetTable}</span>
+                      <span className="text-zinc-500">.{rel.targetColumn}</span>
                     </div>
 
                     <button
@@ -378,7 +378,7 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                         e.stopPropagation();
                         handleDeleteRelationship(rel.id);
                       }}
-                      className="text-slate-500 hover:text-rose-400 p-1 rounded transition-colors"
+                      className="text-zinc-500 hover:text-rose-400 p-1 rounded transition-colors"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -390,65 +390,65 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
         </div>
 
         {/* Code Generator & Configuration Inspector (5 cols) */}
-        <div className="lg:col-span-5 p-5 flex flex-col justify-between bg-slate-900/70">
+        <div className="lg:col-span-5 p-5 flex flex-col justify-between bg-[#111114]">
           <div className="space-y-4">
             {/* Create New Relationship Panel (if toggled) */}
             {isCreatingNew ? (
-              <div className="p-4 rounded-xl bg-slate-950 border border-cyan-500/40 space-y-3">
+              <div className="p-4 rounded-xl bg-[#09090b] border border-cyan-500/40 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">New Dimension Link</span>
-                  <button onClick={() => setIsCreatingNew(false)} className="text-slate-500 hover:text-white text-xs">Cancel</button>
+                  <button onClick={() => setIsCreatingNew(false)} className="text-zinc-500 hover:text-zinc-50 text-xs">Cancel</button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Source Table</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Source Table</label>
                     <select
                       value={sourceTable}
                       onChange={(e) => setSourceTable(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       {tables.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Source Column</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Source Column</label>
                     <select
                       value={sourceColumn}
                       onChange={(e) => setSourceColumn(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       {sourceTableCols.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Target Dimension</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Target Dimension</label>
                     <select
                       value={targetTable}
                       onChange={(e) => setTargetTable(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       {tables.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Target Key</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Target Key</label>
                     <select
                       value={targetColumn}
                       onChange={(e) => setTargetColumn(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       {targetTableCols.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Join Type</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Join Type</label>
                     <select
                       value={joinType}
                       onChange={(e: any) => setJoinType(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       <option value="LEFT">LEFT OUTER JOIN</option>
                       <option value="INNER">INNER JOIN</option>
@@ -457,11 +457,11 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Cardinality</label>
+                    <label className="text-[10px] text-zinc-400 block mb-1">Cardinality</label>
                     <select
                       value={cardinality}
                       onChange={(e: any) => setCardinality(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-1.5 text-xs text-white"
+                      className="w-full bg-[#111114] border border-zinc-800 rounded p-1.5 text-xs text-zinc-50"
                     >
                       <option value="many_to_one">Many-to-One (N:1)</option>
                       <option value="one_to_one">One-to-One (1:1)</option>
@@ -480,11 +480,11 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
             {/* Code Generator Output */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs">
+                <div className="flex items-center rounded-lg bg-[#09090b] border border-zinc-800 p-0.5 text-xs">
                   <button
                     onClick={() => setCodeFormat("dbt")}
                     className={`px-2.5 py-1 font-semibold rounded-md transition-all ${
-                      codeFormat === "dbt" ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" : "text-slate-400 hover:text-white"
+                      codeFormat === "dbt" ? "bg-zinc-800/80 text-zinc-200 border border-zinc-700" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     dbt Semantic YAML
@@ -492,7 +492,7 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                   <button
                     onClick={() => setCodeFormat("cube")}
                     className={`px-2.5 py-1 font-semibold rounded-md transition-all ${
-                      codeFormat === "cube" ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" : "text-slate-400 hover:text-white"
+                      codeFormat === "cube" ? "bg-zinc-800/80 text-zinc-200 border border-zinc-700" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     Cube.js Schema
@@ -500,7 +500,7 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                   <button
                     onClick={() => setCodeFormat("sql")}
                     className={`px-2.5 py-1 font-semibold rounded-md transition-all ${
-                      codeFormat === "sql" ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" : "text-slate-400 hover:text-white"
+                      codeFormat === "sql" ? "bg-zinc-800/80 text-zinc-200 border border-zinc-700" : "text-zinc-400 hover:text-zinc-50"
                     }`}
                   >
                     SQL Projection
@@ -511,24 +511,24 @@ ${selectedRel?.joinType || "LEFT"} JOIN ${selectedRel?.targetTable || "dim_custo
                   variant="outline"
                   size="sm"
                   onClick={handleCopyCode}
-                  className="h-7 text-xs border-slate-700 bg-slate-950 text-slate-300 hover:text-white"
+                  className="h-7 text-xs border-zinc-700 bg-[#09090b] text-zinc-300 hover:text-zinc-50"
                 >
                   {copiedCode ? <Check className="h-3 w-3 mr-1 text-emerald-400" /> : <Copy className="h-3 w-3 mr-1" />}
                   {copiedCode ? "Copied" : "Copy"}
                 </Button>
               </div>
 
-              <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-cyan-300 overflow-x-auto leading-relaxed max-h-[300px]">
+              <pre className="p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 font-mono text-[11px] text-cyan-300 overflow-x-auto leading-relaxed max-h-[300px]">
                 {codeFormat === "dbt" ? dbtYamlCode : codeFormat === "cube" ? cubeJsCode : sqlJoinCode}
               </pre>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+          <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
             <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
               <ShieldCheck className="h-4 w-4" /> Fan-Out Verified (No Chasm Trap)
             </span>
-            <span className="text-[11px] font-mono text-slate-500">
+            <span className="text-[11px] font-mono text-zinc-500">
               Bi-directional schema export
             </span>
           </div>

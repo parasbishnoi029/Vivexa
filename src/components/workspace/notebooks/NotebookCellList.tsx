@@ -80,10 +80,10 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
 }) => {
   if (filteredCells.length === 0) {
     return (
-      <div className="p-8 text-center bg-slate-900/20 border border-slate-850 rounded-2xl">
-        <Terminal className="h-8 w-8 text-slate-600 mx-auto mb-2" />
-        <h3 className="text-sm font-bold text-slate-300">No matching cells</h3>
-        <p className="text-xs text-slate-500 mb-4">Create a cell below or clear your search query.</p>
+      <div className="p-8 text-center bg-[#111114] border border-zinc-800 rounded-2xl">
+        <Terminal className="h-8 w-8 text-zinc-600 mx-auto mb-2" />
+        <h3 className="text-sm font-bold text-zinc-300">No matching cells</h3>
+        <p className="text-xs text-zinc-500 mb-4">Create a cell below or clear your search query.</p>
         <div className="flex justify-center gap-2">
           <Button onClick={() => addCell("python")} size="sm" className="bg-blue-600 hover:bg-blue-500 text-xs">
             + Code Cell
@@ -114,10 +114,10 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
             {/* Floating In-Between Add Cell Divider */}
             <div className="group/divider relative py-1.5 flex items-center justify-center opacity-0 hover:opacity-100 transition-all duration-200">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-800/60 group-hover/divider:border-indigo-500/30 transition-colors"></div>
+                <div className="w-full border-t border-zinc-800/60 group-hover/divider:border-zinc-700 transition-colors"></div>
               </div>
-              <div className="relative z-10 flex items-center gap-1.5 bg-slate-900/95 px-3 py-1 rounded-full border border-slate-800 shadow-xl text-[10px] scale-95 group-hover/divider:scale-100 transition-all backdrop-blur-md">
-                <span className="text-slate-400 font-mono pr-0.5">+ Insert:</span>
+              <div className="relative z-10 flex items-center gap-1.5 bg-[#111114] px-3 py-1 rounded-full border border-zinc-800 shadow-xl text-[10px] scale-95 group-hover/divider:scale-100 transition-all backdrop-blur-md">
+                <span className="text-zinc-400 font-mono pr-0.5">+ Insert:</span>
                 <button
                   onClick={() => insertCellAt(idx, "python")}
                   className="px-2 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 border border-blue-500/20 font-mono font-medium transition-all"
@@ -235,7 +235,7 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
       })}
 
       {/* Bottom Add Cell Action Bar */}
-      <div className="flex items-center justify-center gap-3 p-4 bg-slate-900/40 border border-slate-800/80 rounded-2xl">
+      <div className="flex items-center justify-center gap-3 p-4 bg-[#111114] border border-zinc-800/80 rounded-2xl">
         <Button
           onClick={() => addCell("python")}
           size="sm"

@@ -13,20 +13,17 @@ import { Worker as WorkerThread, isMainThread, parentPort, workerData } from 'wo
 import fsPromises from 'fs/promises';
 
 // --- MODULAR EXPRESS ROUTERS ---
-import { connectorsRouter as dataLakeConnectorsRouter } from "./server/routes/connectors";
-import { telemetryRouter } from "./server/routes/telemetry";
-import { ticketsRouter } from "./server/routes/tickets";
 import { aiRouter } from "./server/routes/ai";
-import { ragRouter } from "./server/routes/rag";
-import { dbtRouter } from "./server/routes/dbt";
-import { semanticRouter } from "./server/routes/semantic";
-import { qualityRouter } from "./server/routes/quality";
-import { collabRouter } from "./server/routes/collab";
-import { auditRouter } from "./server/routes/audit";
 import { sharingRouter } from "./server/routes/sharing";
 import { enterpriseComputeRouter } from "./server/routes/enterpriseCompute";
-import { lakehouseRouter } from "./server/routes/lakehouse";
 import { llmApiRouter } from "./server/routes/llm";
+import os from "os";
+import fs from "fs";
+import { spawnSync } from "child_process";
+import { localAuthRouter, verifyLocalSessionToken, checkSupabaseReachable } from "./server/routes/localAuth";
+import { ServerStateStore } from "./server/services/ServerStateStore";
+import { backgroundWorkerQueue } from "./server/services/backgroundWorker";
+import { twoStepPipelineRouter } from "./server/routes/twoStepPipeline";
 import { 
   authRateLimiter, 
   publicApiRateLimiter, 
@@ -35,8 +32,6 @@ import {
 } from "./server/middleware/rateLimiter";
 
 // --- APACHE ARROW FLIGHT SQL & VECTORIZED LAKEHOUSE ENGINE ---
-// Replaces simulated database mocks with real Apache Arrow in-memory columnar processing,
-// zero-copy IPC streams, and AST-validated SQL sandbox execution.
 import { arrowFlightEngine } from "./server/services/arrowFlightEngine";
 const enterpriseDB = arrowFlightEngine;
 
@@ -56,16 +51,9 @@ import { datasetsRouter } from "./server/datasets";
 import { adminUsersRouter } from "./server/adminUsers";
 import { forecastRouter } from "./server/forecast";
 import { notebookRouter } from "./server/notebook";
-import { automationsRouter } from "./server/automations";
 import { projectsRouter } from "./server/projects";
-import { agentsRouter } from "./server/agents";
-import { connectorsRouter } from "./server/connectors";
-import { sdkRouter } from "./server/sdk";
-import { enterpriseRouter } from "./server/enterprise";
-import { scimRouter } from "./server/scim";
 import { vulnerabilityRouter } from "./server/routes/vulnerability";
 import { servicesTopologyRouter } from "./server/routes/servicesTopology";
-import { HocuspocusCRDTServer } from "./server/services/HocuspocusCRDTServer";
 import { sendEmail } from "./server/emailService";
 import { rateLimiterMiddleware, getUserUsage, resetUserUsage, SERVER_PLAN_LIMITS, resolveUserPlanTier } from "./server/limits";
 
@@ -117,20 +105,10 @@ async function startServer() {
   });
 
   app.use('/api/', globalApiLimiter);
-  
-  // Initialize Enterprise Yjs / Hocuspocus CRDT WebSocket Server
-  HocuspocusCRDTServer.init(httpServer);
-  
   app.use(express.json());
 
-  // --- MOUNT DEDICATED MODULAR EXPRESS ROUTERS ---
-  app.use('/api/v1/connectors', dataLakeConnectorsRouter);
-  app.use('/api/v1/telemetry', telemetryRouter);
-  app.use('/api/v1/tickets', ticketsRouter);
+  // --- MOUNT CORE AI ROUTER ---
   app.use('/api/v1/ai', aiRouter);
-
-  // Mount standard SCIM 2.0 root endpoint (RFC 7644)
-  app.use('/scim/v2', scimRouter);
 
   const successResponse = (data: any, meta?: any) => {
     return { success: true, data, meta: meta || null, error: null };
@@ -147,7 +125,6 @@ async function startServer() {
       reqPath.includes('/invitations/public-info') ||
       reqPath.startsWith('/auth/') ||
       reqPath === '/health' ||
-      reqPath === '/inspect-env' ||
       reqPath === '/book-demo'
     ) {
       return next();
@@ -178,7 +155,13 @@ async function startServer() {
         .maybeSingle();
 
       if (keyErr || !keyData) {
-        return res.status(401).json(successResponse(null, { error: 'Unauthorized: Invalid or revoked API key' }));
+        const localKey = ServerStateStore.findActiveApiKeyByHash(keyHash);
+        if (!localKey) {
+          return res.status(401).json(successResponse(null, { error: 'Unauthorized: Invalid or revoked API key' }));
+        }
+        (req as any).user = { id: localKey.user_id, email: 'api.user@vivexa.ai' };
+        (req as any).apiKey = localKey;
+        return next();
       }
 
       if (keyData.expires_at && new Date(keyData.expires_at) < new Date()) {
@@ -190,6 +173,16 @@ async function startServer() {
 
       (req as any).user = { id: keyData.user_id, email: keyData.users?.email || 'api.user@vivexa.ai' };
       (req as any).apiKey = keyData;
+      return next();
+    }
+
+    // 1.5. Local Server Signed Session Token (vx_sess_...)
+    if (token.startsWith('vx_sess_')) {
+      const verifiedLocalUser = verifyLocalSessionToken(token);
+      if (!verifiedLocalUser) {
+        return res.status(401).json(successResponse(null, { error: 'Unauthorized: Invalid or expired session token' }));
+      }
+      (req as any).user = verifiedLocalUser;
       return next();
     }
 
@@ -249,18 +242,21 @@ async function startServer() {
   apiRouter.use(rateLimiterMiddleware);
 
   // --- SERVER-SIDE RATE LIMITING & DDOS / BRUTE-FORCE DEFENSE ---
-  // 1. Strict Auth & Credentials Rate Limiter (15 req / 15 min per IP)
-  apiRouter.use('/auth', authRateLimiter);
+  // 1. Strict Auth & Credentials Rate Limiter (15 req / 15 min per IP on credential mutations)
+  apiRouter.use('/auth/login', authRateLimiter);
+  apiRouter.use('/auth/register', authRateLimiter);
+  apiRouter.use('/auth/forgot-password', authRateLimiter);
+  apiRouter.use('/auth/send-verification', authRateLimiter);
+  apiRouter.use('/auth', localAuthRouter);
 
   // 2. Public Endpoints Rate Limiter (100 req / 5 min per IP)
-  apiRouter.use('/scim', publicApiRateLimiter);
   apiRouter.use('/support', publicApiRateLimiter);
   apiRouter.use('/organization/invitations/validate', publicApiRateLimiter);
 
-  // 3. High-Compute AI & Agent Generation Rate Limiter (30 req / 1 min per IP/User)
+  // 3. High-Compute AI Generation Rate Limiter (30 req / 1 min per IP/User)
   apiRouter.use('/gemini', strictAiRateLimiter);
   apiRouter.use('/ai', strictAiRateLimiter);
-  apiRouter.use('/agents', strictAiRateLimiter);
+  apiRouter.use('/pipeline', strictAiRateLimiter);
 
   // Protected Limit Control Status API
   apiRouter.get('/limits/status', requireAuth, (req, res) => {
@@ -308,18 +304,6 @@ async function startServer() {
   });
 
   // Public Health Endpoint
-  apiRouter.get('/inspect-env', (req, res) => {
-    res.json({
-      DATABASE_URL: {
-        length: process.env.DATABASE_URL?.length || 0,
-        startsWith: process.env.DATABASE_URL?.substring(0, 15) || "",
-        value: process.env.DATABASE_URL
-      },
-      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL
-    });
-  });
-
   apiRouter.get('/health', async (req, res) => {
     let dbStatus = "unknown";
     let dbError = null;
@@ -373,8 +357,7 @@ async function startServer() {
         apiKeys: "operational",
         aiAnalyst: "operational",
         forecast: "operational",
-        notebook: "operational",
-        automations: "operational"
+        notebook: "operational"
       }
     });
   });
@@ -805,14 +788,422 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     }
   });
 
-  // Mount Microservice Gateway Routers
+  // Mount Core Service Routers
   apiRouter.use('/sharing', sharingRouter);
   apiRouter.use('/enterprise-compute', enterpriseComputeRouter);
-  apiRouter.use('/lakehouse', lakehouseRouter);
   apiRouter.use('/llm', llmApiRouter);
 
   apiRouter.get('/auth/me', (req, res) => {
     res.json(successResponse((req as any).user));
+  });
+
+  // --- REAL SYSTEM TELEMETRY & RUNTIME ENDPOINTS ---
+  let cachedAppVersion = "1.0.0";
+  try {
+    const pkgRaw = fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8");
+    const pkg = JSON.parse(pkgRaw);
+    if (pkg?.version) cachedAppVersion = String(pkg.version);
+  } catch {
+    // fallback to 1.0.0
+  }
+
+  let cachedPythonInfo: { checkedAt: number; available: boolean; version: string | null } | null = null;
+  const checkPythonRuntime = () => {
+    if (cachedPythonInfo && Date.now() - cachedPythonInfo.checkedAt < 60_000) {
+      return cachedPythonInfo;
+    }
+    let available = false;
+    let version: string | null = null;
+    try {
+      const py = spawnSync("python3", ["--version"], { encoding: "utf8", timeout: 1500 });
+      if (py.status === 0) {
+        available = true;
+        version = (py.stdout || py.stderr || "").trim();
+      }
+    } catch {
+      available = false;
+    }
+    cachedPythonInfo = { checkedAt: Date.now(), available, version };
+    return cachedPythonInfo;
+  };
+
+  apiRouter.get('/telemetry/metrics', async (_req, res) => {
+    try {
+      const cpuCores = os.cpus().length || 1;
+      const loadAvg = os.loadavg();
+      const cpuUsagePercent = Math.min(100, Math.round((loadAvg[0] / cpuCores) * 100 * 10) / 10);
+
+      const totalMemBytes = os.totalmem();
+      const freeMemBytes = os.freemem();
+      const usedMemBytes = Math.max(0, totalMemBytes - freeMemBytes);
+      const memUsagePercent = totalMemBytes > 0 ? Math.round((usedMemBytes / totalMemBytes) * 100 * 10) / 10 : 0;
+
+      const procMem = process.memoryUsage();
+      const uptimeSec = Math.floor(process.uptime());
+
+      let diskTotalBytes = 0;
+      let diskUsedBytes = 0;
+      let diskFreeBytes = 0;
+      let diskUsagePercent = 0;
+      try {
+        const st = (fs as any).statfsSync ? (fs as any).statfsSync("/") : null;
+        if (st && st.bsize && st.blocks) {
+          diskTotalBytes = Number(st.bsize) * Number(st.blocks);
+          diskFreeBytes = Number(st.bsize) * Number(st.bavail ?? st.bfree ?? 0);
+          diskUsedBytes = Math.max(0, diskTotalBytes - diskFreeBytes);
+          diskUsagePercent = diskTotalBytes > 0 ? Math.round((diskUsedBytes / diskTotalBytes) * 100 * 10) / 10 : 0;
+        }
+      } catch {
+        // statfsSync unavailable
+      }
+
+      const dbStart = Date.now();
+      const dbProbe = await checkSupabaseReachable();
+      const dbLatencyMs = dbProbe.reachable ? Math.max(1, Date.now() - dbStart) : null;
+
+      const pythonInfo = checkPythonRuntime();
+      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+      const allJobs = backgroundWorkerQueue.getAllJobs();
+      const arrowCatalog = arrowFlightEngine.getCatalog();
+
+      return res.json(successResponse({
+        timestamp: new Date().toISOString(),
+        version: cachedAppVersion,
+        environment: process.env.NODE_ENV || "development",
+        nodeVersion: process.version,
+        platform: process.platform,
+        uptimeSeconds: uptimeSec,
+        cpu: {
+          cores: cpuCores,
+          load1m: Number(loadAvg[0].toFixed(2)),
+          load5m: Number(loadAvg[1].toFixed(2)),
+          load15m: Number(loadAvg[2].toFixed(2)),
+          usagePercent: cpuUsagePercent,
+        },
+        memory: {
+          totalBytes: totalMemBytes,
+          usedBytes: usedMemBytes,
+          freeBytes: freeMemBytes,
+          usagePercent: memUsagePercent,
+          processRssBytes: procMem.rss,
+          processHeapUsedBytes: procMem.heapUsed,
+          processHeapTotalBytes: procMem.heapTotal,
+        },
+        disk: {
+          totalBytes: diskTotalBytes,
+          usedBytes: diskUsedBytes,
+          freeBytes: diskFreeBytes,
+          usagePercent: diskUsagePercent,
+        },
+        database: {
+          configured: dbProbe.configured,
+          reachable: dbProbe.reachable,
+          host: dbProbe.host,
+          latencyMs: dbLatencyMs,
+          status: dbProbe.reachable ? "Operational" : dbProbe.configured ? "Unreachable" : "Not Configured",
+        },
+        services: {
+          apiServer: { status: "Operational", uptimeSeconds: uptimeSec },
+          aiEngine: {
+            status: geminiConfigured ? "Operational" : "API Key Missing",
+            configured: geminiConfigured,
+          },
+          pythonRuntime: {
+            status: pythonInfo.available ? "Operational" : "Unavailable",
+            version: pythonInfo.version,
+          },
+          workerQueue: {
+            status: "Operational",
+            totalJobs: allJobs.length,
+            runningJobs: allJobs.filter((j: any) => j.status === "RUNNING").length,
+            queuedJobs: allJobs.filter((j: any) => j.status === "QUEUED").length,
+          },
+          arrowEngine: {
+            status: "Operational",
+            registeredTables: arrowCatalog.length,
+          },
+        },
+      }));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
+  });
+
+  apiRouter.get('/telemetry/microvm/pods', async (_req, res) => {
+    try {
+      const procMem = process.memoryUsage();
+      const uptimeSec = Math.floor(process.uptime());
+      const loadAvg = os.loadavg();
+      const cpuCores = os.cpus().length || 1;
+      const cpuPct = Math.min(100, Math.round((loadAvg[0] / cpuCores) * 100 * 10) / 10);
+      const allJobs = backgroundWorkerQueue.getAllJobs();
+      const runningJobs = allJobs.filter((j: any) => j.status === "RUNNING").length;
+      const completedJobs = allJobs.filter((j: any) => j.status === "COMPLETED").length;
+      const arrowCatalog = arrowFlightEngine.getCatalog();
+      const pythonInfo = checkPythonRuntime();
+      const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+
+      const services = [
+        {
+          id: "node-api-server",
+          name: "Express API Runtime",
+          type: "Node.js Process",
+          status: "Running",
+          cpuPercent: cpuPct,
+          memoryMb: Math.round(procMem.rss / (1024 * 1024)),
+          heapMb: Math.round(procMem.heapUsed / (1024 * 1024)),
+          uptimeSeconds: uptimeSec,
+          detail: `${process.version} on ${process.platform} (${cpuCores} vCPU)`,
+        },
+        {
+          id: "background-worker-queue",
+          name: "Background Worker Queue",
+          type: "Worker Threads",
+          status: runningJobs > 0 ? "Processing" : "Idle",
+          cpuPercent: runningJobs > 0 ? cpuPct : 0,
+          memoryMb: Math.round(procMem.external / (1024 * 1024)),
+          uptimeSeconds: uptimeSec,
+          detail: `${runningJobs} running · ${completedJobs} completed · ${allJobs.length} total jobs`,
+        },
+        {
+          id: "arrow-flight-engine",
+          name: "In-Memory Columnar Engine",
+          type: "Query Runtime",
+          status: "Running",
+          cpuPercent: 0,
+          memoryMb: Math.round(procMem.arrayBuffers / (1024 * 1024)),
+          uptimeSeconds: uptimeSec,
+          detail: `${arrowCatalog.length} registered table${arrowCatalog.length === 1 ? "" : "s"}`,
+        },
+        {
+          id: "python-compute-runtime",
+          name: "Python Compute Runtime",
+          type: "Subprocess Engine",
+          status: pythonInfo.available ? "Ready" : "Unavailable",
+          cpuPercent: 0,
+          memoryMb: 0,
+          uptimeSeconds: uptimeSec,
+          detail: pythonInfo.version || "python3 binary not detected",
+        },
+        {
+          id: "gemini-ai-gateway",
+          name: "Gemini AI Service",
+          type: "External Model API",
+          status: geminiConfigured ? "Configured" : "Not Configured",
+          cpuPercent: 0,
+          memoryMb: 0,
+          uptimeSeconds: uptimeSec,
+          detail: geminiConfigured ? "Server-side API key present" : "GEMINI_API_KEY not set",
+        },
+      ];
+
+      return res.json(successResponse({ services, pods: services }));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
+  });
+
+  // --- AUTHENTICATED USER SETTINGS, PROFILE & BILLING ENDPOINTS ---
+  apiRouter.get('/user/settings', async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const stored = ServerStateStore.getUserSettings(user.id);
+      const override = ServerStateStore.getUserOverride(user.id);
+
+      let dbProfile: any = null;
+      let dbSettings: any = null;
+      try {
+        const [pRes, sRes] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+          supabase.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
+        ]);
+        dbProfile = pRes.data || null;
+        dbSettings = sRes.data || null;
+      } catch {
+        // fallback to server state store
+      }
+
+      const plan =
+        override?.plan ||
+        stored?.plan ||
+        dbProfile?.plan ||
+        user?.user_metadata?.plan ||
+        "Free";
+
+      return res.json(successResponse({
+        theme: stored?.theme || dbSettings?.theme || "dark",
+        profile: {
+          ...(dbProfile || {}),
+          ...(stored?.profile || {}),
+          ...(override?.full_name ? { full_name: override.full_name } : {}),
+          ...(override?.department ? { department: override.department } : {}),
+          ...(override?.designation ? { designation: override.designation } : {}),
+          ...(override?.organization ? { company: override.organization } : {}),
+          ...(override?.phone ? { phone: override.phone } : {}),
+        },
+        preferences: {
+          ...(dbSettings?.preferences || {}),
+          ...(stored?.preferences || {}),
+        },
+        plan,
+        role: override?.role || dbProfile?.role || user?.user_metadata?.role || "Member",
+      }));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
+  });
+
+  apiRouter.patch('/user/settings', async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { theme, profile, preferences } = req.body || {};
+
+      const patch: any = {};
+      if (theme === "dark" || theme === "light" || theme === "system") {
+        patch.theme = theme;
+      }
+      if (profile && typeof profile === "object") {
+        const allowedProfileFields = [
+          "full_name", "username", "company", "department", "role",
+          "designation", "phone", "location", "website", "portfolio", "bio", "avatar_url"
+        ];
+        const cleanProfile: Record<string, string> = {};
+        for (const key of allowedProfileFields) {
+          if (typeof profile[key] === "string") {
+            cleanProfile[key] = profile[key].trim().slice(0, key === "bio" ? 1000 : 240);
+          }
+        }
+        patch.profile = cleanProfile;
+      }
+      if (preferences && typeof preferences === "object") {
+        patch.preferences = preferences;
+      }
+
+      const saved = ServerStateStore.upsertUserSettings(user.id, patch);
+
+      // Best-effort sync to Supabase tables if reachable
+      try {
+        if (patch.profile && Object.keys(patch.profile).length > 0) {
+          await supabase.from("profiles").upsert({
+            id: user.id,
+            ...patch.profile,
+            updated_at: new Date().toISOString(),
+          });
+        }
+        if (patch.theme || patch.preferences) {
+          await supabase.from("settings").upsert(
+            {
+              user_id: user.id,
+              ...(patch.theme ? { theme: patch.theme } : {}),
+              preferences: saved.preferences || {},
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id" }
+          );
+        }
+      } catch {
+        // ServerStateStore already persisted the update
+      }
+
+      return res.json(successResponse(saved));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
+  });
+
+  apiRouter.post('/user/upgrade-request', async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const requestedPlan = typeof req.body?.requested_plan === "string" ? req.body.requested_plan.trim() : "";
+      const allowedPlans = ["Starter", "Pro", "Team", "Enterprise"];
+      if (!allowedPlans.includes(requestedPlan)) {
+        return res.status(400).json(successResponse(null, { error: "Please select a valid plan (Starter, Pro, Team, or Enterprise)." }));
+      }
+
+      const override = ServerStateStore.getUserOverride(user.id);
+      const storedSettings = ServerStateStore.getUserSettings(user.id);
+      const currentPlan = override?.plan || storedSettings?.plan || user?.user_metadata?.plan || "Free";
+
+      const record = {
+        id: `upg-${crypto.randomUUID()}`,
+        user_id: user.id,
+        user_email: user.email || "unknown@user",
+        user_name: storedSettings?.profile?.full_name || user?.user_metadata?.full_name || user.email?.split("@")[0] || "Workspace User",
+        current_plan: currentPlan,
+        requested_plan: requestedPlan,
+        status: "pending" as const,
+        date: new Date().toISOString(),
+      };
+
+      ServerStateStore.addUpgradeRequest(record);
+
+      // Best-effort sync to Supabase
+      try {
+        await supabase.from("upgrade_requests").insert({
+          id: record.id,
+          user_id: record.user_id,
+          user_email: record.user_email,
+          user_name: record.user_name,
+          current_plan: record.current_plan,
+          requested_plan: record.requested_plan,
+          status: "pending",
+          created_at: record.date,
+        });
+        await supabase.from("audit_logs").insert({
+          user_id: user.id,
+          action: "PLAN_UPGRADE_REQUESTED",
+          resource_type: "BILLING",
+          resource_id: record.id,
+          payload: { current_plan: currentPlan, requested_plan: requestedPlan },
+        });
+      } catch {
+        // Local store persisted the request
+      }
+
+      return res.status(201).json(successResponse(record));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
+  });
+
+  apiRouter.get('/user/billing', async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const override = ServerStateStore.getUserOverride(user.id);
+      const stored = ServerStateStore.getUserSettings(user.id);
+      const localRequests = ServerStateStore.getUpgradeRequestsForUser(user.id, user.email);
+
+      let dbRequests: any[] = [];
+      let dbInvoices: any[] = [];
+      try {
+        const [reqRes, invRes] = await Promise.all([
+          supabase.from("upgrade_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
+          supabase.from("invoices").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
+        ]);
+        dbRequests = reqRes.data || [];
+        dbInvoices = invRes.data || [];
+      } catch {
+        // Optional tables may not exist
+      }
+
+      const byId = new Map<string, any>();
+      for (const r of dbRequests) byId.set(r.id, r);
+      for (const r of localRequests) byId.set(r.id, r);
+      const upgradeRequests = Array.from(byId.values()).sort(
+        (a, b) => new Date(b.date || b.created_at || 0).getTime() - new Date(a.date || a.created_at || 0).getTime()
+      );
+
+      const tier = resolveUserPlanTier(user);
+      const planName = override?.plan || stored?.plan || SERVER_PLAN_LIMITS[tier]?.name || "Free";
+
+      return res.json(successResponse({
+        current_plan: planName,
+        upgrade_requests: upgradeRequests,
+        invoices: dbInvoices,
+      }));
+    } catch (err: any) {
+      return res.status(500).json(successResponse(null, { error: err.message }));
+    }
   });
 
   // Mount Feature Routers
@@ -822,21 +1213,10 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.use('/admin', adminUsersRouter);
   apiRouter.use('/forecast', forecastRouter);
   apiRouter.use('/notebook', notebookRouter);
-  apiRouter.use('/automations', automationsRouter);
   apiRouter.use('/projects', projectsRouter);
-  apiRouter.use('/agents', agentsRouter);
-  apiRouter.use('/connectors', connectorsRouter);
-  apiRouter.use('/sdk', sdkRouter);
-  apiRouter.use('/enterprise', enterpriseRouter);
-  apiRouter.use('/scim', scimRouter);
-  apiRouter.use('/rag', ragRouter);
-  apiRouter.use('/dbt', dbtRouter);
-  apiRouter.use('/semantic', semanticRouter);
-  apiRouter.use('/quality', qualityRouter);
-  apiRouter.use('/collab', collabRouter);
-  apiRouter.use('/audit', auditRouter);
   apiRouter.use('/vulnerability', vulnerabilityRouter);
   apiRouter.use('/services', servicesTopologyRouter);
+  apiRouter.use('/pipeline', twoStepPipelineRouter);
 
   app.use('/api/v1', apiRouter);
 

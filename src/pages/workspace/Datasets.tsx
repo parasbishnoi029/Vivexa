@@ -532,25 +532,25 @@ export default function Datasets() {
       <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-              <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 shadow-[0_0_15px_rgba(99,102,241,0.15)]">
-                <Database className="h-6 w-6 text-indigo-400" />
+            <h1 className="text-3xl font-extrabold tracking-tight text-zinc-50 flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-700">
+                <Database className="h-6 w-6 text-zinc-200" />
               </div>
               Data Intelligence Engine
             </h1>
           </div>
-          <p className="text-sm text-slate-400 mt-2">Upload, validate, clean, and analyze datasets with AI-powered insights.</p>
+          <p className="text-sm text-zinc-400 mt-2">Upload, validate, clean, and analyze datasets with AI-powered insights.</p>
         </div>
 
         {/* Top View Mode Switcher & Actions */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 shadow-inner flex-wrap">
+          <div className="flex bg-[#09090b] p-1 rounded-xl border border-zinc-800 shadow-inner flex-wrap">
             <button
               onClick={() => setActiveTab('warehouse')}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 activeTab === 'warehouse' 
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30' 
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-zinc-100 text-zinc-950 shadow-md' 
+                  : 'text-zinc-400 hover:text-zinc-50'
               }`}
             >
               <Database className="h-3.5 w-3.5" />
@@ -565,19 +565,19 @@ export default function Datasets() {
               }}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 activeTab === 'studio' 
-                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-600/30' 
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-zinc-100 text-zinc-950 shadow-md' 
+                  : 'text-zinc-400 hover:text-zinc-50'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5 text-purple-300" />
+              <Sparkles className="h-3.5 w-3.5 text-zinc-200" />
               Data Studio & Lab
             </button>
             <button
               onClick={() => setActiveTab('duckdb')}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 activeTab === 'duckdb' 
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-600/30' 
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-zinc-50 shadow-md shadow-orange-600/30' 
+                  : 'text-zinc-400 hover:text-zinc-50'
               }`}
             >
               <Zap className="h-3.5 w-3.5 text-amber-300" />
@@ -587,8 +587,8 @@ export default function Datasets() {
               onClick={() => setActiveTab('dimensions')}
               className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 activeTab === 'dimensions' 
-                  ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md shadow-cyan-600/30' 
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-gradient-to-r from-cyan-600 to-blue-600 text-zinc-50 shadow-md' 
+                  : 'text-zinc-400 hover:text-zinc-50'
               }`}
             >
               <Boxes className="h-3.5 w-3.5 text-cyan-300" />
@@ -599,21 +599,21 @@ export default function Datasets() {
           <Button 
             onClick={handleSyncDatasets}
             variant="outline"
-            className="bg-slate-900 border-slate-800 text-slate-300 hover:text-white rounded-xl h-9 text-xs"
+            className="bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50 rounded-xl h-9 text-xs"
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             Sync Warehouse
           </Button>
           <Button 
             onClick={() => setIsWedgeOpen(true)}
-            className="group relative overflow-hidden bg-emerald-600 hover:bg-emerald-500 text-white border-0 shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all hover:shadow-[0_0_30px_rgba(16,185,129,0.5)] h-9 text-xs font-semibold gap-1.5"
+            className="group relative overflow-hidden bg-emerald-600 hover:bg-emerald-500 text-white border-0 transition-all hover: h-9 text-xs font-semibold gap-1.5"
           >
             <Zap className="h-3.5 w-3.5" />
             Instant Wedge (CSV/Parquet)
           </Button>
           <Button 
             onClick={() => setIsUploadOpen(true)}
-            className="group relative overflow-hidden bg-indigo-600 hover:bg-indigo-500 text-white border-0 shadow-[0_0_20px_rgba(79,70,229,0.3)] transition-all hover:shadow-[0_0_30px_rgba(79,70,229,0.5)] h-9 text-xs"
+            className="group relative overflow-hidden bg-zinc-100 text-zinc-950 hover:bg-zinc-200 border-0 transition-all hover: h-9 text-xs"
           >
             <Upload className="mr-1.5 h-3.5 w-3.5" />
             Upload Dataset
@@ -624,34 +624,34 @@ export default function Datasets() {
       {/* Main Tab Content */}
       {activeTab === 'studio' ? (
         <motion.div variants={itemVariants} className="space-y-6">
-          <Card className="bg-slate-900/60 border-slate-800/80 backdrop-blur-xl p-6 shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-purple-500 via-indigo-500 to-cyan-500" />
+          <Card className="bg-[#111114] border-zinc-800/80 backdrop-blur-xl p-6 shadow-2xl relative overflow-hidden">
+            <div className="absolute top-0 inset-x-0 h-1 bg-zinc-100 text-zinc-950" />
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400">
+                  <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200">
                     <Sparkles className="h-5 w-5" />
                   </div>
-                  <h2 className="text-xl font-black text-white tracking-tight">Data Studio & Data Cleaning Lab</h2>
+                  <h2 className="text-xl font-black text-zinc-50 tracking-tight">Data Studio & Data Cleaning Lab</h2>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold uppercase tracking-wider">
                     Supabase Connected
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 mt-2 max-w-2xl">
+                <p className="text-xs text-zinc-400 mt-2 max-w-2xl">
                   Select any dataset from your warehouse or ingest custom rows to execute missing value imputation, outlier handling, feature scaling, whitespace trimming, and save the cleaned output directly back to Supabase.
                 </p>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Target Dataset</label>
+                  <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Target Dataset</label>
                   <select
                     value={selectedStudioDatasetId}
                     onChange={(e) => {
                       const targetDs = (datasets || []).find((d: any) => d.id === e.target.value);
                       if (targetDs) loadDatasetIntoStudio(targetDs);
                     }}
-                    className="h-10 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-white focus:border-purple-500/50 focus:outline-none min-w-[220px]"
+                    className="h-10 rounded-xl border border-zinc-700 bg-[#09090b] px-3.5 py-2 text-xs text-zinc-50 focus:border-zinc-700 focus:outline-none min-w-[220px]"
                   >
                     <option value="">-- Choose Dataset --</option>
                     {(datasets || []).map((ds: any) => (
@@ -669,7 +669,7 @@ export default function Datasets() {
                       toast.info("Upload a dataset first to ingest into Data Studio.");
                     }
                   }}
-                  className="bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold h-10 mt-auto shadow-lg shadow-purple-600/20"
+                  className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold h-10 mt-auto shadow-lg"
                 >
                   <RefreshCw className="mr-2 h-3.5 w-3.5" />
                   Reload Studio Asset
@@ -679,10 +679,10 @@ export default function Datasets() {
           </Card>
 
           {isStudioLoading ? (
-            <div className="p-20 text-center bg-slate-900/40 rounded-3xl border border-slate-800/80 backdrop-blur-xl">
-              <Activity className="h-10 w-10 text-purple-400 animate-spin mx-auto mb-4" />
-              <p className="text-sm font-bold text-slate-200">Ingesting and parsing dataset objects from Supabase storage...</p>
-              <p className="text-xs text-slate-500 mt-1">Initializing web worker profiling pipeline</p>
+            <div className="p-20 text-center bg-[#111114] rounded-3xl border border-zinc-800/80 backdrop-blur-xl">
+              <Activity className="h-10 w-10 text-zinc-200 animate-spin mx-auto mb-4" />
+              <p className="text-sm font-bold text-zinc-200">Ingesting and parsing dataset objects from Supabase storage...</p>
+              <p className="text-xs text-zinc-500 mt-1">Initializing web worker profiling pipeline</p>
             </div>
           ) : studioRows.length > 0 ? (
             <DataCleaningStudio
@@ -696,16 +696,16 @@ export default function Datasets() {
               }}
             />
           ) : (
-            <div className="p-16 text-center bg-slate-900/30 rounded-3xl border-2 border-dashed border-slate-800/80">
-              <Wand2 className="h-12 w-12 text-slate-600 mx-auto mb-4" />
-              <h3 className="text-lg font-bold text-slate-300">No Dataset Loaded in Data Studio</h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            <div className="p-16 text-center bg-[#111114] rounded-3xl border-2 border-dashed border-zinc-800/80">
+              <Wand2 className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
+              <h3 className="text-lg font-bold text-zinc-300">No Dataset Loaded in Data Studio</h3>
+              <p className="text-xs text-zinc-500 mt-1 max-w-md mx-auto">
                 Select any dataset from the dropdown above or click "Clean in Studio" on any dataset card in your warehouse.
               </p>
               {(datasets || []).length > 0 && (
                 <Button
                   onClick={() => loadDatasetIntoStudio(datasets[0])}
-                  className="mt-6 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold h-10 px-6 shadow-lg shadow-purple-600/20"
+                  className="mt-6 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold h-10 px-6 shadow-lg"
                 >
                   Load '{datasets[0].name}' into Studio
                 </Button>
@@ -730,34 +730,34 @@ export default function Datasets() {
       ) : (
         <>
           {/* Toolbar */}
-          <motion.div variants={itemVariants} className="flex flex-col lg:flex-row items-center justify-between gap-4 bg-slate-900/40 border border-slate-800/60 p-2 rounded-2xl backdrop-blur-xl shadow-lg">
+          <motion.div variants={itemVariants} className="flex flex-col lg:flex-row items-center justify-between gap-4 bg-[#111114] border border-zinc-800/60 p-2 rounded-2xl backdrop-blur-xl shadow-lg">
             <div className="flex items-center gap-2 w-full lg:w-auto">
               <div className="relative max-w-md w-full lg:w-[350px] group">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-indigo-400 transition-colors" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400 group-focus-within:text-zinc-200 transition-colors" />
                 <input
                   type="text"
                   placeholder="Search data assets..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-transparent bg-slate-800/50 pl-10 pr-4 text-sm outline-none focus:border-indigo-500/50 focus:bg-slate-800/80 focus:ring-1 focus:ring-indigo-500/50 transition-all text-white placeholder:text-slate-500"
+                  className="h-10 w-full rounded-xl border border-transparent bg-zinc-800/50 pl-10 pr-4 text-sm outline-none focus:border-zinc-700 focus:bg-zinc-800/80 focus:ring-1 focus:ring-zinc-500/20 transition-all text-zinc-50 placeholder:text-zinc-500"
                 />
               </div>
-              <Button variant="outline" className="h-10 rounded-xl bg-slate-800/50 border-transparent hover:border-slate-700 hover:bg-slate-800 px-4 transition-all">
-                <Filter className="h-4 w-4 mr-2 text-slate-400" />
+              <Button variant="outline" className="h-10 rounded-xl bg-zinc-800/50 border-transparent hover:border-zinc-700 hover:bg-zinc-800 px-4 transition-all">
+                <Filter className="h-4 w-4 mr-2 text-zinc-400" />
                 Filter Engine
               </Button>
             </div>
 
             <div className="flex items-center gap-4 px-4 overflow-hidden max-w-full">
                <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="h-1.5 w-1.5 rounded-full bg-indigo-500 animate-pulse" />
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Global Ingress:</span>
-                  <span className="text-[10px] font-black text-indigo-400 font-mono">14.2 TB/Day</span>
+                  <div className="h-1.5 w-1.5 rounded-full bg-zinc-200 animate-pulse" />
+                  <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Global Ingress:</span>
+                  <span className="text-[10px] font-black text-zinc-200 font-mono">14.2 TB/Day</span>
                </div>
-               <div className="h-4 w-px bg-slate-800" />
+               <div className="h-4 w-px bg-zinc-800" />
                <div className="flex items-center gap-1.5 shrink-0">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Integrity:</span>
+                  <span className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Integrity:</span>
                   <span className="text-[10px] font-black text-emerald-400 font-mono">99.98%</span>
                </div>
             </div>
@@ -767,7 +767,7 @@ export default function Datasets() {
       {isLoading ? (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map(i => (
-            <Card key={i} className="h-[280px] bg-slate-900/40 border-slate-800/50 backdrop-blur-xl flex flex-col p-6 space-y-4">
+            <Card key={i} className="h-[280px] bg-[#111114] border-zinc-800/50 backdrop-blur-xl flex flex-col p-6 space-y-4">
               <div className="flex justify-between items-start">
                 <Skeleton className="h-12 w-12 rounded-xl" />
                 <Skeleton className="h-6 w-24 rounded-md" />
@@ -785,10 +785,10 @@ export default function Datasets() {
           ))}
         </div>
       ) : filteredDatasets.length === 0 ? (
-        <div className="text-center py-24 bg-slate-900/30 rounded-3xl border-2 border-dashed border-slate-800/80 backdrop-blur-xl">
+        <div className="text-center py-24 bg-[#111114] rounded-3xl border-2 border-dashed border-zinc-800/80 backdrop-blur-xl">
           <Database className="h-16 w-16 text-slate-700 mx-auto mb-6 opacity-50" />
-          <h3 className="text-2xl font-bold text-slate-300">No {filterStatus} datasets found</h3>
-          <p className="text-slate-500 mt-2 max-w-sm mx-auto px-4">
+          <h3 className="text-2xl font-bold text-zinc-300">No {filterStatus} datasets found</h3>
+          <p className="text-zinc-500 mt-2 max-w-sm mx-auto px-4">
             {filterStatus === 'archived' 
               ? "You haven't archived any datasets yet. Archiving helps keep your active workspace focused and clean." 
               : "Your data warehouse is currently empty. Start by uploading a dataset to begin AI-powered analysis."}
@@ -796,7 +796,7 @@ export default function Datasets() {
           {filterStatus === 'active' && (
             <Button 
               onClick={() => setIsUploadOpen(true)} 
-              className="mt-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl px-8 py-6 h-auto text-lg shadow-[0_0_20px_rgba(79,70,229,0.3)] transition-all hover:scale-105"
+              className="mt-8 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl px-8 py-6 h-auto text-lg transition-all hover:scale-105"
             >
               <Upload className="h-5 w-5 mr-3" /> Upload Your First Dataset
             </Button>
@@ -809,14 +809,14 @@ export default function Datasets() {
             const dsMeta = getDatasetMetadata(dataset, user);
             return (
             <motion.div key={dataset.id} variants={itemVariants} exit={{ opacity: 0, scale: 0.9 }} whileHover={{ y: -8, scale: 1.02 }} transition={{ type: "spring", stiffness: 400, damping: 25 }} className="flex flex-col h-full">
-                <Card className="h-full bg-slate-900/40 border-slate-800/50 backdrop-blur-xl shadow-xl hover:shadow-2xl overflow-hidden relative group flex flex-col">
-                  <div className={`absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
-                  <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 to-purple-500 opacity-0 group-hover:opacity-100 transition-opacity`} />
+                <Card className="h-full bg-[#111114] border-zinc-800/50 backdrop-blur-xl shadow-xl hover:shadow-2xl overflow-hidden relative group flex flex-col">
+                  <div className={`absolute inset-0 bg-[#111114] opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
+                  <div className={`absolute inset-x-0 top-0 h-1 bg-zinc-100 text-zinc-950 opacity-0 group-hover:opacity-100 transition-opacity`} />
                   
                   <CardContent className="p-6 flex-1 flex flex-col relative z-10">
                     <div className="flex justify-between items-start mb-5">
-                      <div className="h-12 w-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shadow-[0_0_15px_rgba(99,102,241,0.15)] group-hover:scale-110 transition-transform duration-300">
-                        {dataset.type === 'csv' ? <FileSpreadsheet className="h-6 w-6 text-indigo-400" /> : <FileJson className="h-6 w-6 text-purple-400" />}
+                      <div className="h-12 w-12 rounded-xl bg-zinc-900 border border-zinc-700 flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
+                        {dataset.type === 'csv' ? <FileSpreadsheet className="h-6 w-6 text-zinc-200" /> : <FileJson className="h-6 w-6 text-zinc-200" />}
                       </div>
                       <div className="flex items-center gap-2">
                         {dataset.status === 'processing' ? (
@@ -831,7 +831,7 @@ export default function Datasets() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800/85 rounded-lg"
+                          className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/85 rounded-lg"
                           title={dataset.is_archived ? "Restore Dataset" : "Archive Dataset"}
                           onClick={(e) => {
                             e.preventDefault();
@@ -844,7 +844,7 @@ export default function Datasets() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800/85 rounded-lg"
+                          className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/85 rounded-lg"
                           title="Share Dataset Access"
                           onClick={(e) => {
                             e.preventDefault();
@@ -852,12 +852,12 @@ export default function Datasets() {
                             shareDataset(dataset.id, dataset.name);
                           }}
                         >
-                          <Share2 className="h-4 w-4 text-indigo-400" />
+                          <Share2 className="h-4 w-4 text-zinc-200" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-slate-400 hover:text-white hover:bg-slate-800/85 rounded-lg"
+                          className="h-8 w-8 text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/85 rounded-lg"
                           title="Inspect Specifications Profile"
                           onClick={(e) => {
                             e.preventDefault();
@@ -865,12 +865,12 @@ export default function Datasets() {
                             setActiveSpecsDataset(dataset);
                           }}
                         >
-                          <Settings2 className="h-4 w-4 text-indigo-400" />
+                          <Settings2 className="h-4 w-4 text-zinc-200" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg"
+                          className="h-8 w-8 text-zinc-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg"
                           title="Delete Dataset"
                           onClick={(e) => {
                             e.preventDefault();
@@ -884,27 +884,27 @@ export default function Datasets() {
                     </div>
                     
                     <Link to={`/workspace/datasets/${dataset.id}`} className="block group">
-                      <h3 className="text-xl font-bold text-slate-200 group-hover:text-indigo-400 mb-2 transition-colors truncate">{dataset.name}</h3>
+                      <h3 className="text-xl font-bold text-zinc-200 group-hover:text-zinc-200 mb-2 transition-colors truncate">{dataset.name}</h3>
                     </Link>
                     
                     <div className="grid grid-cols-2 gap-4 mb-6">
-                      <div className="bg-slate-950/50 rounded-lg p-3 border border-slate-800/50">
-                        <div className="text-xs text-slate-500 mb-1 font-medium uppercase tracking-wider">Rows</div>
-                        <div className="text-lg font-bold text-slate-200">
+                      <div className="bg-[#09090b]/50 rounded-lg p-3 border border-zinc-800/50">
+                        <div className="text-xs text-zinc-500 mb-1 font-medium uppercase tracking-wider">Rows</div>
+                        <div className="text-lg font-bold text-zinc-200">
                           {dsMeta.row_count.toLocaleString()}
                         </div>
                       </div>
-                      <div className="bg-slate-950/50 rounded-lg p-3 border border-slate-800/50">
-                        <div className="text-xs text-slate-500 mb-1 font-medium uppercase tracking-wider">Columns</div>
-                        <div className="text-lg font-bold text-slate-200">
+                      <div className="bg-[#09090b]/50 rounded-lg p-3 border border-zinc-800/50">
+                        <div className="text-xs text-zinc-500 mb-1 font-medium uppercase tracking-wider">Columns</div>
+                        <div className="text-lg font-bold text-zinc-200">
                           {dsMeta.column_count}
                         </div>
                       </div>
                     </div>
                     
-                    <div className="flex items-center justify-between mt-auto pt-4 border-t border-slate-800/60 gap-2">
+                    <div className="flex items-center justify-between mt-auto pt-4 border-t border-zinc-800/60 gap-2">
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1 text-xs font-medium text-slate-400">
+                        <div className="flex items-center gap-1 text-xs font-medium text-zinc-400">
                           <HardDrive className="h-3.5 w-3.5" />
                           {dsMeta.file_size ? 
                             (dsMeta.file_size >= 1024 * 1024 * 1024 * 1024 ? `${(dsMeta.file_size / (1024 * 1024 * 1024 * 1024)).toFixed(2)} TB` :
@@ -912,13 +912,13 @@ export default function Datasets() {
                             `${(dsMeta.file_size / (1024 * 1024)).toFixed(2)} MB`)
                           : '0.01 MB'}
                         </div>
-                        <div className="h-3 w-px bg-slate-700" />
-                        <div className="flex items-center gap-1 text-xs font-medium text-slate-400">
+                        <div className="h-3 w-px bg-zinc-700" />
+                        <div className="flex items-center gap-1 text-xs font-medium text-zinc-400">
                           <Activity className="h-3.5 w-3.5 text-emerald-400" />
                           Quality: {dsMeta.data_quality_score}%
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 text-xs font-medium text-slate-500 font-mono">
+                      <div className="flex items-center gap-1 text-xs font-medium text-zinc-500 font-mono">
                         <Clock className="h-3.5 w-3.5" />
                         {new Date(dsMeta.upload_time).toLocaleDateString()}
                       </div>
@@ -928,7 +928,7 @@ export default function Datasets() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="flex-1 rounded-xl bg-purple-500/10 border-purple-500/20 text-purple-300 hover:bg-purple-600 hover:text-white text-[11px] h-8 px-2"
+                        className="flex-1 rounded-xl bg-zinc-900 border-zinc-700 text-zinc-200 hover:bg-zinc-200 hover: text-[11px] h-8 px-2"
                         title="Clean Data in Data Studio"
                         onClick={(e) => {
                           e.preventDefault();
@@ -937,13 +937,13 @@ export default function Datasets() {
                           loadDatasetIntoStudio(dataset);
                         }}
                       >
-                        <Wand2 className="mr-1 h-3 w-3 text-purple-400" />
+                        <Wand2 className="mr-1 h-3 w-3 text-zinc-200" />
                         Clean
                       </Button>
                       <Button
                         variant="outline"
                         size="sm"
-                        className="flex-1 rounded-xl bg-slate-800/30 border-slate-700/50 text-slate-300 hover:bg-slate-800 hover:text-white text-[11px] h-8 px-2"
+                        className="flex-1 rounded-xl bg-zinc-800/30 border-zinc-700/50 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50 text-[11px] h-8 px-2"
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -955,7 +955,7 @@ export default function Datasets() {
                       <Link to={`/workspace/datasets/${dataset.id}`} className="flex-1">
                         <Button
                           size="sm"
-                          className="w-full rounded-xl bg-indigo-600/25 hover:bg-indigo-600 border border-indigo-500/30 text-indigo-200 hover:text-white text-[11px] h-8 px-2"
+                          className="w-full rounded-xl bg-zinc-800/80 hover:bg-zinc-200 border border-zinc-700 text-zinc-200 hover: text-[11px] h-8 px-2"
                         >
                           Analyze
                         </Button>
@@ -972,25 +972,25 @@ export default function Datasets() {
 
       {/* Tabular Slicer & Quality Improver Sandbox */}
       <motion.div variants={itemVariants}>
-        <Card className="bg-slate-900/40 border-slate-800/50 backdrop-blur-xl shadow-xl overflow-hidden relative">
+        <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl shadow-xl overflow-hidden relative">
           <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-cyan-500 via-indigo-500 to-emerald-500" />
           <CardHeader className="pb-4">
-            <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
-              <Settings2 className="h-5 w-5 text-indigo-400" />
+            <CardTitle className="text-xl font-bold text-zinc-50 flex items-center gap-2">
+              <Settings2 className="h-5 w-5 text-zinc-200" />
               Dataset Tabular Slicer & Quality Improver Sandbox
             </CardTitle>
-            <CardDescription className="text-slate-400 text-xs">
+            <CardDescription className="text-zinc-400 text-xs">
               Simulate and estimate quality upgrades, row pruning outcomes, and outlier cleaning workflows on your tabular assets.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 pt-2">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">Target Dataset</label>
+                <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Target Dataset</label>
                 <select
                   value={selectedSimDataset}
                   onChange={(e) => setSelectedSimDataset(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-slate-700/50 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                  className="w-full h-10 rounded-xl border border-zinc-700/50 bg-[#09090b] px-3 py-2 text-xs text-zinc-50 focus:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
                 >
                   <option value="">-- Choose Dataset --</option>
                   {(datasets || []).map((ds: any) => (
@@ -1000,11 +1000,11 @@ export default function Datasets() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block">Cleanse Strategy</label>
+                <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider block">Cleanse Strategy</label>
                 <select
                   value={cleanStrategy}
                   onChange={(e) => setCleanStrategy(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-slate-700/50 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                  className="w-full h-10 rounded-xl border border-zinc-700/50 bg-[#09090b] px-3 py-2 text-xs text-zinc-50 focus:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
                 >
                   <option value="impute_mean">Mean Imputation (Predictive Missing Fill)</option>
                   <option value="impute_median">Median Imputation (Robust Central Tendency)</option>
@@ -1019,7 +1019,7 @@ export default function Datasets() {
                 <Button
                   onClick={() => runSimulationCleanse()}
                   disabled={isSimulatingClean || !selectedSimDataset}
-                  className="w-full h-10 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-indigo-500/25"
+                  className="w-full h-10 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold transition-all shadow-lg"
                 >
                   {isSimulatingClean ? (
                     <span className="flex items-center gap-1.5 justify-center">
@@ -1034,12 +1034,12 @@ export default function Datasets() {
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="space-y-4 bg-slate-950/60 p-6 rounded-2xl border border-slate-800/80"
+                className="space-y-4 bg-[#09090b]/60 p-6 rounded-2xl border border-zinc-800/80"
               >
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-slate-900 pb-2">
-                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
+                      <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
                         Simulated Cleanse Report
                       </span>
                       <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-bold uppercase tracking-wider border border-emerald-500/20">
@@ -1047,9 +1047,9 @@ export default function Datasets() {
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 text-center">
-                        <div className="text-[10px] text-slate-500 uppercase font-bold">Rows Kept</div>
-                        <div className="text-xl font-black text-slate-200 mt-1">
+                      <div className="bg-[#111114] p-4 rounded-xl border border-zinc-800 text-center">
+                        <div className="text-[10px] text-zinc-500 uppercase font-bold">Rows Kept</div>
+                        <div className="text-xl font-black text-zinc-200 mt-1">
                           {simReport.cleanedRows.toLocaleString()} / {simReport.originalRows.toLocaleString()}
                         </div>
                         <div className="text-[10px] text-amber-400 mt-1 font-medium">
@@ -1057,12 +1057,12 @@ export default function Datasets() {
                         </div>
                       </div>
 
-                      <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 text-center">
-                        <div className="text-[10px] text-slate-500 uppercase font-bold">Estimated Quality</div>
+                      <div className="bg-[#111114] p-4 rounded-xl border border-zinc-800 text-center">
+                        <div className="text-[10px] text-zinc-500 uppercase font-bold">Estimated Quality</div>
                         <div className="text-xl font-black text-emerald-400 mt-1">
                           {simReport.postQuality}%
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-1 font-medium">
+                        <div className="text-[10px] text-zinc-400 mt-1 font-medium">
                           Elevated from {simReport.priorQuality}% Prior
                         </div>
                       </div>
@@ -1081,12 +1081,12 @@ export default function Datasets() {
                   </div>
 
                   <div className="space-y-2">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block border-b border-slate-900 pb-2">
+                    <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider block border-b border-zinc-900 pb-2">
                       Statistical Engine Logs
                     </span>
-                    <div className="bg-slate-950 border border-slate-800/60 rounded-xl p-3 h-[160px] overflow-y-auto font-mono text-[11px] text-slate-300 space-y-1.5 scrollbar-thin">
+                    <div className="bg-[#09090b] border border-zinc-800/60 rounded-xl p-3 h-[160px] overflow-y-auto font-mono text-[11px] text-zinc-300 space-y-1.5 scrollbar-thin">
                       {simReport.logs.map((log, index) => (
-                        <div key={index} className="flex gap-2 text-slate-300">
+                        <div key={index} className="flex gap-2 text-zinc-300">
                           <span className="text-emerald-500 shrink-0 font-bold">&gt;</span>
                           <span>{log}</span>
                         </div>
@@ -1105,23 +1105,23 @@ export default function Datasets() {
       {/* Upload Modal */}
       <AnimatePresence>
         {isUploadOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/60 backdrop-blur-md">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#09090b]/60 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               transition={{ type: "spring", stiffness: 300, damping: 25 }}
-              className="w-full max-w-lg bg-slate-900/90 border border-slate-700/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col relative"
+              className="w-full max-w-lg bg-[#111114] border border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col relative"
             >
-              <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 via-transparent to-purple-500/5 pointer-events-none" />
+              <div className="absolute inset-0 bg-[#111114] pointer-events-none" />
               
-              <div className="flex items-center justify-between p-6 border-b border-slate-800/60 relative z-10">
+              <div className="flex items-center justify-between p-6 border-b border-zinc-800/60 relative z-10">
                 <div>
-                  <h2 className="text-xl font-bold text-white tracking-tight">Upload Dataset</h2>
-                  <p className="text-sm text-slate-400 mt-1">Initialize Data Intelligence Pipeline.</p>
+                  <h2 className="text-xl font-bold text-zinc-50 tracking-tight">Upload Dataset</h2>
+                  <p className="text-sm text-zinc-400 mt-1">Initialize Data Intelligence Pipeline.</p>
                 </div>
                 {uploadState === 'idle' && (
-                  <button onClick={() => setIsUploadOpen(false)} className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors">
+                  <button onClick={() => setIsUploadOpen(false)} className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800 transition-colors">
                     <X className="h-5 w-5" />
                   </button>
                 )}
@@ -1131,11 +1131,11 @@ export default function Datasets() {
                 {uploadState === 'idle' ? (
                   <div className="space-y-6">
                     <div className="space-y-2">
-                      <label className="text-sm font-medium text-slate-300">Link to Project (Optional)</label>
+                      <label className="text-sm font-medium text-zinc-300">Link to Project (Optional)</label>
                       <select 
                         value={selectedProjectId}
                         onChange={(e) => setSelectedProjectId(e.target.value)}
-                        className="w-full h-10 rounded-xl border border-slate-700/50 bg-slate-900 px-3 py-2 text-sm text-white focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
+                        className="w-full h-10 rounded-xl border border-zinc-700/50 bg-[#111114] px-3 py-2 text-sm text-zinc-50 focus:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
                       >
                         <option value="">No Project</option>
                         {projectsData?.map((p: any) => (
@@ -1143,36 +1143,36 @@ export default function Datasets() {
                         ))}
                       </select>
                     </div>
-                    <div className="border-2 border-dashed border-slate-700/60 hover:border-indigo-500/50 bg-slate-950/50 rounded-2xl p-12 text-center transition-colors relative group">
+                    <div className="border-2 border-dashed border-zinc-700/60 hover:border-zinc-700 bg-[#09090b]/50 rounded-2xl p-12 text-center transition-colors relative group">
                       <input 
                         type="file" 
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" 
                         accept=".csv,.xlsx,.json,.parquet"
                         onChange={handleFileUpload}
                       />
-                      <div className="h-16 w-16 mx-auto bg-indigo-500/10 rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
-                        <Upload className="h-8 w-8 text-indigo-400" />
+                      <div className="h-16 w-16 mx-auto bg-zinc-900 rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300">
+                        <Upload className="h-8 w-8 text-zinc-200" />
                       </div>
-                      <h3 className="text-lg font-bold text-slate-200 mb-2">Drag & Drop Dataset</h3>
-                      <p className="text-sm text-slate-400 mb-6">Supports CSV, Excel, JSON, Parquet up to 2GB.</p>
-                      <Button className="bg-slate-800 hover:bg-slate-700 text-white rounded-xl relative z-20 pointer-events-none">Browse Files</Button>
+                      <h3 className="text-lg font-bold text-zinc-200 mb-2">Drag & Drop Dataset</h3>
+                      <p className="text-sm text-zinc-400 mb-6">Supports CSV, Excel, JSON, Parquet up to 2GB.</p>
+                      <Button className="bg-zinc-800 hover:bg-zinc-700 text-zinc-50 rounded-xl relative z-20 pointer-events-none">Browse Files</Button>
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-8 py-4">
                     <div className="flex justify-between items-center mb-2">
-                      <div className="text-sm font-bold text-slate-200 uppercase tracking-widest flex items-center gap-2">
-                        {uploadState === 'uploading' && <><Upload className="h-4 w-4 text-indigo-400 animate-bounce" /> Uploading...</>}
+                      <div className="text-sm font-bold text-zinc-200 uppercase tracking-widest flex items-center gap-2">
+                        {uploadState === 'uploading' && <><Upload className="h-4 w-4 text-zinc-200 animate-bounce" /> Uploading...</>}
                         {uploadState === 'validating' && <><ShieldCheck className="h-4 w-4 text-amber-400 animate-pulse" /> Validating Schema...</>}
-                        {uploadState === 'cleaning' && <><Settings2 className="h-4 w-4 text-purple-400 animate-spin" /> Cleaning Data...</>}
+                        {uploadState === 'cleaning' && <><Settings2 className="h-4 w-4 text-zinc-200 animate-spin" /> Cleaning Data...</>}
                         {uploadState === 'profiling' && <><Activity className="h-4 w-4 text-emerald-400 animate-pulse" /> Profiling & Analytics...</>}
-                        {uploadState === 'complete' && <><Database className="h-4 w-4 text-indigo-400" /> Complete!</>}
+                        {uploadState === 'complete' && <><Database className="h-4 w-4 text-zinc-200" /> Complete!</>}
                       </div>
-                      <div className="text-sm font-bold text-indigo-400">{progress}%</div>
+                      <div className="text-sm font-bold text-zinc-200">{progress}%</div>
                     </div>
-                    <div className="h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700/50">
+                    <div className="h-3 bg-zinc-800 rounded-full overflow-hidden border border-zinc-700/50">
                       <motion.div 
-                        className="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-500 rounded-full"
+                        className="h-full bg-zinc-100 text-zinc-950 rounded-full"
                         initial={{ width: 0 }}
                         animate={{ width: `${progress}%` }}
                         transition={{ duration: 0.2 }}
@@ -1180,13 +1180,13 @@ export default function Datasets() {
                     </div>
                     
                     <div className="space-y-3">
-                      <div className={`flex items-center gap-3 text-sm ${progress >= 20 ? 'text-emerald-400' : 'text-slate-500'}`}>
+                      <div className={`flex items-center gap-3 text-sm ${progress >= 20 ? 'text-emerald-400' : 'text-zinc-500'}`}>
                         <ShieldCheck className="h-4 w-4" /> <span>Schema Validation & Type Detection</span>
                       </div>
-                      <div className={`flex items-center gap-3 text-sm ${progress >= 50 ? 'text-emerald-400' : 'text-slate-500'}`}>
+                      <div className={`flex items-center gap-3 text-sm ${progress >= 50 ? 'text-emerald-400' : 'text-zinc-500'}`}>
                         <Settings2 className="h-4 w-4" /> <span>Null Handling & Outlier Detection</span>
                       </div>
-                      <div className={`flex items-center gap-3 text-sm ${progress >= 80 ? 'text-emerald-400' : 'text-slate-500'}`}>
+                      <div className={`flex items-center gap-3 text-sm ${progress >= 80 ? 'text-emerald-400' : 'text-zinc-500'}`}>
                         <Activity className="h-4 w-4" /> <span>Statistical Profiling & EDA</span>
                       </div>
                     </div>
@@ -1203,25 +1203,25 @@ export default function Datasets() {
         {activeSpecsDataset && (() => {
           const m = getDatasetMetadata(activeSpecsDataset, user);
           return (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#09090b]/80 backdrop-blur-md overflow-y-auto">
               <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                className="w-full max-w-4xl bg-slate-900 border border-slate-700/50 rounded-2xl shadow-2xl overflow-hidden my-8"
+                className="w-full max-w-4xl bg-[#111114] border border-zinc-700/50 rounded-2xl shadow-2xl overflow-hidden my-8"
               >
                 {/* Header */}
-                <div className="p-6 border-b border-slate-800/80 flex items-center justify-between bg-slate-950/40">
+                <div className="p-6 border-b border-zinc-800/80 flex items-center justify-between bg-[#09090b]/40">
                   <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                    <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200">
                       <Database className="h-6 w-6" />
                     </div>
                     <div>
-                      <h2 className="text-xl font-bold text-white truncate max-w-lg">{activeSpecsDataset.name}</h2>
-                      <p className="text-xs text-slate-400 mt-1">Full Enterprise Specification Profile & Data Audit</p>
+                      <h2 className="text-xl font-bold text-zinc-50 truncate max-w-lg">{activeSpecsDataset.name}</h2>
+                      <p className="text-xs text-zinc-400 mt-1">Full Enterprise Specification Profile & Data Audit</p>
                     </div>
                   </div>
-                  <button onClick={() => setActiveSpecsDataset(null)} className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors">
+                  <button onClick={() => setActiveSpecsDataset(null)} className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800 transition-colors">
                     <X className="h-5 w-5" />
                   </button>
                 </div>
@@ -1231,66 +1231,66 @@ export default function Datasets() {
                   
                   {/* Scores/Ready indicators */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-center">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1">Data Quality</div>
+                    <div className="bg-[#09090b]/40 p-4 rounded-xl border border-zinc-800/60 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest mb-1">Data Quality</div>
                       <div className="text-2xl font-extrabold text-emerald-400">{m.data_quality_score}%</div>
-                      <div className="text-[9px] text-slate-400 mt-1">Accuracy / Integrity</div>
+                      <div className="text-[9px] text-zinc-400 mt-1">Accuracy / Integrity</div>
                     </div>
-                    <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-center">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1">Health Score</div>
-                      <div className="text-2xl font-extrabold text-indigo-400">{m.health_score}/100</div>
-                      <div className="text-[9px] text-slate-400 mt-1">Overall Schema Integrity</div>
+                    <div className="bg-[#09090b]/40 p-4 rounded-xl border border-zinc-800/60 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest mb-1">Health Score</div>
+                      <div className="text-2xl font-extrabold text-zinc-200">{m.health_score}/100</div>
+                      <div className="text-[9px] text-zinc-400 mt-1">Overall Schema Integrity</div>
                     </div>
-                    <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-center">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1">ML Readiness</div>
-                      <div className="text-2xl font-extrabold text-purple-400">{m.ml_readiness}%</div>
-                      <div className="text-[9px] text-slate-400 mt-1">Model Compatibility</div>
+                    <div className="bg-[#09090b]/40 p-4 rounded-xl border border-zinc-800/60 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest mb-1">ML Readiness</div>
+                      <div className="text-2xl font-extrabold text-zinc-200">{m.ml_readiness}%</div>
+                      <div className="text-[9px] text-zinc-400 mt-1">Model Compatibility</div>
                     </div>
-                    <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-center">
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1">Business Readiness</div>
+                    <div className="bg-[#09090b]/40 p-4 rounded-xl border border-zinc-800/60 text-center">
+                      <div className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest mb-1">Business Readiness</div>
                       <div className="text-2xl font-extrabold text-amber-400">{m.business_readiness}%</div>
-                      <div className="text-[9px] text-slate-400 mt-1">Decision Intelligence Fit</div>
+                      <div className="text-[9px] text-zinc-400 mt-1">Decision Intelligence Fit</div>
                     </div>
                   </div>
 
                   <div className="grid md:grid-cols-2 gap-6">
                     {/* Column 1: Row/Col Stats */}
                     <div className="space-y-4">
-                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-800">
+                      <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pb-1 border-b border-zinc-800">
                         Structural Statistics
                       </h3>
-                      <div className="bg-slate-950/20 rounded-xl border border-slate-800/50 divide-y divide-slate-800/60 overflow-hidden text-sm">
+                      <div className="bg-[#09090b]/20 rounded-xl border border-zinc-800/50 divide-y divide-zinc-800/60 overflow-hidden text-sm">
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Total Row Count</span>
-                          <span className="font-mono text-white font-semibold">{m.row_count.toLocaleString()}</span>
+                          <span className="text-zinc-400">Total Row Count</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.row_count.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Total Column Count</span>
-                          <span className="font-mono text-white font-semibold">{m.column_count}</span>
+                          <span className="text-zinc-400">Total Column Count</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.column_count}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Numeric Columns</span>
-                          <span className="font-mono text-white font-semibold">{m.numeric_columns}</span>
+                          <span className="text-zinc-400">Numeric Columns</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.numeric_columns}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Categorical Columns</span>
-                          <span className="font-mono text-white font-semibold">{m.categorical_columns}</span>
+                          <span className="text-zinc-400">Categorical Columns</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.categorical_columns}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Datetime Columns</span>
-                          <span className="font-mono text-white font-semibold">{m.datetime_columns}</span>
+                          <span className="text-zinc-400">Datetime Columns</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.datetime_columns}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Boolean Columns</span>
-                          <span className="font-mono text-white font-semibold">{m.boolean_columns}</span>
+                          <span className="text-zinc-400">Boolean Columns</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.boolean_columns}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Text Columns</span>
-                          <span className="font-mono text-white font-semibold">{m.text_columns}</span>
+                          <span className="text-zinc-400">Text Columns</span>
+                          <span className="font-mono text-zinc-50 font-semibold">{m.text_columns}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Primary Key Candidates</span>
-                          <span className="font-mono text-indigo-300 font-semibold truncate max-w-[200px]">
+                          <span className="text-zinc-400">Primary Key Candidates</span>
+                          <span className="font-mono text-zinc-200 font-semibold truncate max-w-[200px]">
                             {m.primary_key_candidates.length > 0 ? m.primary_key_candidates.join(', ') : 'None detected'}
                           </span>
                         </div>
@@ -1299,42 +1299,42 @@ export default function Datasets() {
 
                     {/* Column 2: Memory & Quality */}
                     <div className="space-y-4">
-                      <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-800">
+                      <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pb-1 border-b border-zinc-800">
                         Data Integrity & Quality
                       </h3>
-                      <div className="bg-slate-950/20 rounded-xl border border-slate-800/50 divide-y divide-slate-800/60 overflow-hidden text-sm">
+                      <div className="bg-[#09090b]/20 rounded-xl border border-zinc-800/50 divide-y divide-zinc-800/60 overflow-hidden text-sm">
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">File Size</span>
-                          <span className="font-mono text-white font-semibold font-mono">
+                          <span className="text-zinc-400">File Size</span>
+                          <span className="font-mono text-zinc-50 font-semibold font-mono">
                             {m.file_size >= 1024 * 1024 * 1024 ? `${(m.file_size / (1024 * 1024 * 1024)).toFixed(2)} GB` : `${(m.file_size / (1024 * 1024)).toFixed(2)} MB`}
                           </span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Memory Usage</span>
-                          <span className="font-mono text-white font-semibold font-mono">{m.memory_usage_mb} MB</span>
+                          <span className="text-zinc-400">Memory Usage</span>
+                          <span className="font-mono text-zinc-50 font-semibold font-mono">{m.memory_usage_mb} MB</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Missing Null Values</span>
+                          <span className="text-zinc-400">Missing Null Values</span>
                           <span className="font-mono text-amber-400 font-semibold font-mono">{m.missing_values.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Duplicate Rows</span>
+                          <span className="text-zinc-400">Duplicate Rows</span>
                           <span className="font-mono text-amber-400 font-semibold font-mono">{m.duplicate_rows.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Duplicate Primary IDs</span>
+                          <span className="text-zinc-400">Duplicate Primary IDs</span>
                           <span className="font-mono text-emerald-400 font-semibold font-mono">{m.duplicate_ids}</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Forecast Readiness</span>
-                          <span className="font-mono text-white font-semibold font-mono">{m.forecast_readiness}%</span>
+                          <span className="text-zinc-400">Forecast Readiness</span>
+                          <span className="font-mono text-zinc-50 font-semibold font-mono">{m.forecast_readiness}%</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Visualization Readiness</span>
-                          <span className="font-mono text-white font-semibold font-mono">{m.visualization_readiness}%</span>
+                          <span className="text-zinc-400">Visualization Readiness</span>
+                          <span className="font-mono text-zinc-50 font-semibold font-mono">{m.visualization_readiness}%</span>
                         </div>
                         <div className="flex justify-between p-3">
-                          <span className="text-slate-400">Processing Status</span>
+                          <span className="text-zinc-400">Processing Status</span>
                           <span className="font-semibold text-emerald-400 capitalize">{m.processing_status}</span>
                         </div>
                       </div>
@@ -1343,67 +1343,67 @@ export default function Datasets() {
 
                   {/* Corporate Governance / Audit Trail */}
                   <div className="space-y-4">
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-800">
+                    <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pb-1 border-b border-zinc-800">
                       Enterprise Governance & Audit Trail
                     </h3>
-                    <div className="bg-slate-950/40 rounded-xl p-4 border border-slate-800/60 text-xs grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <div className="bg-[#09090b]/40 rounded-xl p-4 border border-zinc-800/60 text-xs grid grid-cols-2 md:grid-cols-3 gap-4">
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Owner</div>
-                        <div className="text-slate-200 font-semibold">{m.owner}</div>
-                        <div className="text-[10px] text-slate-400 truncate max-w-[200px]">{m.owner_email}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Owner</div>
+                        <div className="text-zinc-200 font-semibold">{m.owner}</div>
+                        <div className="text-[10px] text-zinc-400 truncate max-w-[200px]">{m.owner_email}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Workspace Allocation</div>
-                        <div className="text-slate-200 font-semibold">{m.workspace}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Workspace Allocation</div>
+                        <div className="text-zinc-200 font-semibold">{m.workspace}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Parent Organization</div>
-                        <div className="text-slate-200 font-semibold">{m.organization}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Parent Organization</div>
+                        <div className="text-zinc-200 font-semibold">{m.organization}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Assigned Project</div>
-                        <div className="text-slate-200 font-semibold">{m.project}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Assigned Project</div>
+                        <div className="text-zinc-200 font-semibold">{m.project}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Dataset Version</div>
-                        <div className="text-slate-200 font-semibold">v{m.dataset_version}.0 (Production)</div>
+                        <div className="text-zinc-500 font-medium mb-1">Dataset Version</div>
+                        <div className="text-zinc-200 font-semibold">v{m.dataset_version}.0 (Production)</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Storage Bucket</div>
-                        <div className="text-slate-200 font-semibold font-mono">{m.storage_bucket}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Storage Bucket</div>
+                        <div className="text-zinc-200 font-semibold font-mono">{m.storage_bucket}</div>
                       </div>
                       <div className="col-span-2">
-                        <div className="text-slate-500 font-medium mb-1">Dataset UUID Token</div>
-                        <div className="text-indigo-300 font-mono select-all truncate">{m.dataset_id}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Dataset UUID Token</div>
+                        <div className="text-zinc-200 font-mono select-all truncate">{m.dataset_id}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Audit Tags</div>
+                        <div className="text-zinc-500 font-medium mb-1">Audit Tags</div>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {m.tags.map((tag: string) => (
-                            <span key={tag} className="text-[9px] font-semibold bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700/50">
+                            <span key={tag} className="text-[9px] font-semibold bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded border border-zinc-700/50">
                               {tag}
                             </span>
                           ))}
                         </div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Upload Date & Time</div>
-                        <div className="text-slate-300 font-semibold font-mono">{new Date(m.upload_time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Upload Date & Time</div>
+                        <div className="text-zinc-300 font-semibold font-mono">{new Date(m.upload_time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
                       </div>
                       <div>
-                        <div className="text-slate-500 font-medium mb-1">Last Analysis Cycle</div>
-                        <div className="text-slate-300 font-semibold font-mono">{new Date(m.last_analyzed).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
+                        <div className="text-zinc-500 font-medium mb-1">Last Analysis Cycle</div>
+                        <div className="text-zinc-300 font-semibold font-mono">{new Date(m.last_analyzed).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
                       </div>
                     </div>
                   </div>
                 </div>
 
                 {/* Footer */}
-                <div className="p-4 bg-slate-950/60 border-t border-slate-800/80 flex justify-end gap-3">
-                  <Button variant="outline" className="rounded-xl border-slate-700 text-slate-300 hover:bg-slate-800" onClick={() => setActiveSpecsDataset(null)}>
+                <div className="p-4 bg-[#09090b]/60 border-t border-zinc-800/80 flex justify-end gap-3">
+                  <Button variant="outline" className="rounded-xl border-zinc-700 text-zinc-300 hover:bg-zinc-800" onClick={() => setActiveSpecsDataset(null)}>
                     Close Profile
                   </Button>
-                  <Button className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl" onClick={() => {
+                  <Button className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl" onClick={() => {
                     setActiveSpecsDataset(null);
                     navigate(`/workspace/datasets/${activeSpecsDataset.id}`);
                   }}>

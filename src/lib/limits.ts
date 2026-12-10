@@ -149,7 +149,7 @@ export function triggerLimitModal(payload?: Partial<TriggerLimitModalPayload>) {
       message: detail.message,
       type: "warning",
       priority: "urgent",
-      actionUrl: "/workspace/billing"
+      actionUrl: "/workspace/settings"
     });
   }
 }

@@ -1,7 +1,7 @@
 import React from "react";
 import { 
   LineChart as LineChartIcon, BarChart2, PieChart as PieChartIcon, 
-  GitBranch, Maximize2, Edit3, Trash2, TrendingUp, Sparkles 
+  Maximize2, Edit3, Trash2 
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,6 @@ interface BIChartsGridProps {
   customWidgets: CustomWidgetConfig[];
   filteredRows: Record<string, any>[];
   showForecast: boolean;
-  onOpenLineage: (title: string, chartType: string, dimension?: string, measure?: string, aggregation?: string) => void;
   onExpandChart: (title: string, chartType: string, data: any[], dimensionKey?: string, measureKey?: string, color?: string) => void;
   onToggleDimensionFilter: (dim: string, val: string) => void;
   onEditWidget: (widget: CustomWidgetConfig) => void;
@@ -42,7 +41,6 @@ function BIChartsGridComponent({
   customWidgets,
   filteredRows,
   showForecast,
-  onOpenLineage,
   onExpandChart,
   onToggleDimensionFilter,
   onEditWidget,
@@ -54,29 +52,13 @@ function BIChartsGridComponent({
       <div className="grid grid-cols-12 gap-4">
         
         {/* Primary Time Series with ML Forecast (8 cols) */}
-        <Card className="col-span-12 lg:col-span-8 bg-slate-900/80 border-slate-800 backdrop-blur-sm shadow-xl flex flex-col">
-          <CardHeader className="p-4 pb-2 border-b border-slate-800/60 bg-slate-900/40 flex flex-row items-center justify-between">
-            <CardTitle className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <LineChartIcon className="h-4 w-4 text-indigo-400" />
+        <Card className="col-span-12 lg:col-span-8 bg-[#111114] border-zinc-800 backdrop-blur-sm shadow-xl flex flex-col">
+          <CardHeader className="p-4 pb-2 border-b border-zinc-800/60 bg-[#111114] flex flex-row items-center justify-between">
+            <CardTitle className="text-xs font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
+              <LineChartIcon className="h-4 w-4 text-zinc-200" />
               Timeline Dynamics & Predictive ML Forecast
             </CardTitle>
             <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onOpenLineage(
-                  "Timeline Dynamics & ML Forecast",
-                  "Composed Time-Series Area Chart",
-                  primaryDateCol || "event_date",
-                  primaryMeasureCol || "gross_amount_usd",
-                  "SUM"
-                )}
-                className="h-6 text-[10px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white px-2 rounded-lg"
-                title="Inspect Data Lineage & SQL Query"
-              >
-                <GitBranch className="h-3 w-3 mr-1 text-indigo-400" />
-                Lineage
-              </Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -88,7 +70,7 @@ function BIChartsGridComponent({
                   "actual",
                   "#6366f1"
                 )}
-                className="h-6 text-[10px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white px-2 rounded-lg"
+                className="h-6 text-[10px] bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50 px-2 rounded-lg"
                 title="Expand Fullscreen"
               >
                 <Maximize2 className="h-3 w-3" />
@@ -158,29 +140,13 @@ function BIChartsGridComponent({
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-4">
           
           {/* Breakdown 1: Primary Dimension Bar Chart */}
-          <Card className="bg-slate-900/80 border-slate-800 backdrop-blur-sm shadow-xl flex-1 flex flex-col">
-            <CardHeader className="p-3 pb-1 border-b border-slate-800/60 bg-slate-900/40 flex items-center justify-between">
-              <CardTitle className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+          <Card className="bg-[#111114] border-zinc-800 backdrop-blur-sm shadow-xl flex-1 flex flex-col">
+            <CardHeader className="p-3 pb-1 border-b border-zinc-800/60 bg-[#111114] flex items-center justify-between">
+              <CardTitle className="text-xs font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
                 <BarChart2 className="h-3.5 w-3.5 text-emerald-400" />
                 {formatColumnTitle(primaryDimCol)}
               </CardTitle>
               <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onOpenLineage(
-                    `${formatColumnTitle(primaryDimCol)} Slices`,
-                    "Horizontal Bar Chart",
-                    primaryDimCol,
-                    primaryMeasureCol || "gross_amount_usd",
-                    "SUM"
-                  )}
-                  className="h-5 text-[9px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white px-1.5 rounded"
-                  title="Inspect Data Lineage"
-                >
-                  <GitBranch className="h-2.5 w-2.5 mr-1 text-emerald-400" />
-                  Lineage
-                </Button>
                 <button
                   onClick={() => onExpandChart(
                     `${formatColumnTitle(primaryDimCol)} Slices`,
@@ -190,7 +156,7 @@ function BIChartsGridComponent({
                     "value",
                     "#10b981"
                   )}
-                  className="p-1 text-slate-400 hover:text-white"
+                  className="p-1 text-zinc-400 hover:text-zinc-50"
                   title="Expand"
                 >
                   <Maximize2 className="h-3 w-3" />
@@ -226,29 +192,13 @@ function BIChartsGridComponent({
           </Card>
 
           {/* Breakdown 2: Donut / Segment Composition */}
-          <Card className="bg-slate-900/80 border-slate-800 backdrop-blur-sm shadow-xl flex-1 flex flex-col">
-            <CardHeader className="p-3 pb-1 border-b border-slate-800/60 bg-slate-900/40 flex items-center justify-between">
-              <CardTitle className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+          <Card className="bg-[#111114] border-zinc-800 backdrop-blur-sm shadow-xl flex-1 flex flex-col">
+            <CardHeader className="p-3 pb-1 border-b border-zinc-800/60 bg-[#111114] flex items-center justify-between">
+              <CardTitle className="text-xs font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
                 <PieChartIcon className="h-3.5 w-3.5 text-blue-400" />
                 {formatColumnTitle(secondaryDimCol)}
               </CardTitle>
               <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onOpenLineage(
-                    `${formatColumnTitle(secondaryDimCol)} Composition`,
-                    "Proportional Donut Chart",
-                    secondaryDimCol,
-                    primaryMeasureCol || "gross_amount_usd",
-                    "SUM"
-                  )}
-                  className="h-5 text-[9px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white px-1.5 rounded"
-                  title="Inspect Data Lineage"
-                >
-                  <GitBranch className="h-2.5 w-2.5 mr-1 text-blue-400" />
-                  Lineage
-                </Button>
                 <button
                   onClick={() => onExpandChart(
                     `${formatColumnTitle(secondaryDimCol)} Composition`,
@@ -257,7 +207,7 @@ function BIChartsGridComponent({
                     "name",
                     "value"
                   )}
-                  className="p-1 text-slate-400 hover:text-white"
+                  className="p-1 text-zinc-400 hover:text-zinc-50"
                   title="Expand"
                 >
                   <Maximize2 className="h-3 w-3" />
@@ -347,33 +297,17 @@ function BIChartsGridComponent({
             return (
               <Card 
                 key={widget.id} 
-                className={`col-span-12 ${colSpanClass} bg-slate-900/80 border-slate-800 backdrop-blur-sm shadow-xl flex flex-col relative group`}
+                className={`col-span-12 ${colSpanClass} bg-[#111114] border-zinc-800 backdrop-blur-sm shadow-xl flex flex-col relative group`}
               >
-                <CardHeader className="p-3 pb-1 border-b border-slate-800/60 bg-slate-900/40 flex flex-row items-center justify-between">
-                  <CardTitle className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <CardHeader className="p-3 pb-1 border-b border-zinc-800/60 bg-[#111114] flex flex-row items-center justify-between">
+                  <CardTitle className="text-xs font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
                     <span>{widget.title}</span>
-                    <span className="text-[9px] bg-indigo-500/10 text-indigo-400 px-1.5 py-0.5 rounded font-mono">
+                    <span className="text-[9px] bg-zinc-900 text-zinc-200 px-1.5 py-0.5 rounded font-mono">
                       {widget.aggregation}
                     </span>
                   </CardTitle>
                   
                   <div className="flex items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => onOpenLineage(
-                        widget.title,
-                        `${widget.type.toUpperCase()} Visualization`,
-                        widget.dimension,
-                        widget.measure,
-                        widget.aggregation
-                      )}
-                      className="h-5 text-[9px] bg-slate-950 border-slate-800 text-slate-300 hover:text-white px-1.5 rounded"
-                      title="Inspect Data Lineage"
-                    >
-                      <GitBranch className="h-2.5 w-2.5 mr-1 text-purple-400" />
-                      Lineage
-                    </Button>
                     <button 
                       onClick={() => onExpandChart(
                         widget.title,
@@ -383,21 +317,21 @@ function BIChartsGridComponent({
                         "val",
                         widget.color
                       )}
-                      className="text-slate-400 hover:text-white p-1"
+                      className="text-zinc-400 hover:text-zinc-50 p-1"
                       title="Expand"
                     >
                       <Maximize2 className="h-3 w-3" />
                     </button>
                     <button 
                       onClick={() => onEditWidget(widget)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-indigo-400 transition-opacity p-1"
+                      className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-zinc-200 transition-opacity p-1"
                       title="Edit Widget"
                     >
                       <Edit3 className="h-3 w-3" />
                     </button>
                     <button 
                       onClick={() => onDeleteWidget(widget.id)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity p-1"
+                      className="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-rose-400 transition-opacity p-1"
                       title="Delete Widget"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -409,13 +343,13 @@ function BIChartsGridComponent({
                   <div className="h-[200px] w-full flex items-center justify-center">
                     {widget.type === "metric" ? (
                       <div className="flex flex-col items-center justify-center p-6 text-center">
-                        <span className="text-xs text-slate-400 uppercase font-mono font-bold mb-1">
+                        <span className="text-xs text-zinc-400 uppercase font-mono font-bold mb-1">
                           {widget.aggregation} of {formatColumnTitle(widget.measure)}
                         </span>
-                        <div className="text-4xl font-black text-white tracking-tight" style={{ color: widget.color }}>
+                        <div className="text-4xl font-black text-zinc-50 tracking-tight" style={{ color: widget.color }}>
                           ${wData.reduce((acc, curr) => acc + curr.val, 0).toLocaleString()}
                         </div>
-                        <span className="text-[10px] text-slate-500 font-mono mt-2">
+                        <span className="text-[10px] text-zinc-500 font-mono mt-2">
                           Computed across {filteredRows.length.toLocaleString()} active records
                         </span>
                       </div>

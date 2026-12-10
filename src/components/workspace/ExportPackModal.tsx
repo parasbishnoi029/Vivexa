@@ -168,69 +168,69 @@ DELETE FROM Deduplicated WHERE rn > 1;
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
-      <Card className="w-full max-w-2xl bg-slate-900 border-slate-800 shadow-2xl relative">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-slate-800">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090b]/70 backdrop-blur-md">
+      <Card className="w-full max-w-2xl bg-[#111114] border-zinc-800 shadow-2xl relative">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-800">
           <div>
-            <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
-              <Download className="h-5 w-5 text-indigo-400" /> Enterprise Export Pack Generator
+            <CardTitle className="text-xl font-bold text-zinc-50 flex items-center gap-2">
+              <Download className="h-5 w-5 text-zinc-200" /> Enterprise Export Pack Generator
             </CardTitle>
-            <CardDescription className="text-slate-400 text-xs mt-1">
+            <CardDescription className="text-zinc-400 text-xs mt-1">
               Export datasets, reports, pipeline scripts, and SQL queries.
             </CardDescription>
           </div>
           {onClose && (
-            <button onClick={onClose} className="text-slate-400 hover:text-white p-1">
+            <button onClick={onClose} className="text-zinc-400 hover:text-zinc-50 p-1">
               <X className="h-5 w-5" />
             </button>
           )}
         </CardHeader>
         <CardContent className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Button onClick={handleExportCSV} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
+          <Button onClick={handleExportCSV} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
             <FileSpreadsheet className="h-6 w-6 text-emerald-400 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">Cleaned Dataset (CSV)</div>
-              <div className="text-[10px] text-slate-400">Standard CSV format for data tools</div>
+              <div className="font-bold text-zinc-50 text-sm">Cleaned Dataset (CSV)</div>
+              <div className="text-[10px] text-zinc-400">Standard CSV format for data tools</div>
             </div>
           </Button>
 
-          <Button onClick={handleExportExcel} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
-            <BookOpen className="h-6 w-6 text-indigo-400 mr-3 shrink-0" />
+          <Button onClick={handleExportExcel} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
+            <BookOpen className="h-6 w-6 text-zinc-200 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">Excel Workbook (.xlsx)</div>
-              <div className="text-[10px] text-slate-400">Includes Data & Data Dictionary</div>
+              <div className="font-bold text-zinc-50 text-sm">Excel Workbook (.xlsx)</div>
+              <div className="text-[10px] text-zinc-400">Includes Data & Data Dictionary</div>
             </div>
           </Button>
 
-          <Button onClick={handleExportPDF} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
+          <Button onClick={handleExportPDF} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
             <FileText className="h-6 w-6 text-rose-400 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">Executive Audit Report (PDF)</div>
-              <div className="text-[10px] text-slate-400">Data quality scores & risk summary</div>
+              <div className="font-bold text-zinc-50 text-sm">Executive Audit Report (PDF)</div>
+              <div className="text-[10px] text-zinc-400">Data quality scores & risk summary</div>
             </div>
           </Button>
 
-          <Button onClick={handleExportPython} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
+          <Button onClick={handleExportPython} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
             <Code2 className="h-6 w-6 text-amber-400 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">Python Pipeline Script (.py)</div>
-              <div className="text-[10px] text-slate-400">Pandas cleaning pipeline code</div>
+              <div className="font-bold text-zinc-50 text-sm">Python Pipeline Script (.py)</div>
+              <div className="text-[10px] text-zinc-400">Pandas cleaning pipeline code</div>
             </div>
           </Button>
 
-          <Button onClick={handleExportSQL} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
+          <Button onClick={handleExportSQL} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
             <FileCode className="h-6 w-6 text-sky-400 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">SQL Queries (.sql)</div>
-              <div className="text-[10px] text-slate-400">Database staging & cleaning queries</div>
+              <div className="font-bold text-zinc-50 text-sm">SQL Queries (.sql)</div>
+              <div className="text-[10px] text-zinc-400">Database staging & cleaning queries</div>
             </div>
           </Button>
 
-          <Button onClick={handleExportJupyterNotebook} variant="outline" className="h-16 justify-start border-slate-800 hover:bg-slate-800 text-left bg-slate-950/50">
-            <Layers className="h-6 w-6 text-purple-400 mr-3 shrink-0" />
+          <Button onClick={handleExportJupyterNotebook} variant="outline" className="h-16 justify-start border-zinc-800 hover:bg-zinc-800 text-left bg-[#09090b]/50">
+            <Layers className="h-6 w-6 text-zinc-200 mr-3 shrink-0" />
             <div>
-              <div className="font-bold text-white text-sm">Jupyter Notebook (.ipynb)</div>
-              <div className="text-[10px] text-slate-400">Interactive EDA & data preparation</div>
+              <div className="font-bold text-zinc-50 text-sm">Jupyter Notebook (.ipynb)</div>
+              <div className="text-[10px] text-zinc-400">Interactive EDA & data preparation</div>
             </div>
           </Button>
         </CardContent>

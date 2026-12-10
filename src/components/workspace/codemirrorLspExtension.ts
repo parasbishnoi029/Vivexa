@@ -41,14 +41,14 @@ export function createLSPHoverTooltip(language: "python" | "sql" | "markdown") {
       create() {
         const dom = document.createElement("div");
         dom.className =
-          "bg-slate-900 border border-slate-700 text-slate-100 p-2.5 rounded-xl shadow-2xl text-xs font-mono space-y-1 z-50 max-w-sm pointer-events-auto";
+          "bg-[#111114] border border-zinc-700 text-zinc-100 p-2.5 rounded-xl shadow-2xl text-xs font-mono space-y-1 z-50 max-w-sm pointer-events-auto";
 
         const header = document.createElement("div");
-        header.className = "font-bold text-indigo-400 flex items-center justify-between";
+        header.className = "font-bold text-zinc-300 flex items-center justify-between";
         header.textContent = hoverInfo.type;
 
         const sig = document.createElement("div");
-        sig.className = "text-emerald-300 font-semibold bg-slate-950 p-1.5 rounded border border-slate-800 break-words";
+        sig.className = "text-emerald-300 font-semibold bg-[#09090b] p-1.5 rounded border border-zinc-800 break-words";
         sig.textContent = hoverInfo.signature;
 
         const doc = document.createElement("div");

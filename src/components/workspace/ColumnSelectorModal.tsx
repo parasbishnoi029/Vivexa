@@ -38,16 +38,16 @@ export function ColumnSelectorModal({
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#111114] border border-zinc-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div className="flex items-center gap-2">
-            <Columns className="h-4 w-4 text-indigo-400" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+            <Columns className="h-4 w-4 text-zinc-200" />
+            <h3 className="text-sm font-bold text-zinc-50 uppercase tracking-wider">
               Data Grid Columns ({visibleColumns.length}/{allColumns.length})
             </h3>
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-50 p-1 rounded-lg hover:bg-zinc-800">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -56,14 +56,14 @@ export function ColumnSelectorModal({
           <button 
             type="button" 
             onClick={handleSelectAll} 
-            className="text-indigo-400 hover:underline font-semibold"
+            className="text-zinc-200 hover:underline font-semibold"
           >
             Select All
           </button>
           <button 
             type="button" 
             onClick={handleResetDefault} 
-            className="text-slate-400 hover:underline"
+            className="text-zinc-400 hover:underline"
           >
             Reset (First 8)
           </button>
@@ -78,15 +78,15 @@ export function ColumnSelectorModal({
                 onClick={() => toggleColumn(col)}
                 className={`flex items-center justify-between p-2 rounded-xl text-xs font-mono cursor-pointer border transition-colors ${
                   isChecked 
-                    ? "bg-indigo-500/10 border-indigo-500/30 text-white" 
-                    : "bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                    ? "bg-zinc-900 border-zinc-700 text-zinc-50" 
+                    : "bg-[#09090b]/60 border-zinc-800 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                 }`}
               >
                 <div className="flex items-center gap-2">
                   {isChecked ? (
-                    <CheckSquare className="h-4 w-4 text-indigo-400" />
+                    <CheckSquare className="h-4 w-4 text-zinc-200" />
                   ) : (
-                    <Square className="h-4 w-4 text-slate-600" />
+                    <Square className="h-4 w-4 text-zinc-600" />
                   )}
                   <span className="truncate">{col}</span>
                 </div>
@@ -95,8 +95,8 @@ export function ColumnSelectorModal({
           })}
         </div>
 
-        <div className="flex justify-end pt-3 border-t border-slate-800">
-          <Button size="sm" onClick={onClose} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold">
+        <div className="flex justify-end pt-3 border-t border-zinc-800">
+          <Button size="sm" onClick={onClose} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold">
             Done
           </Button>
         </div>

@@ -39,15 +39,8 @@ import { NotebookModalsProvider } from "@/components/workspace/NotebookModalsPro
 import { useCollaborationStore } from "@/stores/collaborationStore";
 import { CollaborativeToolbar } from "@/components/workspace/CollaborativeToolbar";
 import { CollaborativeCursorOverlay } from "@/components/workspace/CollaborativeCursorOverlay";
-import { CRDTTimeTravelModal } from "@/components/workspace/CRDTTimeTravelModal";
-import { MicroVMPodManagerModal } from "@/components/workspace/MicroVMPodManagerModal";
-import { HybridExecutionGatewayModal, ExecutionEngineType } from "@/components/workspace/HybridExecutionGatewayModal";
 import { NotebookReactiveDAGModal } from "@/components/workspace/NotebookReactiveDAGModal";
-import { EnterpriseGovernanceModal } from "@/components/workspace/EnterpriseGovernanceModal";
 import { NotebookCodeDoctorDrawer } from "@/components/workspace/NotebookCodeDoctorDrawer";
-import { CollaborativeCRDTStudio } from "@/components/workspace/CollaborativeCRDTStudio";
-import { SIEMForwarderModal } from "@/components/workspace/SIEMForwarderModal";
-import { SemanticMemoryRAGModal } from "@/components/workspace/SemanticMemoryRAGModal";
 import { AdaptiveQueryRouter } from "@/lib/adaptiveQueryRouter";
 import { supabase } from "@/lib/supabase";
 import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
@@ -352,8 +345,7 @@ export default function Notebooks() {
   const [newNbTitle, setNewNbTitle] = useState("");
   const [renamingNbId, setRenamingNbId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
-  const [showTimeTravelModal, setShowTimeTravelModal] = useState(false);
-  const [showMicroVMModal, setShowMicroVMModal] = useState(false);
+  // Notebook modal toggles handled via NotebookModalsProvider
   const [cellRuntimes, setCellRuntimes] = useState<Record<string, "wasm" | "microvm">>({});
 
   // Local storage autosave state & persistence
@@ -448,13 +440,7 @@ export default function Notebooks() {
   }, [saveNotebooksToLocalStorage]);
 
   // Enterprise Pillar Modal States
-  const [showHybridComputeModal, setShowHybridComputeModal] = useState(false);
-  const [hybridComputeEngine, setHybridComputeEngine] = useState<ExecutionEngineType>("wasm");
   const [showReactiveDAGModal, setShowReactiveDAGModal] = useState(false);
-  const [showEnterpriseGovernanceModal, setShowEnterpriseGovernanceModal] = useState(false);
-  const [showSIEMModal, setShowSIEMModal] = useState(false);
-  const [showSemanticRAGModal, setShowSemanticRAGModal] = useState(false);
-  const [showCRDTStudioModal, setShowCRDTStudioModal] = useState(false);
   const [showCodeDoctorDrawer, setShowCodeDoctorDrawer] = useState(false);
   const [codeDoctorTargetCell, setCodeDoctorTargetCell] = useState<{ id: string; code: string; error: string } | null>(null);
 
@@ -1310,81 +1296,13 @@ export default function Notebooks() {
     }
 
     
-    // Python Sandboxing Execution (MicroVM Pod or Pyodide WASM)
+    // Python Execution via Pyodide WASM Sandbox
     if (cell.type === 'python') {
-      if (cellRuntimes[cellId] === 'microvm') {
-        try {
-          const response = await fetch('/api/v1/enterprise/microvm/execute', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: cell.code, timeoutSec: 60 })
-          });
-          const data = await response.json();
-          const endTime = performance.now();
-          const execTime = ((endTime - startTime) / 1000).toFixed(2);
-          const durationMs = Math.round(endTime - startTime);
-
-          setCellExecutionMeta(prev => ({
-            ...prev,
-            [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() }
-          }));
-
-          if (data.success) {
-            setNotebooks(prev => prev.map(nb => {
-              if (nb.id !== activeNbId) return nb;
-              return {
-                ...nb,
-                cells: nb.cells.map(c => c.id === cellId ? {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: execTime + 's',
-                  output: {
-                    type: "text" as const,
-                    text: ((data.stdout || "Execution completed successfully.")).trim() + `\n\n[MicroVM Pod: ${data.podId || 'gVisor-isolated'} | ${data.peakMemoryMb || 14}MB RAM | Execution: ${data.executionTimeMs || durationMs}ms]`
-                  }
-                } : c)
-              };
-            }));
-            setKernelStatus("Idle");
-            delete abortControllersRef.current[cellId];
-            return;
-          } else {
-            setNotebooks(prev => prev.map(nb => {
-              if (nb.id !== activeNbId) return nb;
-              return {
-                ...nb,
-                cells: nb.cells.map(c => c.id === cellId ? {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: execTime + 's',
-                  output: {
-                    type: "error" as const,
-                    error: {
-                      error_class: "MicroVMRuntimeError",
-                      message: data.error || data.stderr || "Isolated Pod execution error",
-                      line_number: null,
-                      suggested_fix: "Check your Python syntax and variables.",
-                      traceback: data.stderr
-                    }
-                  }
-                } : c)
-              };
-            }));
-            setKernelStatus("Idle");
-            delete abortControllersRef.current[cellId];
-            return;
-          }
-        } catch (vmErr: any) {
-          toast.warning("MicroVM pod network error, switching to browser Pyodide WASM sandbox.");
-        }
-      }
-
-      // Pyodide Isolated WASM Python Sandboxing Execution
       try {
         const datasetRows = (selectedDataset as any)?.sample_rows || (selectedDataset as any)?.preview_data || undefined;
         
         let pyResult: any;
-        if (hybridComputeEngine === "wasm" || !cellRuntimes[cellId]) {
+        if (!cellRuntimes[cellId] || cellRuntimes[cellId] === 'wasm') {
             // Enterprise Feature: Use Dedicated WebWorker for out-of-process execution
             const { executeInDedicatedWorker } = await import("@/workers/dedicatedComputeWorker");
             const workerRes = await executeInDedicatedWorker({ type: "python", code: cell.code, dataSample: datasetRows });
@@ -2122,15 +2040,15 @@ export default function Notebooks() {
       <div className="w-full lg:w-64 shrink-0 space-y-6">
         
         {/* WORKSPACE NOTEBOOKS MANAGER */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800 flex flex-row items-center justify-between">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <FileCode className="h-4 w-4 text-indigo-400" /> Workspace Notebooks
+                <FileCode className="h-4 w-4 text-zinc-200" /> Workspace Notebooks
               </CardTitle>
               <CardDescription className="text-xs">{notebooks.length} active notebook files</CardDescription>
             </div>
-            <Button onClick={() => setNewNotebookModal(true)} size="sm" className="bg-indigo-600 hover:bg-indigo-500 h-7 text-xs px-2.5 rounded-lg">
+            <Button onClick={() => setNewNotebookModal(true)} size="sm" className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 h-7 text-xs px-2.5 rounded-lg">
               <Plus className="h-3.5 w-3.5" />
             </Button>
           </CardHeader>
@@ -2144,8 +2062,8 @@ export default function Notebooks() {
                   onClick={() => setActiveNbId(nb.id)}
                   className={`group p-2 rounded-xl text-xs flex items-center justify-between cursor-pointer transition-all ${
                     isActive
-                      ? "bg-indigo-500/10 text-indigo-300 border border-indigo-500/30 font-semibold"
-                      : "text-slate-400 hover:text-white hover:bg-slate-800/60 border border-transparent"
+                      ? "bg-zinc-900 text-zinc-200 border border-zinc-700 font-semibold"
+                      : "text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/60 border border-transparent"
                   }`}
                 >
                   {isRenaming ? (
@@ -2153,7 +2071,7 @@ export default function Notebooks() {
                       <Input
                         value={renameTitle}
                         onChange={e => setRenameTitle(e.target.value)}
-                        className="h-6 text-xs bg-slate-950 border-indigo-500 rounded p-1"
+                        className="h-6 text-xs bg-[#09090b] border-zinc-700 rounded p-1"
                         autoFocus
                       />
                       <Button onClick={() => handleRenameNotebook(nb.id)} size="icon" className="h-6 w-6 bg-emerald-600">
@@ -2163,20 +2081,20 @@ export default function Notebooks() {
                   ) : (
                     <>
                       <div className="flex items-center gap-2 truncate">
-                        <Terminal className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-indigo-400" : "text-slate-500"}`} />
+                        <Terminal className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-zinc-200" : "text-zinc-500"}`} />
                         <span className="truncate">{nb.name}</span>
                       </div>
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={e => e.stopPropagation()}>
                         <button
                           onClick={() => { setRenamingNbId(nb.id); setRenameTitle(nb.name); }}
-                          className="text-slate-400 hover:text-indigo-400 p-0.5"
+                          className="text-zinc-400 hover:text-zinc-200 p-0.5"
                           title="Rename"
                         >
                           <Edit2 className="h-3 w-3" />
                         </button>
                         <button
                           onClick={() => handleDuplicateNotebook(nb.id)}
-                          className="text-slate-400 hover:text-emerald-400 p-0.5"
+                          className="text-zinc-400 hover:text-emerald-400 p-0.5"
                           title="Duplicate"
                         >
                           <CopyPlus className="h-3 w-3" />
@@ -2184,7 +2102,7 @@ export default function Notebooks() {
                         {notebooks.length > 1 && (
                           <button
                             onClick={() => handleDeleteNotebook(nb.id)}
-                            className="text-slate-400 hover:text-rose-400 p-0.5"
+                            className="text-zinc-400 hover:text-rose-400 p-0.5"
                             title="Delete"
                           >
                             <Trash2 className="h-3 w-3" />
@@ -2200,8 +2118,8 @@ export default function Notebooks() {
         </Card>
 
         {/* STARTER WORKFLOW TEMPLATES */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800">
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-amber-400" /> Starter Workflows
             </CardTitle>
@@ -2212,21 +2130,21 @@ export default function Notebooks() {
               <button
                 key={tmpl.id}
                 onClick={() => handleCreateNotebook(tmpl.cells, tmpl.name.replace(/[^a-zA-Z0-9 ]/g, ""))}
-                className="w-full text-left p-2.5 rounded-xl bg-slate-950/70 border border-slate-850 hover:border-amber-500/40 hover:bg-slate-900 transition-all space-y-1 group"
+                className="w-full text-left p-2.5 rounded-xl bg-[#09090b]/70 border border-zinc-800 hover:border-amber-500/40 hover:bg-[#111114] transition-all space-y-1 group"
               >
-                <div className="text-xs font-bold text-slate-200 group-hover:text-amber-300 flex items-center justify-between">
+                <div className="text-xs font-bold text-zinc-200 group-hover:text-amber-300 flex items-center justify-between">
                   <span>{tmpl.name}</span>
-                  <ArrowRight className="h-3 w-3 text-slate-500 group-hover:text-amber-400 transition-transform group-hover:translate-x-0.5" />
+                  <ArrowRight className="h-3 w-3 text-zinc-500 group-hover:text-amber-400 transition-transform group-hover:translate-x-0.5" />
                 </div>
-                <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed">{tmpl.desc}</p>
+                <p className="text-[10px] text-zinc-400 line-clamp-2 leading-relaxed">{tmpl.desc}</p>
               </button>
             ))}
           </CardContent>
         </Card>
 
         {/* NOTEBOOK OUTLINE */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800">
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <AlignLeft className="h-4 w-4 text-emerald-400" /> Section Outline
             </CardTitle>
@@ -2234,7 +2152,7 @@ export default function Notebooks() {
           </CardHeader>
           <CardContent className="p-3 max-h-56 overflow-y-auto space-y-1.5 custom-scrollbar">
             {activeNb.cells.length === 0 ? (
-              <p className="text-xs text-slate-500 italic">No cells inside this notebook.</p>
+              <p className="text-xs text-zinc-500 italic">No cells inside this notebook.</p>
             ) : (
               activeNb.cells.map((cell, idx) => {
                 const label = cell.type === "markdown" 
@@ -2247,9 +2165,9 @@ export default function Notebooks() {
                       const el = document.getElementById(cell.id);
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }}
-                    className="w-full text-left p-1.5 rounded text-xs text-slate-400 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 transition-colors truncate"
+                    className="w-full text-left p-1.5 rounded text-xs text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 flex items-center gap-1.5 transition-colors truncate"
                   >
-                    <span className="text-[10px] text-slate-500 font-mono">[{idx + 1}]</span>
+                    <span className="text-[10px] text-zinc-500 font-mono">[{idx + 1}]</span>
                     <span className={`px-1 py-0.5 rounded text-[8px] uppercase font-bold font-mono ${
                       cell.type === 'python' ? 'bg-blue-500/10 text-blue-400' :
                       cell.type === 'sql' ? 'bg-amber-500/10 text-amber-400' : 'bg-emerald-500/10 text-emerald-400'
@@ -2265,19 +2183,19 @@ export default function Notebooks() {
         </Card>
 
                 {/* ENTERPRISE CLUSTER METRICS PANEL */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800 bg-slate-900/40">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
             <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-indigo-400" /> Kernel & Cluster Compute
+              <Cpu className="h-4 w-4 text-zinc-200" /> Kernel & Cluster Compute
             </CardTitle>
             <CardDescription className="text-[10px] uppercase tracking-wider text-emerald-500 font-bold mt-1">Dedicated Serverless Instance (Node.js Worker Threads)</CardDescription>
           </CardHeader>
           <CardContent className="p-4 space-y-4">
             
             <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Attached Storage Volume (Dataset)</label>
+              <label className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">Attached Storage Volume (Dataset)</label>
               <select
-                className="w-full text-xs rounded-xl bg-slate-950 border border-slate-800 p-2 text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                className="w-full text-xs rounded-xl bg-[#09090b] border border-zinc-800 p-2 text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                 value={selectedDatasetId}
                 onChange={(e) => handleDatasetChange(e.target.value)}
               >
@@ -2291,37 +2209,37 @@ export default function Notebooks() {
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] text-slate-400 font-mono">Memory Allocation (RAM)</span>
-                  <span className="text-[10px] font-bold text-slate-300">14.2 GB / 64 GB</span>
+                  <span className="text-[10px] text-zinc-400 font-mono">Memory Allocation (RAM)</span>
+                  <span className="text-[10px] font-bold text-zinc-300">14.2 GB / 64 GB</span>
                 </div>
-                <div className="w-full bg-slate-950 rounded-full h-1.5 overflow-hidden border border-slate-800">
-                  <div className="bg-indigo-500 h-1.5 rounded-full" style={{ width: '22%' }}></div>
+                <div className="w-full bg-[#09090b] rounded-full h-1.5 overflow-hidden border border-zinc-800">
+                  <div className="bg-zinc-200 h-1.5 rounded-full" style={{ width: '22%' }}></div>
                 </div>
               </div>
               
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] text-slate-400 font-mono">CPU Usage (32 Cores)</span>
-                  <span className="text-[10px] font-bold text-slate-300">{kernelStatus === 'Busy' ? '88%' : '2%'}</span>
+                  <span className="text-[10px] text-zinc-400 font-mono">CPU Usage (32 Cores)</span>
+                  <span className="text-[10px] font-bold text-zinc-300">{kernelStatus === 'Busy' ? '88%' : '2%'}</span>
                 </div>
-                <div className="w-full bg-slate-950 rounded-full h-1.5 overflow-hidden border border-slate-800">
+                <div className="w-full bg-[#09090b] rounded-full h-1.5 overflow-hidden border border-zinc-800">
                   <div className={`${kernelStatus === 'Busy' ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'} h-1.5 rounded-full transition-all duration-1000`} style={{ width: kernelStatus === 'Busy' ? '88%' : '2%' }}></div>
                 </div>
               </div>
             </div>
 
             {selectedDataset && (
-              <div className="p-2.5 rounded-xl bg-indigo-950/20 border border-indigo-500/20 text-[10px] space-y-1.5 font-mono text-slate-300">
+              <div className="p-2.5 rounded-xl bg-zinc-800/80 border border-zinc-700 text-[10px] space-y-1.5 font-mono text-zinc-300">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Vol Type:</span>
-                  <span className="text-indigo-400 font-bold uppercase">{selectedDataset.type}</span>
+                  <span className="text-zinc-500">Vol Type:</span>
+                  <span className="text-zinc-200 font-bold uppercase">{selectedDataset.type}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Shape:</span>
+                  <span className="text-zinc-500">Shape:</span>
                   <span>{selectedDataset.rows || 'N/A'} rows × {selectedDataset.cols || 'N/A'} cols</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Size:</span>
+                  <span className="text-zinc-500">Size:</span>
                   <span>~{(parseInt(selectedDataset.rows || '0') * 0.005).toFixed(2)} MB in RAM</span>
                 </div>
               </div>
@@ -2330,8 +2248,8 @@ export default function Notebooks() {
         </Card>
 
         {/* ISOLATED PYODIDE WASM SANDBOX SECURITY CARD */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800 bg-slate-900/40">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Shield className="h-4 w-4 text-emerald-400" /> Pyodide WASM Sandbox
@@ -2340,31 +2258,31 @@ export default function Notebooks() {
                 Zero-Trust
               </span>
             </div>
-            <CardDescription className="text-[10px] text-slate-400 mt-1">
+            <CardDescription className="text-[10px] text-zinc-400 mt-1">
               Client-side isolated worker runtime with restricted system privileges.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-4 space-y-3">
             <div className="space-y-2 font-mono text-[10px]">
-              <div className="flex justify-between items-center p-2 rounded-lg bg-slate-950/80 border border-slate-800">
-                <span className="text-slate-500 flex items-center gap-1.5">
+              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
+                <span className="text-zinc-500 flex items-center gap-1.5">
                   <Lock className="h-3 w-3 text-amber-400" /> Syscall Guard
                 </span>
                 <span className="text-emerald-400 font-bold">ACTIVE (OS & Socket Blocked)</span>
               </div>
 
-              <div className="flex justify-between items-center p-2 rounded-lg bg-slate-950/80 border border-slate-800">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <Cpu className="h-3 w-3 text-indigo-400" /> WASM Memory
+              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
+                <span className="text-zinc-500 flex items-center gap-1.5">
+                  <Cpu className="h-3 w-3 text-zinc-200" /> WASM Memory
                 </span>
-                <span className="text-indigo-300 font-bold">512 MB Max / 15s Timeout</span>
+                <span className="text-zinc-200 font-bold">512 MB Max / 15s Timeout</span>
               </div>
 
-              <div className="flex justify-between items-center p-2 rounded-lg bg-slate-950/80 border border-slate-800">
-                <span className="text-slate-500 flex items-center gap-1.5">
+              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
+                <span className="text-zinc-500 flex items-center gap-1.5">
                   <Activity className="h-3 w-3 text-blue-400" /> Scientific Stack
                 </span>
-                <span className="text-slate-300 font-bold">pandas, numpy, scipy, plt</span>
+                <span className="text-zinc-300 font-bold">pandas, numpy, scipy, plt</span>
               </div>
             </div>
 
@@ -2373,7 +2291,7 @@ export default function Notebooks() {
                 variant="outline"
                 size="sm"
                 onClick={() => setShowSandboxPolicyModal(true)}
-                className="w-full text-xs bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+                className="w-full text-xs bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
               >
                 <Shield className="h-3.5 w-3.5 mr-1.5 text-emerald-400" /> Policy Rules
               </Button>
@@ -2387,7 +2305,7 @@ export default function Notebooks() {
                   setIsSandboxResetting(false);
                   toast.success("Reset Pyodide WASM memory and isolated session.");
                 }}
-                className="text-xs bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300 shrink-0"
+                className="text-xs bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-amber-300 shrink-0"
                 title="Reset Sandbox Session"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isSandboxResetting ? "animate-spin" : ""}`} />
@@ -2397,8 +2315,8 @@ export default function Notebooks() {
         </Card>
 
         {/* VERSIONING SNAPSHOTS */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800">
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <History className="h-4 w-4 text-emerald-400" /> Version Backups
             </CardTitle>
@@ -2410,7 +2328,7 @@ export default function Notebooks() {
                 placeholder="Backup name..."
                 value={snapshotName}
                 onChange={(e) => setSnapshotName(e.target.value)}
-                className="h-8 text-xs bg-slate-950 border-slate-800 rounded-xl"
+                className="h-8 text-xs bg-[#09090b] border-zinc-800 rounded-xl"
               />
               <Button onClick={createSnapshot} size="sm" className="bg-emerald-600 hover:bg-emerald-500 h-8 text-xs rounded-xl">
                 Save
@@ -2418,13 +2336,13 @@ export default function Notebooks() {
             </div>
             <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar pt-1.5">
               {snapshots.length === 0 ? (
-                <p className="text-[10px] text-slate-500 italic">No custom versions saved.</p>
+                <p className="text-[10px] text-zinc-500 italic">No custom versions saved.</p>
               ) : (
                 snapshots.map(snap => (
-                  <div key={snap.id} className="p-2 rounded bg-slate-950 border border-slate-850 flex items-center justify-between gap-1">
+                  <div key={snap.id} className="p-2 rounded bg-[#09090b] border border-zinc-800 flex items-center justify-between gap-1">
                     <div className="truncate">
-                      <div className="text-[10px] font-bold text-slate-200 truncate">{snap.name}</div>
-                      <div className="text-[9px] text-slate-500">{snap.timestamp}</div>
+                      <div className="text-[10px] font-bold text-zinc-200 truncate">{snap.name}</div>
+                      <div className="text-[9px] text-zinc-500">{snap.timestamp}</div>
                     </div>
                     <Button onClick={() => restoreSnapshot(snap)} variant="ghost" size="sm" className="h-6 text-[10px] text-emerald-400 p-1">
                       Restore
@@ -2449,12 +2367,9 @@ export default function Notebooks() {
           setIsPresentationMode={setIsPresentationMode}
           setShowSnippetsDrawer={setShowSnippetsDrawer}
           setShowVariableInspectorModal={setShowVariableInspectorModal}
-          setShowCRDTCollabStudio={setShowCRDTStudioModal}
           setCopilotOpen={setCopilotOpen}
           runAllCells={runAllCells}
           restartKernel={restartKernel}
-          setShowTimeTravelModal={setShowTimeTravelModal}
-          setShowMicroVMModal={setShowMicroVMModal}
           clearAllOutputs={clearAllOutputs}
           setShowKeyboardShortcuts={setShowKeyboardShortcuts}
           searchQuery={searchQuery}
@@ -2552,8 +2467,8 @@ export default function Notebooks() {
       {/* 3. RIGHT SIDEBAR: Variable Explorer & Package Manager */}
       <div className="w-full lg:w-64 shrink-0 space-y-6">
         {/* VARIABLE EXPLORER */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800 flex flex-row items-center justify-between">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Variable className="h-4 w-4 text-amber-400" /> Active Variables
@@ -2561,22 +2476,22 @@ export default function Notebooks() {
               <CardDescription className="text-xs">Kernel memory inspector</CardDescription>
             </div>
             <Button onClick={() => setShowVariableExplorer(!showVariableExplorer)} variant="ghost" size="icon" className="h-6 w-6 p-0 rounded-lg">
-              <RefreshCw className="h-3 w-3 text-slate-400 hover:text-white" />
+              <RefreshCw className="h-3 w-3 text-zinc-400 hover:text-zinc-50" />
             </Button>
           </CardHeader>
 
           {showVariableExplorer && (
             <CardContent className="p-3 max-h-72 overflow-y-auto space-y-2 custom-scrollbar">
               {Object.keys(kernelVariables).length === 0 ? (
-                <p className="text-xs text-slate-500 italic p-1.5">No variables declared in current session.</p>
+                <p className="text-xs text-zinc-500 italic p-1.5">No variables declared in current session.</p>
               ) : (
                 Object.entries(kernelVariables).map(([name, info]) => (
-                  <div key={name} className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-850/80 font-mono text-[10px] space-y-1">
+                  <div key={name} className="p-2.5 bg-[#09090b]/60 rounded-xl border border-zinc-800/80 font-mono text-[10px] space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-amber-300">{name}</span>
-                      <span className="text-[9px] text-slate-500 uppercase font-sans font-semibold">{info.type}</span>
+                      <span className="text-[9px] text-zinc-500 uppercase font-sans font-semibold">{info.type}</span>
                     </div>
-                    <div className="text-slate-400 text-[10px] select-text break-words leading-relaxed">{info.summary}</div>
+                    <div className="text-zinc-400 text-[10px] select-text break-words leading-relaxed">{info.summary}</div>
                   </div>
                 ))
               )}
@@ -2585,8 +2500,8 @@ export default function Notebooks() {
         </Card>
 
         {/* PACKAGE MANAGER */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-slate-800 flex flex-row items-center justify-between">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Package className="h-4 w-4 text-emerald-400" /> Package Manager
@@ -2594,7 +2509,7 @@ export default function Notebooks() {
               <CardDescription className="text-xs">Pip compiler setup</CardDescription>
             </div>
             <Button onClick={() => setShowPackageManager(!showPackageManager)} variant="ghost" size="icon" className="h-6 w-6">
-              <ChevronRight className={`h-4 w-4 text-slate-400 transition-transform ${showPackageManager ? 'rotate-90' : ''}`} />
+              <ChevronRight className={`h-4 w-4 text-zinc-400 transition-transform ${showPackageManager ? 'rotate-90' : ''}`} />
             </Button>
           </CardHeader>
 
@@ -2606,7 +2521,7 @@ export default function Notebooks() {
                   value={customPackageName}
                   onChange={(e) => setCustomPackageName(e.target.value)}
                   disabled={installingPackage}
-                  className="h-8 text-xs bg-slate-950 border-slate-800 rounded-xl"
+                  className="h-8 text-xs bg-[#09090b] border-zinc-800 rounded-xl"
                 />
                 <Button
                   onClick={handlePackageInstall}
@@ -2623,11 +2538,11 @@ export default function Notebooks() {
                 </Button>
               </div>
 
-              <div className="text-[9px] text-slate-400 space-y-1.5 leading-relaxed bg-slate-950/40 p-2.5 rounded-xl border border-slate-850">
-                <div className="font-semibold text-slate-300">Installed Modules:</div>
+              <div className="text-[9px] text-zinc-400 space-y-1.5 leading-relaxed bg-[#09090b]/40 p-2.5 rounded-xl border border-zinc-800">
+                <div className="font-semibold text-zinc-300">Installed Modules:</div>
                 <div className="flex flex-wrap gap-1">
                   {['pandas', 'numpy', 'matplotlib', 'seaborn', 'scikit-learn', 'scipy', 'statsmodels', 'xgboost', 'duckdb'].map(p => (
-                    <span key={p} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-850 font-mono text-[9px] text-slate-400">{p}</span>
+                    <span key={p} className="px-1.5 py-0.5 rounded bg-[#09090b] border border-zinc-800 font-mono text-[9px] text-zinc-400">{p}</span>
                   ))}
                 </div>
               </div>
@@ -2636,10 +2551,10 @@ export default function Notebooks() {
         </Card>
 
         {/* CHEATSHEET SHORTCUTS CARD */}
-        <Card className="bg-slate-900/60 border-slate-800 backdrop-blur-xl">
-          <CardContent className="p-4 text-[10px] space-y-2 text-slate-400">
+        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+          <CardContent className="p-4 text-[10px] space-y-2 text-zinc-400">
             <div className="flex items-center justify-between">
-              <div className="font-bold text-slate-300 flex items-center gap-1">
+              <div className="font-bold text-zinc-300 flex items-center gap-1">
                 <Keyboard className="h-3.5 w-3.5 text-amber-400" /> Jupyter Shortcuts
               </div>
               <button
@@ -2649,33 +2564,33 @@ export default function Notebooks() {
                 View all (H)
               </button>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Run & Advance:</span>
-              <kbd className="font-mono bg-slate-950 px-1 rounded text-slate-200">Shift + Enter</kbd>
+              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">Shift + Enter</kbd>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Run in Place:</span>
-              <kbd className="font-mono bg-slate-950 px-1 rounded text-slate-200">Ctrl + Enter</kbd>
+              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">Ctrl + Enter</kbd>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Insert Cell Above:</span>
-              <kbd className="font-mono bg-slate-950 px-1 rounded text-slate-200">A / Ctrl+M A</kbd>
+              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">A / Ctrl+M A</kbd>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Insert Cell Below:</span>
-              <kbd className="font-mono bg-slate-950 px-1 rounded text-slate-200">B / Ctrl+M B</kbd>
+              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">B / Ctrl+M B</kbd>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Delete Active Cell:</span>
-              <kbd className="font-mono bg-slate-950 px-1 rounded text-slate-200">D D / Ctrl+M D</kbd>
+              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">D D / Ctrl+M D</kbd>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Convert Type:</span>
-              <span className="font-mono text-slate-200">Y (Code) / M (Text)</span>
+              <span className="font-mono text-zinc-200">Y (Code) / M (Text)</span>
             </div>
-            <div className="flex justify-between border-b border-slate-850/60 pb-1">
+            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
               <span>Mode Switch:</span>
-              <span className="font-mono text-slate-200">Esc (Cmd) / Enter (Edit)</span>
+              <span className="font-mono text-zinc-200">Esc (Cmd) / Enter (Edit)</span>
             </div>
             <div className="flex justify-between pt-0.5">
               <span>Exposed variables:</span>
@@ -2689,48 +2604,48 @@ export default function Notebooks() {
       <AnimatePresence>
         {newNotebookModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-              <button onClick={() => setNewNotebookModal(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+            <div className="bg-[#111114] border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+              <button onClick={() => setNewNotebookModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-50">
                 <X className="h-5 w-5" />
               </button>
 
-              <h3 className="text-lg font-bold text-white mb-1 flex items-center gap-2">
-                <Plus className="h-5 w-5 text-indigo-400" /> Create New Notebook
+              <h3 className="text-lg font-bold text-zinc-50 mb-1 flex items-center gap-2">
+                <Plus className="h-5 w-5 text-zinc-200" /> Create New Notebook
               </h3>
-              <p className="text-xs text-slate-400 mb-4">Initialize a clean workspace file or select a starter template.</p>
+              <p className="text-xs text-zinc-400 mb-4">Initialize a clean workspace file or select a starter template.</p>
 
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Notebook Title</label>
+                  <label className="text-xs font-semibold text-zinc-300">Notebook Title</label>
                   <Input
                     placeholder="e.g. Q3 Growth Modeling"
                     value={newNbTitle}
                     onChange={e => setNewNbTitle(e.target.value)}
-                    className="bg-slate-950 border-slate-800 rounded-xl"
+                    className="bg-[#09090b] border-zinc-800 rounded-xl"
                   />
                 </div>
 
                 <div className="space-y-2 pt-2">
-                  <span className="text-xs font-semibold text-slate-400">Quick Starter Presets</span>
+                  <span className="text-xs font-semibold text-zinc-400">Quick Starter Presets</span>
                   <div className="grid grid-cols-1 gap-2">
                     {STARTER_TEMPLATES.map(t => (
                       <button
                         key={t.id}
                         onClick={() => handleCreateNotebook(t.cells, t.name.replace(/[^a-zA-Z0-9 ]/g, ""))}
-                        className="text-left p-3 rounded-xl bg-slate-950 border border-slate-850 hover:border-indigo-500/50 hover:bg-slate-800/40 transition-all text-xs"
+                        className="text-left p-3 rounded-xl bg-[#09090b] border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/40 transition-all text-xs"
                       >
-                        <div className="font-bold text-slate-200">{t.name}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{t.desc}</div>
+                        <div className="font-bold text-zinc-200">{t.name}</div>
+                        <div className="text-[10px] text-zinc-400 mt-0.5">{t.desc}</div>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2">
-                  <Button onClick={() => setNewNotebookModal(false)} variant="ghost" className="text-slate-400 text-xs">
+                  <Button onClick={() => setNewNotebookModal(false)} variant="ghost" className="text-zinc-400 text-xs">
                     Cancel
                   </Button>
-                  <Button onClick={() => handleCreateNotebook()} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl">
+                  <Button onClick={() => handleCreateNotebook()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold text-xs rounded-xl">
                     Create Blank Notebook
                   </Button>
                 </div>
@@ -2744,18 +2659,18 @@ export default function Notebooks() {
       <AnimatePresence>
         {aiModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
-              <button onClick={() => setAiModalOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+            <div className="bg-[#111114] border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
+              <button onClick={() => setAiModalOpen(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-50">
                 <X className="h-5 w-5" />
               </button>
 
               <div className="flex items-center gap-3 mb-4">
-                <div className="p-2.5 bg-purple-500/10 border border-purple-500/20 rounded-xl text-purple-400">
+                <div className="p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-zinc-200">
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-white">AI Copilot Notebook Integration</h3>
-                  <p className="text-xs text-slate-400">Compose cells, correct structures, and clean datasets instantly.</p>
+                  <h3 className="text-lg font-bold text-zinc-50">AI Copilot Notebook Integration</h3>
+                  <p className="text-xs text-zinc-400">Compose cells, correct structures, and clean datasets instantly.</p>
                 </div>
               </div>
 
@@ -2763,19 +2678,19 @@ export default function Notebooks() {
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
                 placeholder="Describe your data science task (e.g. 'Generate a matplotlib line chart tracking month vs sales')..."
-                className="w-full h-32 bg-slate-950 border border-slate-850 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:border-purple-500 mb-4 font-sans leading-relaxed"
+                className="w-full h-32 bg-[#09090b] border border-zinc-800 rounded-xl p-3 text-sm text-zinc-200 focus:outline-none focus:border-zinc-700 mb-4 font-sans leading-relaxed"
               />
 
-              <div className="flex items-center justify-between text-xs text-slate-500">
+              <div className="flex items-center justify-between text-xs text-zinc-500">
                 <div className="flex items-center gap-1">
                   <Database className="h-3 w-3 text-amber-500" />
                   Grounded: {selectedDataset?.name || "Active Context"}
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button onClick={() => setAiModalOpen(false)} variant="ghost" className="text-slate-400 h-9">
+                  <Button onClick={() => setAiModalOpen(false)} variant="ghost" className="text-zinc-400 h-9">
                     Cancel
                   </Button>
-                  <Button onClick={handleAiGenerate} className="bg-purple-600 hover:bg-purple-500 text-white font-bold h-9 px-4 rounded-xl">
+                  <Button onClick={handleAiGenerate} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold h-9 px-4 rounded-xl">
                     Generate & Inject Code
                   </Button>
                 </div>
@@ -2794,27 +2709,27 @@ export default function Notebooks() {
       <AnimatePresence>
         {/* PYODIDE WASM ZERO-TRUST SANDBOX POLICY MODAL */}
         {showSandboxPolicyModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-in fade-in">
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-xl w-full shadow-2xl relative space-y-5 text-left">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#09090b]/80 backdrop-blur-md p-4 animate-in fade-in">
+            <div className="bg-[#111114] border border-zinc-800 rounded-3xl p-6 max-w-xl w-full shadow-2xl relative space-y-5 text-left">
               <button
                 onClick={() => setShowSandboxPolicyModal(false)}
-                className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+                className="absolute top-4 right-4 p-1.5 text-zinc-400 hover:text-zinc-50 rounded-lg hover:bg-zinc-800"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="flex items-center gap-3 border-b border-slate-800/80 pb-4">
+              <div className="flex items-center gap-3 border-b border-zinc-800/80 pb-4">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
                   <Shield className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <h3 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                     {PYODIDE_SANDBOX_POLICY.name}
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                       {PYODIDE_SANDBOX_POLICY.version}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-zinc-400">
                     Isolated in-browser WebAssembly worker environment with defense-in-depth isolation.
                   </p>
                 </div>
@@ -2822,7 +2737,7 @@ export default function Notebooks() {
 
               <div className="space-y-4 text-xs">
                 <div>
-                  <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
+                  <h4 className="font-bold text-zinc-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Permitted Analytical Libraries
                   </h4>
                   <div className="flex flex-wrap gap-1.5">
@@ -2838,7 +2753,7 @@ export default function Notebooks() {
                 </div>
 
                 <div>
-                  <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
+                  <h4 className="font-bold text-zinc-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
                     <Lock className="h-3.5 w-3.5 text-rose-400" /> Blocked System Calls & Modules
                   </h4>
                   <div className="flex flex-wrap gap-1.5">
@@ -2854,24 +2769,24 @@ export default function Notebooks() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-mono block uppercase">Max Compute Timeout</span>
-                    <span className="text-sm font-bold text-white">{PYODIDE_SANDBOX_POLICY.maxExecutionTimeoutMs / 1000} Seconds</span>
+                  <div className="p-3 rounded-xl bg-[#09090b] border border-zinc-800 space-y-1">
+                    <span className="text-[10px] text-zinc-500 font-mono block uppercase">Max Compute Timeout</span>
+                    <span className="text-sm font-bold text-zinc-50">{PYODIDE_SANDBOX_POLICY.maxExecutionTimeoutMs / 1000} Seconds</span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                    <span className="text-[10px] text-slate-500 font-mono block uppercase">Process Memory Boundary</span>
-                    <span className="text-sm font-bold text-white">{PYODIDE_SANDBOX_POLICY.memoryBoundaryMB} MB Local RAM</span>
+                  <div className="p-3 rounded-xl bg-[#09090b] border border-zinc-800 space-y-1">
+                    <span className="text-[10px] text-zinc-500 font-mono block uppercase">Process Memory Boundary</span>
+                    <span className="text-sm font-bold text-zinc-50">{PYODIDE_SANDBOX_POLICY.memoryBoundaryMB} MB Local RAM</span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                <span className="text-[11px] text-slate-400">
+              <div className="flex items-center justify-between pt-3 border-t border-zinc-800">
+                <span className="text-[11px] text-zinc-400">
                   Runs 100% locally in browser WASM. Zero remote compute egress.
                 </span>
                 <Button
                   onClick={() => setShowSandboxPolicyModal(false)}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold"
+                  className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold"
                 >
                   Got It
                 </Button>
@@ -2912,13 +2827,9 @@ export default function Notebooks() {
         selectedDataset={selectedDataset}
         kernelVariables={kernelVariables}
         activeFocusedCellId={activeFocusedCellId}
-        hybridComputeEngine={hybridComputeEngine}
-        setHybridComputeEngine={setHybridComputeEngine}
         updateCellCode={updateCellCode}
         updateCellType={updateCellType}
         executeCell={executeCell}
-        updateNotebooksWithUndo={updateNotebooksWithUndo}
-        notebooks={notebooks}
       />
     </div>
   );

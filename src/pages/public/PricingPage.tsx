@@ -65,7 +65,7 @@ export default function PricingPage() {
   ];
 
   return (
-    <div className="relative min-h-screen bg-[#030712] text-white selection:bg-indigo-500/30">
+    <div className="relative min-h-screen bg-[#09090b] text-zinc-50 selection:bg-zinc-800/80">
       <SEOHead
         title="Predictable Enterprise Pricing | Vivexa AI"
         description="Explore transparent pricing plans for Vivexa's AI Decision Intelligence Operating System. From free developer tier to enterprise air-gapped deployments."
@@ -83,27 +83,27 @@ export default function PricingPage() {
         <main className="pt-28 pb-20 relative z-10 max-w-7xl mx-auto px-6 lg:px-8 space-y-16">
           {/* Header */}
           <div className="text-center max-w-3xl mx-auto space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-bold">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-bold">
               <Zap className="h-4 w-4" /> Transparent Enterprise Pricing
             </div>
             <h1 className="text-4xl sm:text-6xl font-black tracking-tight">
-              Predictable Plans for <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-400 to-cyan-400">Every Scale</span>
+              Predictable Plans for <span className="text-zinc-50">Every Scale</span>
             </h1>
-            <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+            <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
               No hidden query fees. Unlimited datasets. Cancel or upgrade anytime with zero lock-in.
             </p>
 
             {/* Billing Toggle */}
             <div className="flex items-center justify-center gap-3 pt-4">
-              <span className={`text-xs font-bold ${!annual ? "text-white" : "text-slate-400"}`}>Monthly Billing</span>
+              <span className={`text-xs font-bold ${!annual ? "text-zinc-50" : "text-zinc-400"}`}>Monthly Billing</span>
               <button
                 onClick={() => setAnnual(!annual)}
                 aria-label="Toggle annual billing"
-                className="w-12 h-6 bg-indigo-600 rounded-full p-1 transition-colors relative"
+                className="w-12 h-6 bg-zinc-100 text-zinc-950 rounded-full p-1 transition-colors relative"
               >
                 <div className={`h-4 w-4 bg-white rounded-full transition-transform duration-200 ${annual ? "translate-x-6" : ""}`} />
               </button>
-              <span className={`text-xs font-bold ${annual ? "text-white" : "text-slate-400"} flex items-center gap-1.5`}>
+              <span className={`text-xs font-bold ${annual ? "text-zinc-50" : "text-zinc-400"} flex items-center gap-1.5`}>
                 Annual Billing <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">Save 20%</span>
               </span>
             </div>
@@ -116,34 +116,34 @@ export default function PricingPage() {
                 key={i}
                 className={`rounded-3xl p-8 flex flex-col justify-between relative transition-all duration-200 ${
                   p.highlight
-                    ? "bg-gradient-to-b from-indigo-950/80 to-slate-900/90 border-2 border-indigo-500 shadow-2xl shadow-indigo-500/10"
+                    ? "bg-[#111114] border-2 border-zinc-700 shadow-2xl"
                     : "enterprise-card"
                 }`}
               >
                 {p.highlight && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-indigo-500 text-white text-[11px] font-black uppercase tracking-wider">
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-zinc-100 text-zinc-950 text-[11px] font-black uppercase tracking-wider">
                     Recommended
                   </div>
                 )}
 
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-2xl font-black text-white">{p.name}</h3>
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">{p.desc}</p>
+                    <h3 className="text-2xl font-black text-zinc-50">{p.name}</h3>
+                    <p className="text-xs text-zinc-400 mt-1 leading-relaxed">{p.desc}</p>
                   </div>
 
                   <div className="flex items-baseline gap-1">
-                    <span className="text-4xl font-black text-white">
+                    <span className="text-4xl font-black text-zinc-50">
                       {annual ? p.priceAnnual : p.priceMonthly}
                     </span>
                     {p.priceMonthly !== "Custom" && (
-                      <span className="text-xs text-slate-400 font-medium">/ user / month</span>
+                      <span className="text-xs text-zinc-400 font-medium">/ user / month</span>
                     )}
                   </div>
 
-                  <div className="space-y-3 pt-4 border-t border-slate-800">
+                  <div className="space-y-3 pt-4 border-t border-zinc-800">
                     {p.features.map((f, idx) => (
-                      <div key={idx} className="flex items-center gap-3 text-xs text-slate-200">
+                      <div key={idx} className="flex items-center gap-3 text-xs text-zinc-200">
                         <Check className="h-4 w-4 text-emerald-400 shrink-0" />
                         <span>{f}</span>
                       </div>
@@ -156,8 +156,8 @@ export default function PricingPage() {
                     to={p.priceMonthly === "Custom" ? "/book-demo" : "/register"}
                     className={`w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors ${
                       p.highlight
-                        ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30"
-                        : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                        ? "bg-zinc-100 text-zinc-950 hover:bg-zinc-200 shadow-lg"
+                        : "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
                     }`}
                   >
                     {p.cta} <ArrowRight className="h-3.5 w-3.5" />

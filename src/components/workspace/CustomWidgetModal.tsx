@@ -92,23 +92,23 @@ export function CustomWidgetModal({
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#111114] border border-zinc-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div className="flex items-center gap-2">
             {editingWidget ? (
-              <Edit3 className="h-4 w-4 text-indigo-400" />
+              <Edit3 className="h-4 w-4 text-zinc-200" />
             ) : (
-              <Plus className="h-4 w-4 text-indigo-400" />
+              <Plus className="h-4 w-4 text-zinc-200" />
             )}
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+            <h3 className="text-sm font-bold text-zinc-50 uppercase tracking-wider">
               {editingWidget ? "Edit BI Visualization" : "Build Custom BI Visualization"}
             </h3>
           </div>
           <button 
             onClick={onClose} 
-            className="text-slate-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-slate-800"
+            className="text-zinc-500 hover:text-zinc-50 transition-colors p-1 rounded-lg hover:bg-zinc-800"
           >
             <X className="h-4 w-4" />
           </button>
@@ -118,14 +118,14 @@ export function CustomWidgetModal({
           
           {/* Title */}
           <div>
-            <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+            <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
               Visualization Title
             </label>
             <input 
               type="text" 
               value={title} 
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-medium"
+              className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-50 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 font-medium"
               placeholder="e.g. Sales Volume by Channel"
               required
             />
@@ -134,13 +134,13 @@ export function CustomWidgetModal({
           {/* Chart Type & Span Width */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Chart Type
               </label>
               <select 
                 value={type}
                 onChange={(e) => setType(e.target.value as any)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500/20"
               >
                 <option value="column">Column Chart (Vertical)</option>
                 <option value="bar">Bar Chart (Horizontal)</option>
@@ -153,13 +153,13 @@ export function CustomWidgetModal({
             </div>
 
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Grid Width (Columns)
               </label>
               <select 
                 value={span}
                 onChange={(e) => setSpan(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 font-mono"
               >
                 <option value={3}>3 Cols (1/4 Width)</option>
                 <option value={4}>4 Cols (1/3 Width)</option>
@@ -173,13 +173,13 @@ export function CustomWidgetModal({
           {/* Dimension (X-Axis) & Measure (Y-Axis) */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Dimension (Group By)
               </label>
               <select 
                 value={dimension}
                 onChange={(e) => setDimension(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono text-[11px]"
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 font-mono text-[11px]"
               >
                 {dimensions.map(d => (
                   <option key={d} value={d}>{d}</option>
@@ -188,13 +188,13 @@ export function CustomWidgetModal({
             </div>
 
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Measure (Metric Fact)
               </label>
               <select 
                 value={measure}
                 onChange={(e) => setMeasure(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono text-[11px]"
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 font-mono text-[11px]"
               >
                 {measures.map(m => (
                   <option key={m} value={m}>{m}</option>
@@ -206,13 +206,13 @@ export function CustomWidgetModal({
           {/* Aggregation & Palette */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Aggregation Math
               </label>
               <select 
                 value={aggregation}
                 onChange={(e) => setAggregation(e.target.value as any)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-500/20 font-mono"
               >
                 <option value="SUM">SUM (Total Value)</option>
                 <option value="AVG">AVG (Arithmetic Mean)</option>
@@ -224,7 +224,7 @@ export function CustomWidgetModal({
             </div>
 
             <div>
-              <label className="text-slate-400 uppercase text-[10px] font-bold block mb-1">
+              <label className="text-zinc-400 uppercase text-[10px] font-bold block mb-1">
                 Accent Palette
               </label>
               <div className="flex items-center gap-1.5 pt-1">
@@ -245,20 +245,20 @@ export function CustomWidgetModal({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2 pt-4 border-t border-zinc-800">
             <Button 
               type="button" 
               variant="outline" 
               size="sm" 
               onClick={onClose} 
-              className="bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+              className="bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
             >
               Cancel
             </Button>
             <Button 
               type="submit" 
               size="sm" 
-              className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4"
+              className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold px-4"
             >
               {editingWidget ? "Update Visualization" : "Add to Canvas"}
             </Button>

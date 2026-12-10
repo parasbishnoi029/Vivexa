@@ -18,14 +18,7 @@ interface NotebookModalState {
   showFindReplace: boolean;
   showSnippetsDrawer: boolean;
   showVariableInspectorModal: boolean;
-  showTimeTravelModal: boolean;
-  showMicroVMModal: boolean;
-  showHybridComputeModal: boolean;
   showReactiveDAGModal: boolean;
-  showEnterpriseGovernanceModal: boolean;
-  showSIEMModal: boolean;
-  showSemanticRAGModal: boolean;
-  showCRDTStudioModal: boolean;
   showCodeDoctorDrawer: boolean;
   showDiagnosticsConsole: boolean;
   
@@ -48,14 +41,7 @@ export const useNotebookModalStore = create<NotebookModalState>((set) => ({
   showFindReplace: false,
   showSnippetsDrawer: false,
   showVariableInspectorModal: false,
-  showTimeTravelModal: false,
-  showMicroVMModal: false,
-  showHybridComputeModal: false,
   showReactiveDAGModal: false,
-  showEnterpriseGovernanceModal: false,
-  showSIEMModal: false,
-  showSemanticRAGModal: false,
-  showCRDTStudioModal: false,
   showCodeDoctorDrawer: false,
   showDiagnosticsConsole: false,
 

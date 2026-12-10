@@ -159,33 +159,33 @@ export default function AdminPlans() {
 
   return (
     <div className="space-y-6 pb-8 font-sans">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <CreditCard className="h-6 w-6 text-indigo-400" />
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-50 flex items-center gap-2">
+            <CreditCard className="h-6 w-6 text-zinc-200" />
             Subscription Plans & Upgrade Requests
           </h1>
-          <p className="text-xs text-slate-400 mt-1">Manage platform subscription tiers, active user upgrades, and billing authorizations.</p>
+          <p className="text-xs text-zinc-400 mt-1">Manage platform subscription tiers, active user upgrades, and billing authorizations.</p>
         </div>
-        <Button onClick={loadData} disabled={isLoading} variant="outline" className="bg-slate-900 border-slate-800 text-slate-300 hover:text-white">
+        <Button onClick={loadData} disabled={isLoading} variant="outline" className="bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50">
           <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
           Refresh Requests
         </Button>
       </div>
 
-      <Card className="bg-slate-900/60 border-slate-800/80 backdrop-blur-md shadow-xl">
+      <Card className="bg-[#111114] border-zinc-800/80 backdrop-blur-md shadow-xl">
         <CardHeader>
-          <CardTitle className="text-slate-200 flex items-center gap-2 text-lg">
+          <CardTitle className="text-zinc-200 flex items-center gap-2 text-lg">
             <ArrowUpRight className="h-5 w-5 text-emerald-400" />
             Pending Upgrade Requests ({pendingRequests.length})
           </CardTitle>
-          <CardDescription className="text-xs text-slate-400">Review user plan upgrade requests and authorize tier changes.</CardDescription>
+          <CardDescription className="text-xs text-zinc-400">Review user plan upgrade requests and authorize tier changes.</CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="flex justify-center p-8"><Loader2 className="animate-spin text-indigo-400 h-6 w-6" /></div>
+            <div className="flex justify-center p-8"><Loader2 className="animate-spin text-zinc-200 h-6 w-6" /></div>
           ) : pendingRequests.length === 0 ? (
-            <div className="text-xs text-slate-500 py-8 text-center flex flex-col items-center">
+            <div className="text-xs text-zinc-500 py-8 text-center flex flex-col items-center">
               <CheckCircle2 className="h-10 w-10 text-emerald-500/40 mb-2" />
               All upgrade requests have been processed. No pending requests.
             </div>
@@ -198,18 +198,18 @@ export default function AdminPlans() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95 }}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-slate-950/60 rounded-xl border border-slate-800/80 gap-4 hover:border-slate-700 transition-colors"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-[#09090b]/60 rounded-xl border border-zinc-800/80 gap-4 hover:border-zinc-700 transition-colors"
                   >
                     <div>
-                      <h4 className="text-white font-medium text-sm flex items-center gap-2">
+                      <h4 className="text-zinc-50 font-medium text-sm flex items-center gap-2">
                         {req.user_name}
-                        <span className="text-slate-500 text-xs font-mono font-normal">({req.user_email})</span>
+                        <span className="text-zinc-500 text-xs font-mono font-normal">({req.user_email})</span>
                       </h4>
                       <div className="flex items-center gap-2 mt-1 text-xs">
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-medium">{req.current_plan}</span>
+                        <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 font-medium">{req.current_plan}</span>
                         <ArrowUpRight className="h-3 w-3 text-emerald-500" />
                         <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">{req.requested_plan}</span>
-                        <span className="text-[11px] text-slate-500 ml-3">{new Date(req.date).toLocaleDateString()}</span>
+                        <span className="text-[11px] text-zinc-500 ml-3">{new Date(req.date).toLocaleDateString()}</span>
                       </div>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -218,7 +218,7 @@ export default function AdminPlans() {
                         onClick={() => handleAction(req, 'rejected')} 
                         variant="outline" 
                         size="sm" 
-                        className="bg-slate-900 border-slate-700 hover:bg-rose-500/20 hover:text-rose-400 hover:border-rose-500/30 text-xs"
+                        className="bg-[#111114] border-zinc-700 hover:bg-rose-500/20 hover:text-rose-400 hover:border-rose-500/30 text-xs"
                       >
                         <X className="h-3.5 w-3.5 mr-1" /> Reject
                       </Button>
@@ -241,7 +241,7 @@ export default function AdminPlans() {
       </Card>
 
       <div className="pt-4">
-        <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-bold text-zinc-50 mb-4 flex items-center gap-2">
           <Zap className="h-5 w-5 text-amber-400" /> Subscription Plan Matrix
         </h2>
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
@@ -249,18 +249,18 @@ export default function AdminPlans() {
             const featuresList = Array.isArray(plan.features) ? plan.features : [];
             const priceDisplay = plan.price_usd || (plan.price_inr === 0 ? "₹0" : `₹${plan.price_inr}`);
             return (
-              <Card key={plan.id} className="bg-slate-900/60 border-slate-800 flex flex-col transition-all hover:border-slate-700 backdrop-blur-md">
+              <Card key={plan.id} className="bg-[#111114] border-zinc-800 flex flex-col transition-all hover:border-zinc-700 backdrop-blur-md">
                 <CardHeader>
-                  <CardTitle className="text-base text-white font-bold">{plan.name}</CardTitle>
-                  <CardDescription className="text-2xl font-black text-indigo-400 mt-2">
+                  <CardTitle className="text-base text-zinc-50 font-bold">{plan.name}</CardTitle>
+                  <CardDescription className="text-2xl font-black text-zinc-200 mt-2">
                     {priceDisplay}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex-1">
                   <ul className="space-y-2 mt-2">
                     {featuresList.map((feature: string, j: number) => (
-                      <li key={j} className="flex items-start text-xs text-slate-300">
-                        <CheckCircle2 className="h-3.5 w-3.5 mr-2 text-indigo-400 shrink-0 mt-0.5" />
+                      <li key={j} className="flex items-start text-xs text-zinc-300">
+                        <CheckCircle2 className="h-3.5 w-3.5 mr-2 text-zinc-200 shrink-0 mt-0.5" />
                         <span>{feature}</span>
                       </li>
                     ))}

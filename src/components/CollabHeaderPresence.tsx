@@ -41,22 +41,22 @@ export function CollabHeaderPresence({ roomId }: CollabHeaderPresenceProps) {
   }, [roomId]);
 
   return (
-    <div className="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-full px-3 py-1 text-xs">
-      <div className="flex items-center gap-1.5 text-slate-400 font-mono text-[11px]">
+    <div className="flex items-center gap-3 bg-[#09090b] border border-zinc-800 rounded-full px-3 py-1 text-xs">
+      <div className="flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
         <Wifi className={`h-3.5 w-3.5 ${isConnected ? "text-emerald-400 animate-pulse" : "text-amber-400"}`} />
-        <span className="font-bold text-white uppercase text-[10px] tracking-wider">
+        <span className="font-bold text-zinc-50 uppercase text-[10px] tracking-wider">
           {isConnected ? "WS Live" : "Polling"}
         </span>
       </div>
 
-      <div className="h-3 w-px bg-slate-800" />
+      <div className="h-3 w-px bg-zinc-800" />
 
       <div className="flex items-center -space-x-2">
         {collaborators.map((c) => (
           <div
             key={c.userId}
             title={`${c.userName} - Active now`}
-            className="h-6 w-6 rounded-full border-2 border-slate-950 flex items-center justify-center text-[10px] font-black text-white shadow-lg relative group cursor-pointer"
+            className="h-6 w-6 rounded-full border-2 border-slate-950 flex items-center justify-center text-[10px] font-black text-zinc-50 shadow-lg relative group cursor-pointer"
             style={{ backgroundColor: c.userColor }}
           >
             {c.userName.charAt(0)}
@@ -65,7 +65,7 @@ export function CollabHeaderPresence({ roomId }: CollabHeaderPresenceProps) {
         ))}
       </div>
 
-      <span className="text-[10px] font-bold text-slate-400">
+      <span className="text-[10px] font-bold text-zinc-400">
         {collaborators.length} online
       </span>
     </div>

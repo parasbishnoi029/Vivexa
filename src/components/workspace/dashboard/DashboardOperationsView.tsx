@@ -26,58 +26,55 @@ const DashboardOperationsViewComponent: React.FC<DashboardOperationsViewProps> =
 
   return (
     <div className="space-y-6">
-      {/* 1. Platform Ecosystem Shortcuts */}
       <div className="space-y-3">
-        <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">Platform Tooling Hub</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        <h3 className="text-sm font-semibold text-zinc-200">Workspace tools</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[
-            { label: "Logic Studio", desc: `${stats.notebooks || 0} Notebooks`, route: "/workspace/notebooks", icon: TerminalSquare, color: "text-purple-400" },
-            { label: "AI Storytelling", desc: `${stats.reports || 0} Decks`, route: "/workspace/reports", icon: Presentation, color: "text-amber-400" },
-            { label: "Agent Cockpit", desc: "Autonomous Swarms", route: "/workspace/agents", icon: Network, color: "text-indigo-400" },
-            { label: "Semantic Layer", desc: "Unified Metrics", route: "/workspace/semantic", icon: Layers, color: "text-cyan-400" },
-            { label: "Connectors", desc: "50+ Integrations", route: "/workspace/connectors", icon: Cable, color: "text-emerald-400" },
-            { label: "AutoML Engine", desc: "Predictive Models", route: "/workspace/predictions", icon: Activity, color: "text-rose-400" },
+            { label: "Python Notebooks", desc: `${stats.notebooks || 0} notebooks`, route: "/workspace/notebooks", icon: TerminalSquare },
+            { label: "Executive Reports", desc: `${stats.reports || 0} reports`, route: "/workspace/reports", icon: Presentation },
+            { label: "AI Analyst", desc: "Statistical audit", route: "/workspace/ai", icon: Network },
+            { label: "BI Dashboards", desc: "Custom charts", route: "/workspace/dashboards", icon: Layers },
+            { label: "Forecasting", desc: "Time-series", route: "/workspace/forecasting", icon: Cable },
+            { label: "Predictions & ML", desc: "Python models", route: "/workspace/predictions", icon: Activity },
           ].map((shortcut, i) => (
-            <Card 
+            <button
               key={i}
+              type="button"
               onClick={() => onNavigate(shortcut.route)}
-              className="bg-slate-900/50 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900 transition-all cursor-pointer p-4 rounded-2xl group text-center space-y-2 backdrop-blur-xl"
+              className="rounded-xl border border-zinc-800/90 bg-[#111114] hover:border-zinc-700 hover:bg-zinc-900/80 transition-colors cursor-pointer p-4 text-left space-y-3"
             >
-              <div className={`p-2.5 rounded-xl bg-slate-950 border border-slate-800 w-fit mx-auto group-hover:scale-110 transition-transform ${shortcut.color}`}>
-                <shortcut.icon className="h-4.5 w-4.5" />
-              </div>
+              <shortcut.icon className="h-4 w-4 text-zinc-400" />
               <div>
-                <div className="text-xs font-bold text-white group-hover:text-indigo-400 transition-colors">{shortcut.label}</div>
-                <div className="text-[10px] text-slate-500">{shortcut.desc}</div>
+                <div className="text-xs font-medium text-zinc-100">{shortcut.label}</div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">{shortcut.desc}</div>
               </div>
-            </Card>
+            </button>
           ))}
         </div>
       </div>
 
-      {/* 2. Cluster Logs & Security Audit */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-8 bg-slate-900/40 border-slate-800/80 backdrop-blur-2xl rounded-3xl p-6 shadow-2xl space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800/60">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Card className="lg:col-span-8 p-5 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-slate-400" />
-              <span className="text-xs font-black text-slate-400 uppercase tracking-widest">Cluster Audit Log & Realtime Telemetry</span>
+              <Terminal className="h-4 w-4 text-zinc-500" />
+              <span className="text-sm font-medium text-zinc-100">Workspace diagnostics</span>
             </div>
-            <Button 
+            <Button
               onClick={onRunDiagnostics}
               disabled={isDiagnosing}
+              variant="outline"
               size="sm"
-              className="h-8 px-3 rounded-xl bg-slate-950 border border-slate-800 hover:bg-slate-800 text-[10px] font-bold text-slate-300"
             >
-              {isDiagnosing ? "Diagnosing..." : "Run System Diagnostic"}
+              {isDiagnosing ? "Checking..." : "Run check"}
             </Button>
           </div>
 
-          <div className="bg-slate-950 border border-slate-800/80 rounded-2xl p-4 h-48 overflow-y-auto font-mono text-[11px] space-y-2">
+          <div className="bg-[#09090b] border border-zinc-800/80 rounded-lg p-3.5 h-48 overflow-y-auto font-mono text-xs space-y-1.5">
             {diagnosticsLogs.map((log, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <span className="text-slate-600 font-bold">[{log.time}]</span>
-                <span className={log.type === 'success' ? 'text-emerald-400' : log.type === 'error' ? 'text-rose-400' : 'text-slate-300'}>
+              <div key={i} className="flex items-start gap-2.5">
+                <span className="text-zinc-600 shrink-0 tabular-nums">[{log.time}]</span>
+                <span className={log.type === 'success' ? 'text-emerald-400' : log.type === 'error' ? 'text-red-400' : 'text-zinc-300'}>
                   {log.msg}
                 </span>
               </div>
@@ -85,33 +82,33 @@ const DashboardOperationsViewComponent: React.FC<DashboardOperationsViewProps> =
           </div>
         </Card>
 
-        <Card className="lg:col-span-4 bg-slate-900/40 border-slate-800/80 backdrop-blur-2xl rounded-3xl p-6 shadow-2xl flex flex-col justify-between space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-black text-indigo-400 uppercase tracking-widest">
-              <Shield className="h-4 w-4" /> Security & Quotas
+        <Card className="lg:col-span-4 p-5 flex flex-col justify-between space-y-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs text-zinc-500">
+              <Shield className="h-3.5 w-3.5" /> Usage & limits
             </div>
-            <h4 className="text-base font-black text-white">Monthly AI Operations</h4>
-            <p className="text-xs text-slate-400">Tenant-isolated compute instances with automated failover.</p>
+            <h4 className="text-base font-semibold text-zinc-100">Monthly AI operations</h4>
+            <p className="text-xs text-zinc-400 leading-relaxed">Monitor workspace compute and synthesis quota.</p>
           </div>
 
           <div className="space-y-2">
-            <div className="flex justify-between text-xs font-bold font-mono">
-              <span className="text-slate-400">QUOTA UTILIZATION</span>
-              <span className="text-indigo-400">{Math.round(quota.percentage)}%</span>
+            <div className="flex justify-between text-xs font-mono tabular-nums">
+              <span className="text-zinc-500">Utilization</span>
+              <span className="text-zinc-200">{Math.round(quota.percentage)}%</span>
             </div>
-            <div className="h-2.5 w-full bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-              <div 
+            <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
+              <div
                 style={{ width: `${Math.min(100, Math.max(2, quota.percentage))}%` }}
-                className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500 rounded-full"
+                className="h-full bg-zinc-200 rounded-full"
               />
             </div>
           </div>
 
-          <Button 
-            onClick={() => onNavigate('/workspace/billing')}
-            className="w-full h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold uppercase tracking-wider"
+          <Button
+            onClick={() => onNavigate('/workspace/settings')}
+            className="w-full"
           >
-            Manage Enterprise Plan
+            Workspace settings
           </Button>
         </Card>
       </div>

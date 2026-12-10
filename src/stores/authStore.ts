@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { User, Session } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { syncUserAndWorkspace } from '@/lib/syncUser';
 
 interface AuthState {
@@ -9,12 +9,13 @@ interface AuthState {
   isLoading: boolean;
   setUser: (user: User | null) => void;
   setSession: (session: Session | null) => void;
+  setLocalSession: (user: User, session: Session) => void;
   initialize: () => void;
   signOut: () => Promise<void>;
   loginAsDemo: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   session: null,
   isLoading: true,
@@ -23,6 +24,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (user) syncUserAndWorkspace(user);
   },
   setSession: (session) => set({ session }),
+  setLocalSession: (user, session) => {
+    set({ user, session, isLoading: false });
+  },
   initialize: () => {
     // Check if demo mode is active
     if (localStorage.getItem('vivexa_demo_mode') === 'true') {
@@ -30,7 +34,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         id: 'demo-user-id-12345',
         email: 'enterprise.demo@vivexa.ai',
         user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise' },
-        app_metadata: {},
+        app_metadata: { provider: 'local' },
         aud: 'authenticated',
         created_at: new Date().toISOString()
       } as any;
@@ -42,11 +46,15 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: demoUser
       } as any;
       set({ session: demoSession, user: demoUser, isLoading: false });
-      syncUserAndWorkspace(demoUser);
       return;
     }
 
-    // Fallback safety timeout so app never gets stuck loading if Supabase auth hangs or is blocked
+    if (!isSupabaseConfigured) {
+      set({ isLoading: false });
+      return;
+    }
+
+    // Fallback safety timeout so app never gets stuck loading if Supabase auth hangs or is unreachable
     const authTimeout = setTimeout(() => {
       if (useAuthStore.getState().isLoading) {
         set({ isLoading: false });
@@ -56,6 +64,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     supabase.auth.getSession()
       .then(({ data: { session } }) => {
         clearTimeout(authTimeout);
+        // Do not overwrite an active in-memory local session
+        if (get().session?.access_token?.startsWith('vx_sess_')) {
+          set({ isLoading: false });
+          return;
+        }
         set({ session, user: session?.user || null, isLoading: false });
         if (session?.user) {
           syncUserAndWorkspace(session.user);
@@ -64,10 +77,17 @@ export const useAuthStore = create<AuthState>((set) => ({
       .catch((err) => {
         clearTimeout(authTimeout);
         console.warn("Supabase auth session check note:", err);
-        set({ session: null, user: null, isLoading: false });
+        if (!get().session?.access_token?.startsWith('vx_sess_')) {
+          set({ session: null, user: null, isLoading: false });
+        } else {
+          set({ isLoading: false });
+        }
       });
 
     supabase.auth.onAuthStateChange((event, session) => {
+      if (!session && get().session?.access_token?.startsWith('vx_sess_')) {
+        return;
+      }
       set({ session, user: session?.user || null, isLoading: false });
       if (event === 'PASSWORD_RECOVERY') {
         if (window.location.pathname !== '/reset-password') {
@@ -80,8 +100,25 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   signOut: async () => {
+    const activeToken = get().session?.access_token;
     localStorage.removeItem('vivexa_demo_mode');
-    await supabase.auth.signOut();
+
+    if (activeToken?.startsWith('vx_sess_')) {
+      try {
+        await fetch('/api/v1/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+      } catch {
+        // ignore network errors on logout
+      }
+    } else if (isSupabaseConfigured) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // ignore if external Supabase host is unreachable
+      }
+    }
     set({ user: null, session: null });
   },
   loginAsDemo: () => {
@@ -89,7 +126,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       id: 'demo-user-id-12345',
       email: 'enterprise.demo@vivexa.ai',
       user_metadata: { first_name: 'Enterprise', last_name: 'Admin', company: 'Vivexa Enterprise' },
-      app_metadata: {},
+      app_metadata: { provider: 'local' },
       aud: 'authenticated',
       created_at: new Date().toISOString()
     } as any;
@@ -102,7 +139,6 @@ export const useAuthStore = create<AuthState>((set) => ({
     } as any;
     localStorage.setItem('vivexa_demo_mode', 'true');
     set({ user: demoUser, session: demoSession, isLoading: false });
-    syncUserAndWorkspace(demoUser);
   },
 }));
 

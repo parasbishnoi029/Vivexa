@@ -181,25 +181,25 @@ export default function AcceptInvite() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden selection:bg-indigo-500 selection:text-white">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden selection:bg-zinc-100 text-zinc-950 selection:">
       {/* Background Subtle Gradient Accents */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -top-40 -left-40 w-96 h-96 bg-zinc-900 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
 
       {/* Main Container Card */}
-      <div className="w-full max-w-lg bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl p-8 backdrop-blur-xl relative z-10">
+      <div className="w-full max-w-lg bg-[#111114] border border-zinc-800 rounded-2xl shadow-2xl p-8 backdrop-blur-xl relative z-10">
         {/* Brand Header */}
-        <div className="flex items-center justify-between pb-6 border-b border-slate-800 mb-6">
+        <div className="flex items-center justify-between pb-6 border-b border-zinc-800 mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-400 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-              <Sparkles className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-950 flex items-center justify-center shadow-lg">
+              <Sparkles className="w-5 h-5 text-zinc-50" />
             </div>
             <div>
-              <span className="text-lg font-bold tracking-tight text-white">VIVEXA</span>
-              <span className="block text-xs font-medium text-slate-400">Decision Intelligence Platform</span>
+              <span className="text-lg font-bold tracking-tight text-zinc-50">VIVEXA</span>
+              <span className="block text-xs font-medium text-zinc-400">Decision Intelligence Platform</span>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-slate-300 text-xs font-medium">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800/80 border border-zinc-700/60 text-zinc-300 text-xs font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
             <span>Secure Invite</span>
           </div>
@@ -208,10 +208,10 @@ export default function AcceptInvite() {
         {/* State 1: Loading / Validating */}
         {loading && (
           <div className="py-12 flex flex-col items-center justify-center text-center space-y-4">
-            <div className="w-12 h-12 rounded-full border-2 border-indigo-500/20 border-t-indigo-500 animate-spin flex items-center justify-center" />
+            <div className="w-12 h-12 rounded-full border-2 border-zinc-700 border-t-indigo-500 animate-spin flex items-center justify-center" />
             <div className="space-y-1">
-              <h3 className="text-base font-semibold text-white">Verifying Invitation</h3>
-              <p className="text-xs text-slate-400">Authenticating access credentials and workspace policy...</p>
+              <h3 className="text-base font-semibold text-zinc-50">Verifying Invitation</h3>
+              <p className="text-xs text-zinc-400">Authenticating access credentials and workspace policy...</p>
             </div>
           </div>
         )}
@@ -223,15 +223,15 @@ export default function AcceptInvite() {
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">Invitation Accepted</h2>
-              <p className="text-sm text-slate-400">
-                You have successfully joined <span className="font-semibold text-slate-200">{invitation?.workspace_name || "the workspace"}</span> as a <span className="font-semibold text-indigo-300">{invitation?.role || "Member"}</span>.
+              <h2 className="text-xl font-bold text-zinc-50">Invitation Accepted</h2>
+              <p className="text-sm text-zinc-400">
+                You have successfully joined <span className="font-semibold text-zinc-200">{invitation?.workspace_name || "the workspace"}</span> as a <span className="font-semibold text-zinc-200">{invitation?.role || "Member"}</span>.
               </p>
             </div>
             <div className="w-full pt-4">
               <Button
                 onClick={() => navigate("/workspace")}
-                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25"
+                className="w-full bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-medium py-2.5 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg"
               >
                 <span>Launch Workspace</span>
                 <ArrowRight className="w-4 h-4" />
@@ -247,20 +247,20 @@ export default function AcceptInvite() {
               <AlertCircle className="w-6 h-6" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-lg font-bold text-white">Unable to Validate Invitation</h2>
-              <p className="text-sm text-slate-400 leading-relaxed">
+              <h2 className="text-lg font-bold text-zinc-50">Unable to Validate Invitation</h2>
+              <p className="text-sm text-zinc-400 leading-relaxed">
                 {errorMessage}
               </p>
             </div>
             <div className="w-full pt-4 space-y-3">
               <Button
                 onClick={() => navigate("/login")}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-2.5 rounded-xl border border-slate-700 transition-all duration-200"
+                className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-50 font-medium py-2.5 rounded-xl border border-zinc-700 transition-all duration-200"
               >
                 Sign In to Vivexa
               </Button>
               <div className="flex justify-center">
-                <Link to="/" className="text-xs text-slate-400 hover:text-slate-200 transition-colors">
+                <Link to="/" className="text-xs text-zinc-400 hover:text-zinc-200 transition-colors">
                   Return to Home
                 </Link>
               </div>
@@ -272,48 +272,48 @@ export default function AcceptInvite() {
         {!loading && !isSuccess && !errorMessage && invitation && (
           <div className="space-y-6">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-semibold">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold">
                 <Building2 className="w-3.5 h-3.5" />
                 <span>Workspace Collaboration</span>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-white">
+              <h1 className="text-2xl font-bold tracking-tight text-zinc-50">
                 You're invited to join
               </h1>
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-zinc-400">
                 You have been granted access to collaborate in the enterprise workspace below.
               </p>
             </div>
 
             {/* Workspace & Role Card */}
-            <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-5 space-y-4">
+            <div className="bg-[#09090b]/60 border border-zinc-800/80 rounded-xl p-5 space-y-4">
               <div className="flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">Workspace</span>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <span className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Workspace</span>
+                  <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
                     {invitation.workspace_name}
                   </h3>
                 </div>
-                <div className="px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-semibold">
+                <div className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold">
                   {invitation.role}
                 </div>
               </div>
 
               {invitation.department && (
-                <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Department</span>
-                  <span className="font-medium text-slate-200">{invitation.department}</span>
+                <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between text-xs">
+                  <span className="text-zinc-400">Department</span>
+                  <span className="font-medium text-zinc-200">{invitation.department}</span>
                 </div>
               )}
 
-              <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between text-xs">
-                <span className="text-slate-400">Invited Email</span>
-                <span className="font-mono text-slate-300">{invitation.email}</span>
+              <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between text-xs">
+                <span className="text-zinc-400">Invited Email</span>
+                <span className="font-mono text-zinc-300">{invitation.email}</span>
               </div>
 
               {invitation.expires_at && (
-                <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between text-xs text-slate-400">
+                <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between text-xs text-zinc-400">
                   <span className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                    <Clock className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Valid Until</span>
                   </span>
                   <span>{new Date(invitation.expires_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
@@ -323,21 +323,21 @@ export default function AcceptInvite() {
 
             {/* Capabilities Summary */}
             <div className="space-y-2.5">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Workspace Capabilities Included</span>
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Workspace Capabilities Included</span>
               <div className="grid grid-cols-2 gap-2">
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs text-slate-300">
-                  <BarChart3 className="w-4 h-4 text-indigo-400 shrink-0" />
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-800/40 border border-zinc-800 text-xs text-zinc-300">
+                  <BarChart3 className="w-4 h-4 text-zinc-200 shrink-0" />
                   <span>AI Dashboards & Charts</span>
                 </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs text-slate-300">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-800/40 border border-zinc-800 text-xs text-zinc-300">
                   <Database className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Live Dataset Explorer</span>
                 </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs text-slate-300">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-800/40 border border-zinc-800 text-xs text-zinc-300">
                   <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>Decision Intelligence Copilot</span>
                 </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs text-slate-300">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-zinc-800/40 border border-zinc-800 text-xs text-zinc-300">
                   <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>Real-time Semantic Metric Engine</span>
                 </div>
@@ -347,17 +347,17 @@ export default function AcceptInvite() {
             {/* Active User vs Non-logged-in User Acceptance Branch */}
             {user ? (
               <div className="space-y-3 pt-2">
-                <div className="p-3 rounded-lg bg-slate-800/60 border border-slate-700/60 flex items-center justify-between text-xs">
+                <div className="p-3 rounded-lg bg-zinc-800/60 border border-zinc-700/60 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <UserCheck className="w-4 h-4 text-emerald-400" />
                     <div>
-                      <span className="text-slate-400">Signed in as: </span>
-                      <span className="font-semibold text-slate-200">{user.email}</span>
+                      <span className="text-zinc-400">Signed in as: </span>
+                      <span className="font-semibold text-zinc-200">{user.email}</span>
                     </div>
                   </div>
                   <button
                     onClick={handleSignOut}
-                    className="text-slate-400 hover:text-rose-300 flex items-center gap-1 transition-colors"
+                    className="text-zinc-400 hover:text-rose-300 flex items-center gap-1 transition-colors"
                     title="Sign out to switch accounts"
                   >
                     <LogOut className="w-3.5 h-3.5" />
@@ -368,7 +368,7 @@ export default function AcceptInvite() {
                 <Button
                   onClick={handleAccept}
                   disabled={accepting}
-                  className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-3 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 cursor-pointer"
+                  className="w-full bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-medium py-3 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                 >
                   {accepting ? (
                     <>
@@ -387,7 +387,7 @@ export default function AcceptInvite() {
               <div className="space-y-3 pt-2">
                 <Button
                   onClick={() => navigate(`/register?invite_id=${encodeURIComponent(inviteId)}&email=${encodeURIComponent(invitation.email || emailParam)}`)}
-                  className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-3 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 cursor-pointer"
+                  className="w-full bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-medium py-3 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                 >
                   <span>Create Account & Join</span>
                   <ArrowRight className="w-4 h-4" />
@@ -396,7 +396,7 @@ export default function AcceptInvite() {
                 <Button
                   onClick={() => navigate(`/login?invite_id=${encodeURIComponent(inviteId)}&email=${encodeURIComponent(invitation.email || emailParam)}`)}
                   variant="outline"
-                  className="w-full bg-slate-800/60 hover:bg-slate-800 text-slate-200 hover:text-white border-slate-700 font-medium py-2.5 rounded-xl transition-all cursor-pointer"
+                  className="w-full bg-zinc-800/60 hover:bg-zinc-800 text-zinc-200 hover:text-zinc-50 border-zinc-700 font-medium py-2.5 rounded-xl transition-all cursor-pointer"
                 >
                   Sign In with Existing Account
                 </Button>
@@ -404,8 +404,8 @@ export default function AcceptInvite() {
             )}
 
             <div className="pt-2 text-center">
-              <span className="text-xs text-slate-400 flex items-center justify-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-slate-400" />
+              <span className="text-xs text-zinc-400 flex items-center justify-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Protected by Vivexa Enterprise Access Control & Encryption</span>
               </span>
             </div>

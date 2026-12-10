@@ -49,7 +49,7 @@ export function ShareDialog({ isOpen, onClose, title, shareUrl }: ShareDialogPro
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-[#09090b]/75 backdrop-blur-md"
       onClick={onClose}
     >
       <motion.div
@@ -57,40 +57,40 @@ export function ShareDialog({ isOpen, onClose, title, shareUrl }: ShareDialogPro
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden relative text-slate-100"
+        className="w-full max-w-md bg-[#111114] border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden relative text-zinc-100"
       >
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 via-transparent to-indigo-500/5 pointer-events-none" />
+        <div className="absolute inset-0 bg-[#111114] pointer-events-none" />
         
-        <div className="flex items-center justify-between p-6 border-b border-slate-800/60 relative z-10">
+        <div className="flex items-center justify-between p-6 border-b border-zinc-800/60 relative z-10">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+            <div className="p-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200">
               <Share2 className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white leading-tight truncate max-w-[240px]">Share {title}</h2>
-              <p className="text-[10px] text-slate-500 font-mono uppercase tracking-widest mt-0.5">Enterprise Sharing Protocol v1.2</p>
+              <h2 className="text-lg font-bold text-zinc-50 leading-tight truncate max-w-[240px]">Share {title}</h2>
+              <p className="text-[10px] text-zinc-500 font-mono uppercase tracking-widest mt-0.5">Enterprise Sharing Protocol v1.2</p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 text-slate-400 hover:text-white rounded-lg">
+          <Button variant="ghost" size="icon" onClick={onClose} className="h-8 w-8 text-zinc-400 hover:text-zinc-50 rounded-lg">
             <X className="h-4 w-4" />
           </Button>
         </div>
 
         <div className="p-6 space-y-6 relative z-10">
           <div className="space-y-3">
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Secure Access Link</label>
+            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest ml-1">Secure Access Link</label>
             <div className="flex gap-2">
               <div className="relative flex-1">
-                <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
                 <Input
                   readOnly
                   value={url}
-                  className="bg-slate-950 border-slate-800 pl-10 pr-4 text-xs text-slate-300 font-mono focus:ring-1 focus:ring-indigo-500/50"
+                  className="bg-[#09090b] border-zinc-800 pl-10 pr-4 text-xs text-zinc-300 font-mono focus:ring-1 focus:ring-zinc-500/20"
                 />
               </div>
               <Button 
                 onClick={handleCopy}
-                className={`shrink-0 rounded-xl transition-all ${copied ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-indigo-600 hover:bg-indigo-500'} text-white font-bold text-xs gap-1.5`}
+                className={`shrink-0 rounded-lg transition-colors font-medium text-xs gap-1.5 ${copied ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-zinc-100 text-zinc-950 hover:bg-zinc-200'}`}
               >
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy"}
@@ -99,29 +99,29 @@ export function ShareDialog({ isOpen, onClose, title, shareUrl }: ShareDialogPro
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="p-4 rounded-2xl bg-slate-950/40 border border-slate-800/60 flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-indigo-400">
+            <div className="p-4 rounded-2xl bg-[#09090b]/40 border border-zinc-800/60 flex flex-col gap-2">
+              <div className="flex items-center gap-2 text-zinc-200">
                 <Globe className="h-4 w-4" />
                 <span className="text-[10px] font-bold uppercase tracking-widest">Public Link</span>
               </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed">Anyone with the link can view this executive briefing snapshot.</p>
+              <p className="text-[10px] text-zinc-400 leading-relaxed">Anyone with the link can view this executive briefing snapshot.</p>
             </div>
-            <div className="p-4 rounded-2xl bg-indigo-500/5 border border-indigo-500/20 flex flex-col gap-2">
+            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-700 flex flex-col gap-2">
               <div className="flex items-center gap-2 text-emerald-400">
                 <Lock className="h-4 w-4" />
                 <span className="text-[10px] font-bold uppercase tracking-widest">Workspace</span>
               </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed">Authenticated team members can interact with full underlying models.</p>
+              <p className="text-[10px] text-zinc-400 leading-relaxed">Authenticated team members can interact with full underlying models.</p>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-800/60">
+          <div className="pt-4 border-t border-zinc-800/60">
             <div className="flex items-center justify-between text-[10px]">
               <div className="flex items-center gap-2 text-emerald-400">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span className="font-bold uppercase tracking-wider">Encrypted Handshake Active</span>
               </div>
-              <span className="text-slate-500 font-mono">SOC2 Compliant</span>
+              <span className="text-zinc-500 font-mono">SOC2 Compliant</span>
             </div>
           </div>
         </div>

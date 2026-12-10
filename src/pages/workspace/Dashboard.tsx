@@ -6,8 +6,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
-import { DatasetProfile } from "@/lib/dataEngine";
-import { AnalysisValidator } from "@/lib/analysisValidator";
 
 // Dashboard Modular Components
 import { DashboardHeader } from "@/components/workspace/dashboard/DashboardHeader";
@@ -36,55 +34,80 @@ export interface TelemetryPoint {
   accuracy: number;
 }
 
-// Generate grounded telemetry points from actual datasets and audit records
-function generateGroundedTelemetry(
+// Build strictly real time-bucketed telemetry from recorded activity, datasets, and measured latency samples
+function buildRealTelemetrySeries(
   timeRange: "24H" | "7D" | "30D",
-  totalStorageMB: number,
-  totalRows: number,
-  avgQuality: number,
-  baseLatency: number,
-  activityCount: number
+  recentActivity: any[],
+  recentDatasets: any[],
+  latencySamples: number[],
+  latestLatency: number
 ): TelemetryPoint[] {
-  const points: TelemetryPoint[] = [];
-  const now = new Date();
   const numSteps = 7;
-  
-  const stepMs = timeRange === "24H" 
-    ? (24 * 60 * 60 * 1000) / (numSteps - 1)
-    : timeRange === "7D"
-    ? (7 * 24 * 60 * 60 * 1000) / (numSteps - 1)
-    : (30 * 24 * 60 * 60 * 1000) / (numSteps - 1);
+  const nowMs = Date.now();
+  const totalWindowMs =
+    timeRange === "24H"
+      ? 24 * 60 * 60 * 1000
+      : timeRange === "7D"
+      ? 7 * 24 * 60 * 60 * 1000
+      : 30 * 24 * 60 * 60 * 1000;
+  const bucketMs = totalWindowMs / numSteps;
 
-  const baselineThroughput = totalStorageMB > 0 
-    ? Math.max(12, Math.round(totalStorageMB * 0.15))
-    : 0;
+  const points: TelemetryPoint[] = [];
 
-  const baselineQueries = activityCount > 0 
-    ? Math.max(1, Math.round(activityCount / numSteps))
-    : Math.max(0, Math.round(totalRows > 0 ? Math.log10(totalRows) * 2 : 0));
+  for (let idx = 0; idx < numSteps; idx++) {
+    const bucketStart = nowMs - (numSteps - idx) * bucketMs;
+    const bucketEnd = bucketStart + bucketMs;
+    const labelDate = new Date(bucketEnd);
 
-  for (let i = numSteps - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * stepMs);
-    let timeLabel = "";
-    
-    if (timeRange === "24H") {
-      timeLabel = d.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit" });
-    } else {
-      timeLabel = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    }
+    const timeLabel =
+      timeRange === "24H"
+        ? labelDate.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit" })
+        : labelDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-    const progression = 1 - (i / (numSteps * 1.5));
-    const calculatedThroughput = Math.round(baselineThroughput * (0.8 + progression * 0.4));
-    const calculatedQueries = Math.round(baselineQueries * (0.7 + progression * 0.6));
-    const calculatedLatency = Math.max(8, Math.round(baseLatency * (1.1 - progression * 0.2)));
-    const calculatedQuality = Number(Math.min(100, Math.max(0, avgQuality - (i * 0.15))).toFixed(2));
+    // Exact recorded activity events in this time bucket
+    const bucketQueries = (recentActivity || []).filter((act) => {
+      const ts = new Date(act.created_at || act.timestamp || 0).getTime();
+      return ts >= bucketStart && ts <= bucketEnd;
+    }).length;
+
+    // Exact dataset volume (MB) ingested in this time bucket
+    const bucketBytes = (recentDatasets || []).reduce((sum, ds) => {
+      const ts = new Date(ds.created_at || 0).getTime();
+      if (ts >= bucketStart && ts <= bucketEnd) {
+        return sum + (Number(ds.size_bytes) || 0);
+      }
+      return sum;
+    }, 0);
+    const bucketThroughputMB = Number((bucketBytes / (1024 * 1024)).toFixed(2));
+
+    // Exact average quality of datasets existing up to bucketEnd (0 if none)
+    const existingDatasets = (recentDatasets || []).filter((ds) => {
+      const ts = new Date(ds.created_at || 0).getTime();
+      return ts > 0 && ts <= bucketEnd;
+    });
+    const qualityScores = existingDatasets
+      .map((ds) => Number(ds.quality ?? ds.data_quality_score))
+      .filter((v) => Number.isFinite(v) && v >= 0);
+    const avgBucketQuality =
+      qualityScores.length > 0
+        ? Number((qualityScores.reduce((a, b) => a + b, 0) / qualityScores.length).toFixed(1))
+        : 0;
+
+    // Real measured roundtrip latency sample (aligned to right-most buckets)
+    const sampleOffset = latencySamples.length - (numSteps - idx);
+    const measuredMs =
+      sampleOffset >= 0 && sampleOffset < latencySamples.length
+        ? latencySamples[sampleOffset]
+        : idx === numSteps - 1
+        ? latestLatency
+        : 0;
 
     points.push({
       time: timeLabel,
-      throughput: calculatedThroughput,
-      queries: calculatedQueries,
-      inferenceMs: calculatedLatency,
-      accuracy: calculatedQuality
+      throughput: bucketThroughputMB,
+      queries: bucketQueries,
+      inferenceMs: measuredMs,
+      accuracy: avgBucketQuality
     });
   }
 
@@ -94,7 +117,8 @@ function generateGroundedTelemetry(
 const PREF_STORAGE_KEY = "vivexa_dashboard_display_preferences_v2";
 
 export default function WorkspaceDashboard() {
-  const { user } = useAuthStore();
+  const { user, session } = useAuthStore();
+  const token = session?.access_token;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -175,30 +199,26 @@ export default function WorkspaceDashboard() {
   const [chatQuery, setChatQuery] = useState("");
 
   // Chart Telemetry State
-  const [chartMetric, setChartMetric] = useState<"throughput" | "queries" | "inferenceMs" | "accuracy">("throughput");
+  const [chartMetric, setChartMetric] = useState<"throughput" | "queries" | "inferenceMs" | "accuracy">("queries");
   const [timeRange, setTimeRange] = useState<"24H" | "7D" | "30D">("24H");
   const [isStreaming, setIsStreaming] = useState(true);
-  const [latencyCheck, setLatencyCheck] = useState<number>(14);
+  const [latencyCheck, setLatencyCheck] = useState<number>(0);
+  const [latencySamples, setLatencySamples] = useState<number[]>([]);
 
-  // Calculate real telemetry series based on current database state
+  // Real time-bucketed telemetry series from actual database state and measured pings
   const analyticsData = useMemo(() => {
-    const totalStorageMB = (stats.totalSizeBytes || 0) / (1024 * 1024);
-    return generateGroundedTelemetry(
+    return buildRealTelemetrySeries(
       timeRange,
-      totalStorageMB,
-      stats.totalRows || 0,
-      stats.avgQuality || 98.4,
-      latencyCheck,
-      recentActivity.length
+      recentActivity,
+      recentDatasets,
+      latencySamples,
+      latencyCheck
     );
-  }, [timeRange, stats, latencyCheck, recentActivity.length]);
+  }, [timeRange, recentActivity, recentDatasets, latencySamples, latencyCheck]);
 
-  // Diagnostics Console State
+  // Diagnostics Console State (starts empty until diagnostics run)
   const [isDiagnosing, setIsDiagnosing] = useState(false);
-  const [diagnosticsLogs, setDiagnosticsLogs] = useState<Array<{ time: string; msg: string; type: "info" | "success" | "warn" | "error" }>>([
-    { time: new Date().toLocaleTimeString(), msg: "Cluster gateway initialized with zero-trust tenant isolation.", type: "success" },
-    { time: new Date().toLocaleTimeString(), msg: "Database telemetry synchronization pipeline active.", type: "info" },
-  ]);
+  const [diagnosticsLogs, setDiagnosticsLogs] = useState<Array<{ time: string; msg: string; type: "info" | "success" | "warn" | "error" }>>([]);
 
   // Periodic real roundtrip health verification with abort/cleanup handling
   useEffect(() => {
@@ -210,14 +230,15 @@ export default function WorkspaceDashboard() {
       if (!isMounted) return;
       try {
         const start = performance.now();
-        await supabase.from('projects').select('id', { count: 'exact', head: true }).limit(1);
+        await fetch("/api/v1/health");
         const end = performance.now();
         if (isMounted) {
-          const roundtrip = Math.max(6, Math.round(end - start));
+          const roundtrip = Math.max(1, Math.round(end - start));
           setLatencyCheck(roundtrip);
+          setLatencySamples((prev) => [...prev.slice(-6), roundtrip]);
         }
-      } catch (err) {
-        // Continue silently
+      } catch {
+        // Ignore transient network errors during background poll
       }
     };
 
@@ -318,38 +339,64 @@ export default function WorkspaceDashboard() {
     }, 400);
   };
 
-  // Run System Diagnostics with genuine database ping
+  // Run System Diagnostics with genuine server & database probes
   const runWorkspaceDiagnostics = async () => {
     setIsDiagnosing(true);
+    const ts = () => new Date().toLocaleTimeString();
 
-    setDiagnosticsLogs(prev => [
-      { time: new Date().toLocaleTimeString(), msg: "Initiating live workspace diagnostic & health verification...", type: "info" as const },
+    setDiagnosticsLogs((prev) => [
+      { time: ts(), msg: "Running live API, Python compute, and database health checks...", type: "info" as const },
       ...prev
     ]);
 
     try {
-      const start = performance.now();
-      await supabase.from('projects').select('*', { count: 'exact', head: true });
-      const end = performance.now();
+      const apiStart = performance.now();
+      const metricsRes = token
+        ? await fetch("/api/v1/telemetry/metrics", { headers: { Authorization: `Bearer ${token}` } })
+        : await fetch("/api/v1/health");
+      const apiLatency = Math.max(1, Math.round(performance.now() - apiStart));
+      setLatencyCheck(apiLatency);
+      setLatencySamples((prev) => [...prev.slice(-6), apiLatency]);
 
-      const lat = Math.max(6, Math.round(end - start));
-      setLatencyCheck(lat);
+      const metricsJson = metricsRes.ok ? await metricsRes.json() : null;
+      const d = metricsJson?.data;
 
-      setDiagnosticsLogs(prev => [
-        { time: new Date().toLocaleTimeString(), msg: `Primary database roundtrip latency: ${lat}ms (Optimal).`, type: "success" as const },
-        { time: new Date().toLocaleTimeString(), msg: `Tenant data engine online with ${stats.datasets} connected datasets.`, type: "success" as const },
-        { time: new Date().toLocaleTimeString(), msg: `Verified ${stats.totalRows.toLocaleString()} total indexed records with ${stats.avgQuality}% average DQI score.`, type: "success" as const },
-        { time: new Date().toLocaleTimeString(), msg: "Live telemetry stream and WebSocket channels verified.", type: "success" as const },
-        ...prev
-      ].slice(0, 15));
+      const entries: Array<{ time: string; msg: string; type: "info" | "success" | "warn" | "error" }> = [
+        { time: ts(), msg: `API server responded in ${apiLatency}ms.`, type: "success" }
+      ];
 
-      toast.success("Diagnostics completed. All workspace services operational.");
+      if (d) {
+        entries.push({
+          time: ts(),
+          msg: `Database status: ${d.database?.status || "Unknown"}${d.database?.latencyMs != null ? ` (${d.database.latencyMs}ms)` : ""}.`,
+          type: d.database?.reachable ? "success" : "warn"
+        });
+        entries.push({
+          time: ts(),
+          msg: `Python runtime: ${d.services?.pythonRuntime?.status || "Unknown"}${d.services?.pythonRuntime?.version ? ` (${d.services.pythonRuntime.version})` : ""}.`,
+          type: d.services?.pythonRuntime?.status === "Operational" ? "success" : "warn"
+        });
+        entries.push({
+          time: ts(),
+          msg: `AI service: ${d.services?.aiEngine?.status || "Unknown"}.`,
+          type: d.services?.aiEngine?.configured ? "success" : "warn"
+        });
+      }
+
+      entries.push({
+        time: ts(),
+        msg: `Workspace inventory: ${stats.datasets} dataset${stats.datasets === 1 ? "" : "s"}, ${stats.totalRows.toLocaleString()} indexed rows.`,
+        type: "info"
+      });
+
+      setDiagnosticsLogs((prev) => [...entries, ...prev].slice(0, 15));
+      toast.success("Workspace diagnostics completed.");
     } catch (err: any) {
-      setDiagnosticsLogs(prev => [
-        { time: new Date().toLocaleTimeString(), msg: `Diagnostic alert: ${err.message || "Network check error"}`, type: "error" as const },
+      setDiagnosticsLogs((prev) => [
+        { time: ts(), msg: `Diagnostic error: ${err.message || "Network check failed"}`, type: "error" as const },
         ...prev
       ]);
-      toast.error("System diagnostics detected a warning.");
+      toast.error("System diagnostics encountered an error.");
     } finally {
       setIsDiagnosing(false);
     }
@@ -392,7 +439,7 @@ export default function WorkspaceDashboard() {
 
   const userName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || "Executive";
 
-  // Compute Grounded AI Anomalies from actual connected datasets
+  // Compute strictly factual dataset observations from actual connected datasets
   const realAnomalies = useMemo(() => {
     if (!recentDatasets || recentDatasets.length === 0) {
       return [];
@@ -410,55 +457,48 @@ export default function WorkspaceDashboard() {
       const rowCount = Number(ds.row_count || ds.rows || 0);
       const colCount = Number(ds.column_count || ds.cols || 0);
       const name = ds.name || "Dataset";
-      const quality = Number(ds.quality || ds.data_quality_score || 100);
+      const quality = Number(ds.quality ?? ds.data_quality_score);
+      const hasQuality = Number.isFinite(quality) && quality > 0;
 
-      if (rowCount >= 1000) {
+      if (hasQuality && quality < 90) {
         items.push({
-          title: `Statistical Scale Verified: ${name}`,
-          desc: `Sample size of ${rowCount.toLocaleString()} rows provides high statistical power (95% CI margin of error < 0.02).`,
-          confidence: `${Math.min(99, Math.round(quality))}% Confidence`,
+          title: `Low Quality Score: ${name}`,
+          desc: `Recorded Data Quality Index is ${quality}%. Review missing values or duplicates in the Data Lab.`,
+          confidence: `${quality}% DQI`,
+          type: "warning",
+          time: "Profiled"
+        });
+      } else if (rowCount >= 1000) {
+        items.push({
+          title: `Large Sample Ready: ${name}`,
+          desc: `${rowCount.toLocaleString()} rows across ${colCount} column${colCount === 1 ? "" : "s"} indexed and ready for Python statistical analysis.`,
+          confidence: `${rowCount.toLocaleString()} rows`,
           type: "opportunity",
-          time: "Live Profile"
+          time: "Indexed"
         });
       }
 
       if (colCount >= 8) {
         items.push({
-          title: `High Feature Dimensionality: ${name}`,
-          desc: `Contains ${colCount} attributes. Correlation matrix and PCA recommended for regression feature selection.`,
-          confidence: "94% Confidence",
-          type: "warning",
-          time: "Active Sensor"
-        });
-      }
-
-      if (quality >= 95) {
-        items.push({
-          title: `Grade A+ Schema Conformance: ${name}`,
-          desc: `Zero schema violations detected. Column data types and domain constraints validated.`,
-          confidence: "99.8% Confidence",
+          title: `Multi-Feature Schema: ${name}`,
+          desc: `Contains ${colCount} columns. Run correlation or regression analysis to inspect feature relationships.`,
+          confidence: `${colCount} columns`,
           type: "info",
-          time: "Verified"
-        });
-      } else if (quality < 90) {
-        items.push({
-          title: `Null Drift Detected: ${name}`,
-          desc: `Data Quality Index evaluated at ${quality}%. Recommended automated deduplication and imputation.`,
-          confidence: "91% Confidence",
-          type: "warning",
-          time: "Action Needed"
+          time: "Schema"
         });
       }
     });
 
     if (items.length === 0 && recentDatasets.length > 0) {
       const top = recentDatasets[0];
+      const rows = Number(top.row_count || top.rows || 0);
+      const cols = Number(top.column_count || top.cols || 0);
       items.push({
-        title: `Ingestion Verified: ${top.name}`,
-        desc: `Pipeline indexed ${Number(top.row_count || top.rows || 0).toLocaleString()} rows and ${top.column_count || top.cols || 0} features.`,
-        confidence: "98% Confidence",
+        title: `Dataset Ready: ${top.name}`,
+        desc: `${rows.toLocaleString()} rows and ${cols} columns recorded.`,
+        confidence: "Verified",
         type: "info",
-        time: "Just Now"
+        time: top.created_at ? new Date(top.created_at).toLocaleDateString() : "Recorded"
       });
     }
 
@@ -467,27 +507,27 @@ export default function WorkspaceDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 p-6 space-y-8">
-        <div className="flex flex-col lg:flex-row justify-between gap-6 pb-6 border-b border-slate-800/60">
-          <div className="space-y-3">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-10 w-72" />
+      <div className="min-h-screen bg-[#09090b] text-zinc-200 p-4 sm:p-6 space-y-6">
+        <div className="flex flex-col lg:flex-row justify-between gap-4 pb-5 border-b border-zinc-800">
+          <div className="space-y-2.5">
+            <Skeleton className="h-7 w-64 bg-zinc-900" />
+            <Skeleton className="h-4 w-80 bg-zinc-900" />
           </div>
-          <Skeleton className="h-12 w-96 rounded-2xl" />
+          <Skeleton className="h-9 w-80 rounded-lg bg-zinc-900" />
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {[1, 2, 3, 4, 5].map(i => (
-            <Skeleton key={i} className="h-28 w-full rounded-2xl" />
+            <Skeleton key={i} className="h-28 w-full rounded-xl bg-zinc-900" />
           ))}
         </div>
-        <Skeleton className="h-96 w-full rounded-3xl" />
+        <Skeleton className="h-80 w-full rounded-xl bg-zinc-900" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 selection:bg-indigo-500/30">
-      <div className="max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-7">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100">
+      <div className="max-w-[1440px] mx-auto space-y-6">
         {/* STREAMLINED HEADER WITH VIEW MODE SELECTOR */}
         <DashboardHeader
           welcomeGreeting={welcomeGreeting}
@@ -614,7 +654,7 @@ export default function WorkspaceDashboard() {
                 onExportDatasetsCsv={handleExportDatasetsCsv}
               />
 
-              <div className="pt-4 border-t border-slate-800/60">
+              <div className="pt-4 border-t border-zinc-800/60">
                 <DashboardTelemetryView
                   analyticsData={analyticsData}
                   chartMetric={chartMetric}
@@ -631,7 +671,7 @@ export default function WorkspaceDashboard() {
                 />
               </div>
 
-              <div className="pt-4 border-t border-slate-800/60">
+              <div className="pt-4 border-t border-zinc-800/60">
                 <DashboardOperationsView
                   stats={stats}
                   diagnosticsLogs={diagnosticsLogs}

@@ -153,27 +153,27 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090b]/80 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
+          className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-zinc-800 bg-[#111114] shadow-2xl"
         >
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-900/60">
+          <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4 bg-[#111114]">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 <Zap className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-white text-base">Instant Wedge Data Ingestion</h3>
-                <p className="text-xs text-slate-400">Zero database setup required. Instant in-browser DuckDB vectorization.</p>
+                <h3 className="font-semibold text-zinc-50 text-base">Instant Wedge Data Ingestion</h3>
+                <p className="text-xs text-zinc-400">Zero database setup required. Instant in-browser DuckDB vectorization.</p>
               </div>
             </div>
             <button
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-50 transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
@@ -191,7 +191,7 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                   className={`relative flex flex-col items-center justify-center p-8 rounded-xl border-2 border-dashed transition-all cursor-pointer ${
                     isDragging
                       ? "border-emerald-500 bg-emerald-500/5 scale-[1.01]"
-                      : "border-slate-700 bg-slate-950/40 hover:border-slate-600 hover:bg-slate-850/50"
+                      : "border-zinc-700 bg-[#09090b]/40 hover:border-zinc-600 hover:bg-slate-850/50"
                   }`}
                 >
                   <input
@@ -204,16 +204,16 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mb-4">
                     <UploadCloud className="h-7 w-7" />
                   </div>
-                  <h4 className="font-medium text-white text-base mb-1">
+                  <h4 className="font-medium text-zinc-50 text-base mb-1">
                     {isProcessing ? "Ingesting into Vectorized DuckDB..." : "Drop your .CSV or .Parquet file here"}
                   </h4>
-                  <p className="text-xs text-slate-400 max-w-md text-center mb-4">
+                  <p className="text-xs text-zinc-400 max-w-md text-center mb-4">
                     Files remain 100% private in your client browser memory. Instant SQL querying, column profiling, and AI analysis.
                   </p>
-                  <div className="flex items-center gap-3 text-xs text-slate-500">
+                  <div className="flex items-center gap-3 text-xs text-zinc-500">
                     <span className="flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 text-emerald-400" /> Zero Cloud Egress</span>
                     <span>•</span>
-                    <span className="flex items-center gap-1"><Database className="h-3.5 w-3.5 text-indigo-400" /> DuckDB WASM Ready</span>
+                    <span className="flex items-center gap-1"><Database className="h-3.5 w-3.5 text-zinc-200" /> DuckDB WASM Ready</span>
                     <span>•</span>
                     <span className="flex items-center gap-1"><Sparkles className="h-3.5 w-3.5 text-amber-400" /> Auto-Profiling</span>
                   </div>
@@ -222,24 +222,24 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                 {/* Pre-Loaded Enterprise Samples */}
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Or Try a Pre-Loaded Enterprise Sample</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Or Try a Pre-Loaded Enterprise Sample</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {SAMPLE_DATASETS.map((sample, idx) => (
                       <div
                         key={idx}
                         onClick={() => processFileContent(sample.name.replace(/\s+/g, "_"), sample.csv)}
-                        className="group flex flex-col justify-between p-3.5 rounded-xl border border-slate-800 bg-slate-950/40 hover:border-slate-700 hover:bg-slate-800/40 transition-all cursor-pointer"
+                        className="group flex flex-col justify-between p-3.5 rounded-xl border border-zinc-800 bg-[#09090b]/40 hover:border-zinc-700 hover:bg-zinc-800/40 transition-all cursor-pointer"
                       >
                         <div className="flex items-start justify-between mb-2">
                           <div className="flex items-center gap-2">
                             <FileSpreadsheet className="h-4 w-4 text-emerald-400" />
-                            <span className="text-sm font-medium text-slate-200 group-hover:text-emerald-400 transition-colors">
+                            <span className="text-sm font-medium text-zinc-200 group-hover:text-emerald-400 transition-colors">
                               {sample.name}
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between text-xs text-slate-500 pt-1 border-t border-slate-850">
+                        <div className="flex items-center justify-between text-xs text-zinc-500 pt-1 border-t border-zinc-800">
                           <span>{sample.rows}</span>
                           <span className="text-emerald-400 font-mono text-[11px] group-hover:underline flex items-center gap-1">
                             Load Instantly <ArrowRight className="h-3 w-3" />
@@ -257,8 +257,8 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                   <div className="flex items-center gap-3">
                     <CheckCircle2 className="h-6 w-6 text-emerald-400 shrink-0" />
                     <div>
-                      <h4 className="font-semibold text-white text-sm">Table "{loadedData.tableName}" Active</h4>
-                      <p className="text-xs text-slate-300">
+                      <h4 className="font-semibold text-zinc-50 text-sm">Table "{loadedData.tableName}" Active</h4>
+                      <p className="text-xs text-zinc-300">
                         {loadedData.rowCount.toLocaleString()} rows • {loadedData.columnCount} columns mapped in DuckDB WASM
                       </p>
                     </div>
@@ -267,16 +267,16 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                     variant="outline"
                     size="sm"
                     onClick={() => setLoadedData(null)}
-                    className="border-slate-700 text-slate-300 text-xs hover:bg-slate-800"
+                    className="border-zinc-700 text-zinc-300 text-xs hover:bg-zinc-800"
                   >
                     Ingest Another
                   </Button>
                 </div>
 
                 {/* Query Cost Forecaster Banner */}
-                <div className="p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 space-y-2">
+                <div className="p-4 rounded-xl border border-zinc-700 bg-zinc-900 space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold uppercase tracking-wider">
+                    <div className="flex items-center gap-2 text-zinc-200 text-xs font-semibold uppercase tracking-wider">
                       <DollarSign className="h-4 w-4" />
                       <span>Adaptive Query Cost Forecast</span>
                     </div>
@@ -285,16 +285,16 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-3 pt-2">
-                    <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800">
-                      <span className="text-[11px] text-slate-400 block">Cloud Warehouse (Snowflake)</span>
+                    <div className="p-2.5 rounded-lg bg-[#09090b]/60 border border-zinc-800">
+                      <span className="text-[11px] text-zinc-400 block">Cloud Warehouse (Snowflake)</span>
                       <span className="text-sm font-semibold text-rose-400">${loadedData.costForecast.cloudWarehouseEstimatedCostUsd.toFixed(4)}/query</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800">
-                      <span className="text-[11px] text-slate-400 block">DuckDB In-Browser Edge</span>
+                    <div className="p-2.5 rounded-lg bg-[#09090b]/60 border border-zinc-800">
+                      <span className="text-[11px] text-zinc-400 block">DuckDB In-Browser Edge</span>
                       <span className="text-sm font-semibold text-emerald-400">$0.00 (Zero Cost)</span>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800">
-                      <span className="text-[11px] text-slate-400 block">Carbon Emission Saved</span>
+                    <div className="p-2.5 rounded-lg bg-[#09090b]/60 border border-zinc-800">
+                      <span className="text-[11px] text-zinc-400 block">Carbon Emission Saved</span>
                       <span className="text-sm font-semibold text-emerald-400">{loadedData.costForecast.carbonGramsEstimate}g CO2e</span>
                     </div>
                   </div>
@@ -302,19 +302,19 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
 
                 {/* Sample Data Preview */}
                 <div>
-                  <h5 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Column Schema Preview</h5>
-                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
+                  <h5 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">Column Schema Preview</h5>
+                  <div className="overflow-x-auto rounded-xl border border-zinc-800 bg-[#09090b]/60">
                     <table className="w-full text-left text-xs font-mono">
-                      <thead className="bg-slate-900/80 border-b border-slate-800 text-slate-400">
+                      <thead className="bg-[#111114] border-b border-zinc-800 text-zinc-400">
                         <tr>
                           {loadedData.columns.slice(0, 5).map((col, i) => (
                             <th key={i} className="p-2.5 font-medium">{col}</th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-850 text-slate-300">
+                      <tbody className="divide-y divide-slate-850 text-zinc-300">
                         {loadedData.sampleRows.map((row, rIdx) => (
-                          <tr key={rIdx} className="hover:bg-slate-900/40">
+                          <tr key={rIdx} className="hover:bg-[#111114]">
                             {loadedData.columns.slice(0, 5).map((col, cIdx) => (
                               <td key={cIdx} className="p-2.5 truncate max-w-[150px]">{String(row[col] || "-")}</td>
                             ))}
@@ -337,7 +337,7 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
                   <Button
                     onClick={handleLaunchAnalyst}
                     variant="outline"
-                    className="border-slate-700 text-slate-200 hover:bg-slate-800 gap-2 text-xs font-medium"
+                    className="border-zinc-700 text-zinc-200 hover:bg-zinc-800 gap-2 text-xs font-medium"
                   >
                     <Sparkles className="h-4 w-4 text-amber-400" />
                     Ask AI Analyst

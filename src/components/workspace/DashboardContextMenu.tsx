@@ -165,14 +165,14 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
             top: `${adjustedPos.y}px`,
             pointerEvents: 'auto'
           }}
-          className="fixed w-60 rounded-2xl bg-slate-950/95 border border-slate-800 text-slate-200 shadow-2xl backdrop-blur-2xl p-1.5 z-[9999] divide-y divide-slate-800/60 select-none overflow-hidden"
+          className="fixed w-60 rounded-2xl bg-[#09090b]/95 border border-zinc-800 text-zinc-200 shadow-2xl p-1.5 z-[9999] divide-y divide-zinc-800/60 select-none overflow-hidden"
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
           {/* Header preview info */}
           <div className="px-2.5 py-2">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-400">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-200">
                 {target.type} Quick Actions
               </span>
               {target.hasAnomaly && (
@@ -181,7 +181,7 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs font-bold text-white truncate mt-0.5" title={target.title}>
+            <p className="text-xs font-bold text-zinc-50 truncate mt-0.5" title={target.title}>
               {target.title}
             </p>
           </div>
@@ -191,25 +191,25 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
             {/* 1. Open in New Tab */}
             <button
               onClick={handleOpenInNewTab}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 transition-colors group cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-zinc-50 hover:bg-[#111114] transition-colors group cursor-pointer"
             >
               <div className="flex items-center gap-2">
-                <ExternalLink className="h-3.5 w-3.5 text-slate-400 group-hover:text-indigo-400 transition-colors" />
+                <ExternalLink className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-200 transition-colors" />
                 <span>Open in New Tab</span>
               </div>
-              <span className="text-[10px] font-mono text-slate-500">⌘+Click</span>
+              <span className="text-[10px] font-mono text-zinc-500">⌘+Click</span>
             </button>
 
             {/* 2. Pin to Sidebar */}
             <button
               onClick={handleTogglePin}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 transition-colors group cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-zinc-50 hover:bg-[#111114] transition-colors group cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 {isPinned ? (
                   <PinOff className="h-3.5 w-3.5 text-amber-400 group-hover:text-amber-300 transition-colors" />
                 ) : (
-                  <Pin className="h-3.5 w-3.5 text-slate-400 group-hover:text-indigo-400 transition-colors" />
+                  <Pin className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-200 transition-colors" />
                 )}
                 <span>{isPinned ? "Unpin from Sidebar" : "Pin to Sidebar"}</span>
               </div>
@@ -221,25 +221,25 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
             {/* 3. View Data Details */}
             <button
               onClick={handleViewDetails}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 transition-colors group cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-zinc-50 hover:bg-[#111114] transition-colors group cursor-pointer"
             >
               <div className="flex items-center gap-2">
-                <Eye className="h-3.5 w-3.5 text-slate-400 group-hover:text-cyan-400 transition-colors" />
+                <Eye className="h-3.5 w-3.5 text-zinc-400 group-hover:text-cyan-400 transition-colors" />
                 <span>View Data Details</span>
               </div>
-              <span className="text-[10px] font-mono text-slate-500">Inspect</span>
+              <span className="text-[10px] font-mono text-zinc-500">Inspect</span>
             </button>
 
             {/* 4. Generate Insights */}
             <button
               onClick={handleGenerateInsightsAction}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold text-indigo-300 hover:text-white hover:bg-indigo-600/20 transition-colors group cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold text-zinc-200 hover:text-zinc-50 hover:bg-zinc-800/80 transition-colors group cursor-pointer"
             >
               <div className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-400 group-hover:text-indigo-300 group-hover:rotate-12 transition-transform" />
+                <Sparkles className="h-3.5 w-3.5 text-zinc-200 group-hover:text-zinc-200 group-hover:rotate-12 transition-transform" />
                 <span>Generate Insights</span>
               </div>
-              <span className="text-[9px] font-mono bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded">AI</span>
+              <span className="text-[9px] font-mono bg-zinc-800/80 text-zinc-200 px-1.5 py-0.5 rounded">AI</span>
             </button>
           </div>
 
@@ -247,9 +247,9 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
           <div className="pt-1 space-y-0.5">
             <button
               onClick={handleCopyLink}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-900 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-[#111114] transition-colors cursor-pointer"
             >
-              <Copy className="h-3.5 w-3.5 text-slate-500" />
+              <Copy className="h-3.5 w-3.5 text-zinc-500" />
               <span>Copy Link</span>
             </button>
 
@@ -258,9 +258,9 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
                 toast.success(`Exporting summary metrics for "${target.title}"...`);
                 onClose();
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-900 transition-colors cursor-pointer"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-[#111114] transition-colors cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5 text-slate-500" />
+              <Download className="h-3.5 w-3.5 text-zinc-500" />
               <span>Export Metric Snapshot</span>
             </button>
           </div>

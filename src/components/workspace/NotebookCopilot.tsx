@@ -456,7 +456,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs cursor-pointer"
+          className="fixed inset-0 bg-[#09090b]/60 backdrop-blur-xs cursor-pointer"
         />
 
         {/* Copilot Drawer Panel */}
@@ -465,24 +465,24 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 400 }}
           transition={{ type: "spring", stiffness: 340, damping: 30 }}
-          className="relative z-[101] w-full sm:w-[540px] md:w-[580px] h-full bg-slate-950/98 border-l border-indigo-500/30 backdrop-blur-2xl shadow-2xl flex flex-col text-slate-100 overflow-hidden"
+          className="relative z-[101] w-full sm:w-[540px] md:w-[580px] h-full bg-[#09090b]/98 border-l border-zinc-700 shadow-2xl flex flex-col text-zinc-100 overflow-hidden"
         >
           {/* Header Bar */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-950 shrink-0">
+        <div className="p-4 border-b border-zinc-800 flex items-center justify-between gap-3 bg-[#09090b] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-gradient-to-tr from-indigo-600/30 to-violet-600/30 text-indigo-400 border border-indigo-500/40 shadow-inner shrink-0">
+            <div className="p-2 rounded-xl bg-[#111114] text-zinc-200 border border-zinc-700 shadow-inner shrink-0">
               <Bot className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-bold text-white tracking-wide truncate">Notebook AI Copilot</h3>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
+                <h3 className="text-sm font-bold text-zinc-50 tracking-wide truncate">Notebook AI Copilot</h3>
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-medium bg-zinc-800/80 text-zinc-200 border border-zinc-700 shrink-0">
                   {useCustomKey ? "Custom Key" : "Enterprise"}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
-                <Cpu className="h-3 w-3 text-indigo-400 shrink-0" />
-                Active Model: <span className="text-slate-200 font-mono font-medium truncate">{preferredModel}</span>
+              <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5 truncate">
+                <Cpu className="h-3 w-3 text-zinc-200 shrink-0" />
+                Active Model: <span className="text-zinc-200 font-mono font-medium truncate">{preferredModel}</span>
               </p>
             </div>
           </div>
@@ -501,7 +501,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
               variant="ghost"
               size="icon"
               onClick={onClose}
-              className="text-slate-400 hover:text-white hover:bg-slate-800/80 rounded-lg"
+              className="text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/80 rounded-lg"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -509,15 +509,15 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
         </div>
 
         {/* Notebook Context Status Strip */}
-        <div className="px-4 py-2 bg-slate-900/40 border-b border-slate-800/80 text-[11px] flex items-center justify-between text-slate-400">
+        <div className="px-4 py-2 bg-[#111114] border-b border-zinc-800/80 text-[11px] flex items-center justify-between text-zinc-400">
           <div className="flex items-center gap-3 overflow-hidden">
-            <span className="flex items-center gap-1 text-slate-300 truncate font-medium">
+            <span className="flex items-center gap-1 text-zinc-300 truncate font-medium">
               <Database className="h-3 w-3 text-cyan-400" />
               {selectedDataset?.name || "Active Dataset"}
             </span>
-            <span className="text-slate-600">•</span>
-            <span className="flex items-center gap-1 text-slate-300 font-medium">
-              <Layers className="h-3 w-3 text-indigo-400" />
+            <span className="text-zinc-600">•</span>
+            <span className="flex items-center gap-1 text-zinc-300 font-medium">
+              <Layers className="h-3 w-3 text-zinc-200" />
               {activeNotebook.cells.length} Cells
             </span>
           </div>
@@ -531,24 +531,24 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex border-b border-slate-800 bg-slate-900/60 text-xs">
+        <div className="flex border-b border-zinc-800 bg-[#111114] text-xs">
           <button
             onClick={() => setActiveTab("chat")}
             className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 font-medium border-b-2 transition-colors ${
               activeTab === "chat"
-                ? "border-indigo-500 text-indigo-300 bg-indigo-500/10 font-bold"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-zinc-700 text-zinc-200 bg-zinc-900 font-bold"
+                : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5 text-indigo-400" />
+            <MessageSquare className="h-3.5 w-3.5 text-zinc-200" />
             Copilot Chat
           </button>
           <button
             onClick={() => setActiveTab("cell_work")}
             className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 font-medium border-b-2 transition-colors ${
               activeTab === "cell_work"
-                ? "border-indigo-500 text-indigo-300 bg-indigo-500/10 font-bold"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-zinc-700 text-zinc-200 bg-zinc-900 font-bold"
+                : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
             <Zap className="h-3.5 w-3.5 text-amber-400" />
@@ -559,7 +559,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
             className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 font-medium border-b-2 transition-colors relative ${
               activeTab === "error_doctor"
                 ? "border-rose-500 text-rose-300 bg-rose-500/10 font-bold"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
             <Wrench className="h-3.5 w-3.5 text-rose-400" />
@@ -574,8 +574,8 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
             onClick={() => setActiveTab("settings")}
             className={`py-2.5 px-3 flex items-center justify-center gap-1 font-medium border-b-2 transition-colors ${
               activeTab === "settings"
-                ? "border-indigo-500 text-indigo-300 bg-indigo-500/10"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-zinc-700 text-zinc-200 bg-zinc-900"
+                : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
             title="Copilot API & Key Settings"
           >
@@ -597,19 +597,19 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                     <div
                       className={`max-w-[92%] p-3.5 rounded-2xl text-xs leading-relaxed ${
                         msg.sender === "user"
-                          ? "bg-indigo-600 text-white rounded-br-xs shadow-lg shadow-indigo-950/40"
-                          : "bg-slate-900/90 border border-slate-800 text-slate-200 rounded-bl-xs shadow-md"
+                          ? "bg-zinc-100 text-zinc-950 rounded-br-xs shadow-lg"
+                          : "bg-[#111114] border border-zinc-800 text-zinc-200 rounded-bl-xs shadow-md"
                       }`}
                     >
-                      <div className="markdown-body text-slate-200">
+                      <div className="markdown-body text-zinc-200">
                         <Markdown>{msg.text}</Markdown>
                       </div>
 
                       {/* Code Snippet Box */}
                       {msg.codeSnippet && (
-                        <div className="mt-3 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden text-slate-200 shadow-inner">
-                          <div className="px-3 py-1.5 bg-slate-900/90 text-[10px] font-mono text-slate-400 flex items-center justify-between border-b border-slate-800">
-                            <span className="font-semibold text-indigo-400 flex items-center gap-1">
+                        <div className="mt-3 rounded-xl bg-[#09090b] border border-zinc-800 overflow-hidden text-zinc-200 shadow-inner">
+                          <div className="px-3 py-1.5 bg-[#111114] text-[10px] font-mono text-zinc-400 flex items-center justify-between border-b border-zinc-800">
+                            <span className="font-semibold text-zinc-200 flex items-center gap-1">
                               <Code className="h-3 w-3" />
                               {msg.snippetType?.toUpperCase() || 'PYTHON'} CODE
                             </span>
@@ -619,9 +619,9 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                                   onAddCell(msg.snippetType || "python", msg.codeSnippet);
                                   toast.success("Injected code into new notebook cell!");
                                 }}
-                                className="hover:text-indigo-300 text-slate-300 flex items-center gap-1 text-[10px] font-medium bg-indigo-500/20 px-2 py-0.5 rounded border border-indigo-500/30"
+                                className="hover:text-zinc-200 text-zinc-300 flex items-center gap-1 text-[10px] font-medium bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700"
                               >
-                                <Plus className="h-3 w-3 text-indigo-400" /> Insert Cell
+                                <Plus className="h-3 w-3 text-zinc-200" /> Insert Cell
                               </button>
                               <button
                                 onClick={() => {
@@ -630,21 +630,21 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                                     toast.success(`Replaced Cell #${activeNotebook.cells.findIndex(c => c.id === targetCell.id) + 1} code!`);
                                   }
                                 }}
-                                className="hover:text-emerald-300 text-slate-400 flex items-center gap-1 text-[10px]"
+                                className="hover:text-emerald-300 text-zinc-400 flex items-center gap-1 text-[10px]"
                                 title="Replace selected target cell code"
                               >
                                 <Wand2 className="h-3 w-3" /> Replace Cell
                               </button>
                               <button
                                 onClick={() => copyToClipboard(msg.codeSnippet || "", "Copied code snippet to clipboard!")}
-                                className="hover:text-white text-slate-400"
+                                className="hover:text-zinc-50 text-zinc-400"
                                 title="Copy code snippet"
                               >
                                 <Copy className="h-3 w-3" />
                               </button>
                             </div>
                           </div>
-                          <pre className="p-3 text-[11px] font-mono overflow-x-auto text-emerald-300 leading-normal bg-slate-950/80">
+                          <pre className="p-3 text-[11px] font-mono overflow-x-auto text-emerald-300 leading-normal bg-[#09090b]/80">
                             {msg.codeSnippet}
                           </pre>
                         </div>
@@ -657,22 +657,22 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                             <button
                               key={idx}
                               onClick={() => handleSendChat(act)}
-                              className="text-[10px] px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/20 transition-all flex items-center gap-1 font-medium"
+                              className="text-[10px] px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800/80 text-zinc-200 border border-zinc-700 transition-all flex items-center gap-1 font-medium"
                             >
-                              <Sparkles className="h-2.5 w-2.5 text-indigo-400" />
+                              <Sparkles className="h-2.5 w-2.5 text-zinc-200" />
                               {act}
                             </button>
                           ))}
                         </div>
                       )}
 
-                      <div className="mt-2 text-[9px] text-slate-500 flex items-center justify-between border-t border-slate-800/50 pt-1">
+                      <div className="mt-2 text-[9px] text-zinc-500 flex items-center justify-between border-t border-zinc-800/50 pt-1">
                         <div className="flex items-center gap-2">
                           <span>{msg.timestamp}</span>
                           {msg.sender === "copilot" && (
                             <button
                               onClick={() => copyToClipboard(msg.text, "Copied AI Response to clipboard!")}
-                              className="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 transition-all"
+                              className="text-zinc-200 hover:text-zinc-200 font-semibold flex items-center gap-1 transition-all"
                               title="Copy AI Response"
                             >
                               <Copy className="h-2.5 w-2.5" /> Copy Response
@@ -686,35 +686,35 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                 ))}
 
                 {loadingAi && (
-                  <div className="flex items-center gap-2.5 p-3.5 bg-slate-900/80 border border-indigo-500/30 rounded-2xl text-xs text-indigo-300 animate-pulse shadow-md">
-                    <Bot className="h-4 w-4 text-indigo-400 animate-spin" />
+                  <div className="flex items-center gap-2.5 p-3.5 bg-[#111114] border border-zinc-700 rounded-2xl text-xs text-zinc-200 animate-pulse shadow-md">
+                    <Bot className="h-4 w-4 text-zinc-200 animate-spin" />
                     Copilot generating intelligence using {preferredModel}...
                   </div>
                 )}
               </div>
 
               {/* Quick Action Chips Bar */}
-              <div className="space-y-2 pt-2 border-t border-slate-800">
+              <div className="space-y-2 pt-2 border-t border-zinc-800">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[10px]">
                   <button
                     onClick={() => handleSendChat("Summarize dataset columns, types, and missing values")}
-                    className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 shrink-0 flex items-center gap-1"
+                    className="px-2 py-1 rounded bg-[#111114] hover:bg-zinc-800 text-zinc-300 border border-zinc-800 shrink-0 flex items-center gap-1"
                   >
                     <BarChart2 className="h-3 w-3 text-cyan-400" />
                     Dataset EDA
                   </button>
                   <button
                     onClick={() => handleSendChat("Write Python code to find outliers and drop null rows")}
-                    className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 shrink-0 flex items-center gap-1"
+                    className="px-2 py-1 rounded bg-[#111114] hover:bg-zinc-800 text-zinc-300 border border-zinc-800 shrink-0 flex items-center gap-1"
                   >
                     <Wand2 className="h-3 w-3 text-emerald-400" />
                     Clean Data
                   </button>
                   <button
                     onClick={() => handleSendChat("Generate Seaborn correlation matrix heatmap plot")}
-                    className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 shrink-0 flex items-center gap-1"
+                    className="px-2 py-1 rounded bg-[#111114] hover:bg-zinc-800 text-zinc-300 border border-zinc-800 shrink-0 flex items-center gap-1"
                   >
-                    <Sparkles className="h-3 w-3 text-indigo-400" />
+                    <Sparkles className="h-3 w-3 text-zinc-200" />
                     Plot Heatmap
                   </button>
                 </div>
@@ -725,12 +725,12 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                     onChange={(e) => setInputPrompt(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendChat()}
                     placeholder="Ask Copilot to analyze data, write Python/SQL, or explain cells..."
-                    className="bg-slate-900 border-slate-800 text-xs text-white placeholder:text-slate-500 focus-visible:ring-indigo-500 rounded-xl"
+                    className="bg-[#111114] border-zinc-800 text-xs text-zinc-50 placeholder:text-zinc-500 focus-visible:ring-zinc-700 rounded-xl"
                   />
                   <Button
                     onClick={() => handleSendChat()}
                     disabled={loadingAi || !inputPrompt.trim()}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3.5 rounded-xl shadow-md"
+                    className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 text-xs px-3.5 rounded-xl shadow-md"
                   >
                     <ArrowRight className="h-4 w-4" />
                   </Button>
@@ -743,16 +743,16 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
           {activeTab === "cell_work" && (
             <div className="space-y-4 text-xs">
               {/* Target Cell Selector Header */}
-              <Card className="bg-slate-900/90 border-slate-800 text-slate-100 overflow-hidden">
-                <CardHeader className="p-3.5 pb-2 bg-slate-900/50 border-b border-slate-800">
+              <Card className="bg-[#111114] border-zinc-800 text-zinc-100 overflow-hidden">
+                <CardHeader className="p-3.5 pb-2 bg-[#111114] border-b border-zinc-800">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-xs font-bold text-white flex items-center gap-2">
+                    <CardTitle className="text-xs font-bold text-zinc-50 flex items-center gap-2">
                       <Zap className="h-4 w-4 text-amber-400" />
                       Target Cell Assistant
                     </CardTitle>
                     <button
                       onClick={() => setShowCodePreview(!showCodePreview)}
-                      className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1"
+                      className="text-[11px] text-zinc-400 hover:text-zinc-200 flex items-center gap-1"
                     >
                       {showCodePreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                       {showCodePreview ? "Hide Preview" : "Show Preview"}
@@ -761,13 +761,13 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                 </CardHeader>
                 <CardContent className="p-3.5 space-y-3">
                   <div>
-                    <label className="text-[11px] font-medium text-slate-300 block mb-1">
+                    <label className="text-[11px] font-medium text-zinc-300 block mb-1">
                       Active Target Notebook Cell:
                     </label>
                     <select
                       value={targetCellId}
                       onChange={(e) => setTargetCellId(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-xl p-2.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                     >
                       {activeNotebook.cells.map((c, i) => (
                         <option key={c.id} value={c.id}>
@@ -779,32 +779,32 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
                   {/* Active Cell Code Preview Box */}
                   {showCodePreview && targetCell && (
-                    <div className="rounded-xl bg-slate-950 border border-slate-800 overflow-hidden text-slate-200">
-                      <div className="px-3 py-1.5 bg-slate-900/80 text-[10px] font-mono text-slate-400 flex items-center justify-between border-b border-slate-800">
+                    <div className="rounded-xl bg-[#09090b] border border-zinc-800 overflow-hidden text-zinc-200">
+                      <div className="px-3 py-1.5 bg-[#111114] text-[10px] font-mono text-zinc-400 flex items-center justify-between border-b border-zinc-800">
                         <span>CURRENT CODE PREVIEW</span>
-                        <span className="text-indigo-400 font-bold">{targetCell.type.toUpperCase()}</span>
+                        <span className="text-zinc-200 font-bold">{targetCell.type.toUpperCase()}</span>
                       </div>
-                      <pre className="p-3 text-[11px] font-mono overflow-x-auto text-slate-300 max-h-36 leading-normal">
+                      <pre className="p-3 text-[11px] font-mono overflow-x-auto text-zinc-300 max-h-36 leading-normal">
                         {targetCell.code || "# Empty cell. Enter prompt below to generate code."}
                       </pre>
                     </div>
                   )}
 
                   <div>
-                    <label className="text-[11px] font-medium text-slate-300 block mb-1">
+                    <label className="text-[11px] font-medium text-zinc-300 block mb-1">
                       Custom Instruction / Prompt:
                     </label>
                     <Input
                       value={cellPrompt}
                       onChange={(e) => setCellPrompt(e.target.value)}
                       placeholder="e.g. Calculate 3-month moving average and plot trendline"
-                      className="bg-slate-950 border-slate-800 text-xs text-white placeholder:text-slate-500 rounded-xl"
+                      className="bg-[#09090b] border-zinc-800 text-xs text-zinc-50 placeholder:text-zinc-500 rounded-xl"
                     />
                   </div>
 
                   {/* Preset Action Grid */}
                   <div className="space-y-1.5 pt-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
                       Quick AI Transformations:
                     </span>
                     <div className="grid grid-cols-2 gap-2">
@@ -812,9 +812,9 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         size="sm"
                         onClick={() => handleCellWork("generate_cell")}
                         disabled={cellWorkLoading || !cellPrompt.trim()}
-                        className="bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 text-[11px] justify-start rounded-xl h-9"
+                        className="bg-zinc-800/80 hover:bg-zinc-800/80 text-zinc-200 border border-zinc-700 text-[11px] justify-start rounded-xl h-9"
                       >
-                        <Sparkles className="h-3.5 w-3.5 mr-1.5 text-indigo-400 shrink-0" />
+                        <Sparkles className="h-3.5 w-3.5 mr-1.5 text-zinc-200 shrink-0" />
                         Generate Code
                       </Button>
 
@@ -822,7 +822,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         size="sm"
                         onClick={() => handleCellWork("refactor_cell", "Refactor code for performance, vectorization, and best practices")}
                         disabled={cellWorkLoading || !targetCellId}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] justify-start rounded-xl h-9"
+                        className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] justify-start rounded-xl h-9"
                       >
                         <Code className="h-3.5 w-3.5 mr-1.5 text-emerald-400 shrink-0" />
                         Refactor & Speedup
@@ -832,7 +832,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         size="sm"
                         onClick={() => handleCellWork("comment_code", "Add detailed line-by-line comments explaining data science steps")}
                         disabled={cellWorkLoading || !targetCellId}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] justify-start rounded-xl h-9"
+                        className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] justify-start rounded-xl h-9"
                       >
                         <FileCode className="h-3.5 w-3.5 mr-1.5 text-amber-400 shrink-0" />
                         Add Docstrings
@@ -842,7 +842,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         size="sm"
                         onClick={() => handleCellWork("explain_cell")}
                         disabled={cellWorkLoading || !targetCellId}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] justify-start rounded-xl h-9"
+                        className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-[11px] justify-start rounded-xl h-9"
                       >
                         <HelpCircle className="h-3.5 w-3.5 mr-1.5 text-cyan-400 shrink-0" />
                         Explain Logic
@@ -866,15 +866,15 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
               {/* Cell Explanation Result Panel */}
               {cellExplanation && (
-                <Card className="bg-slate-900/95 border-indigo-500/40 text-slate-200 rounded-2xl shadow-lg">
-                  <CardHeader className="p-3.5 pb-1 flex flex-row items-center justify-between border-b border-slate-800">
-                    <CardTitle className="text-xs font-bold text-indigo-300 flex items-center gap-2">
+                <Card className="bg-[#111114] border-zinc-700 text-zinc-200 rounded-2xl shadow-lg">
+                  <CardHeader className="p-3.5 pb-1 flex flex-row items-center justify-between border-b border-zinc-800">
+                    <CardTitle className="text-xs font-bold text-zinc-200 flex items-center gap-2">
                       <Lightbulb className="h-4 w-4 text-amber-400" />
                       AI Code Insights & Explanation
                     </CardTitle>
                     <button
                       onClick={() => setCellExplanation("")}
-                      className="text-slate-400 hover:text-white text-xs font-medium"
+                      className="text-zinc-400 hover:text-zinc-50 text-xs font-medium"
                     >
                       Dismiss
                     </button>
@@ -890,13 +890,13 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
           {/* TAB 3: ERROR DOCTOR & AUTO-FIX */}
           {activeTab === "error_doctor" && (
             <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between shadow-md">
+              <div className="p-3.5 rounded-2xl bg-[#111114] border border-zinc-800 flex items-center justify-between shadow-md">
                 <div>
-                  <h4 className="font-bold text-white text-xs flex items-center gap-2">
+                  <h4 className="font-bold text-zinc-50 text-xs flex items-center gap-2">
                     <ShieldAlert className="h-4 w-4 text-rose-400" />
                     Notebook Error Doctor
                   </h4>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
                     {failingCells.length === 0
                       ? "All cells executed cleanly without errors!"
                       : `Detected ${failingCells.length} crashing cell execution exception(s).`}
@@ -917,10 +917,10 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
               {/* Failing Cells List */}
               {failingCells.length === 0 ? (
-                <div className="p-8 text-center bg-slate-900/40 border border-slate-800/80 rounded-2xl space-y-2">
+                <div className="p-8 text-center bg-[#111114] border border-zinc-800/80 rounded-2xl space-y-2">
                   <CheckCircle2 className="h-10 w-10 text-emerald-400 mx-auto" />
-                  <h5 className="font-semibold text-white">Notebook Kernel Healthy</h5>
-                  <p className="text-slate-400 text-xs max-w-xs mx-auto">
+                  <h5 className="font-semibold text-zinc-50">Notebook Kernel Healthy</h5>
+                  <p className="text-zinc-400 text-xs max-w-xs mx-auto">
                     No exceptions or tracebacks detected in any cells. You can run cells freely or use Copilot for code optimization.
                   </p>
                 </div>
@@ -934,7 +934,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                     const isRepairedVisible = showRepairedCode[cell.id];
 
                     return (
-                      <Card key={cell.id} className="bg-slate-900/95 border-rose-500/40 text-slate-200 overflow-hidden rounded-2xl shadow-lg">
+                      <Card key={cell.id} className="bg-[#111114] border-rose-500/40 text-zinc-200 overflow-hidden rounded-2xl shadow-lg">
                         <CardHeader className="p-3 bg-rose-950/30 border-b border-rose-500/20 flex flex-row items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-mono">
@@ -963,18 +963,18 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         <CardContent className="p-3.5 space-y-3">
                           {/* Crashing Message Box */}
                           <div>
-                            <div className="text-[10px] text-slate-400 font-mono mb-1 flex items-center justify-between">
+                            <div className="text-[10px] text-zinc-400 font-mono mb-1 flex items-center justify-between">
                               <span>CRASHING EXCEPTION:</span>
                               {err?.line_number && <span>Line {err.line_number}</span>}
                             </div>
-                            <pre className="p-2.5 bg-slate-950 rounded-xl border border-rose-900/40 text-[11px] font-mono text-rose-300 overflow-x-auto whitespace-pre-wrap leading-normal">
+                            <pre className="p-2.5 bg-[#09090b] rounded-xl border border-rose-900/40 text-[11px] font-mono text-rose-300 overflow-x-auto whitespace-pre-wrap leading-normal">
                               {err?.message || "Unknown execution error."}
                             </pre>
                           </div>
 
                           {/* Kernel Suggestion */}
                           {err?.suggested_fix && (
-                            <div className="p-2.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 text-indigo-300 text-[11px] flex items-start gap-2">
+                            <div className="p-2.5 rounded-xl bg-zinc-800/80 border border-zinc-700 text-zinc-200 text-[11px] flex items-start gap-2">
                               <Lightbulb className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
                               <div>
                                 <strong>Kernel Suggestion:</strong> {err.suggested_fix}
@@ -984,8 +984,8 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
                           {/* AI Diagnosis Breakdown & Repaired Code Patch */}
                           {analysis && (
-                            <div className="p-3 rounded-xl bg-slate-950 border border-emerald-500/30 text-slate-200 text-[11px] space-y-2.5">
-                              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                            <div className="p-3 rounded-xl bg-[#09090b] border border-emerald-500/30 text-zinc-200 text-[11px] space-y-2.5">
+                              <div className="flex items-center justify-between border-b border-zinc-800 pb-1.5">
                                 <div className="font-bold text-emerald-400 flex items-center gap-1.5">
                                   <CheckCircle2 className="h-4 w-4" />
                                   AI Diagnosis & Repair Patch
@@ -997,27 +997,27 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                                 )}
                               </div>
 
-                              <p className="text-slate-300 leading-relaxed">{analysis.root_cause}</p>
+                              <p className="text-zinc-300 leading-relaxed">{analysis.root_cause}</p>
 
                               {analysis.suggested_fix_summary && (
-                                <p className="text-slate-400 italic">Summary: {analysis.suggested_fix_summary}</p>
+                                <p className="text-zinc-400 italic">Summary: {analysis.suggested_fix_summary}</p>
                               )}
 
                               {/* Repaired Code Box */}
                               {analysis.repaired_code && (
                                 <div className="mt-2 space-y-1.5">
-                                  <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                                  <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
                                     <span>REPAIRED CODE PATCH:</span>
                                     <button
                                       onClick={() => setShowRepairedCode(prev => ({ ...prev, [cell.id]: !prev[cell.id] }))}
-                                      className="text-indigo-400 hover:underline flex items-center gap-1"
+                                      className="text-zinc-200 hover:underline flex items-center gap-1"
                                     >
                                       {isRepairedVisible ? "Hide Code" : "View Code"}
                                     </button>
                                   </div>
 
                                   {isRepairedVisible && (
-                                    <pre className="p-2.5 bg-slate-900 rounded-xl border border-slate-800 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-normal">
+                                    <pre className="p-2.5 bg-[#111114] rounded-xl border border-zinc-800 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-normal">
                                       {analysis.repaired_code}
                                     </pre>
                                   )}
@@ -1038,7 +1038,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                                       onClick={() => {
                                         copyToClipboard(analysis.repaired_code, "Copied repaired code to clipboard!");
                                       }}
-                                      className="border-slate-800 text-slate-300 hover:bg-slate-800 text-[11px] rounded-xl h-8 px-2.5"
+                                      className="border-zinc-800 text-zinc-300 hover:bg-zinc-800 text-[11px] rounded-xl h-8 px-2.5"
                                     >
                                       <Copy className="h-3.5 w-3.5" />
                                     </Button>
@@ -1059,20 +1059,20 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
           {/* TAB 4: COPILOT SETTINGS & API KEYS */}
           {activeTab === "settings" && (
             <div className="space-y-4 text-xs">
-              <Card className="bg-slate-900/90 border-slate-800 text-slate-100 rounded-2xl shadow-lg">
-                <CardHeader className="p-3.5 pb-2 border-b border-slate-800">
-                  <CardTitle className="text-xs font-bold text-white flex items-center gap-2">
-                    <Key className="h-4 w-4 text-indigo-400" />
+              <Card className="bg-[#111114] border-zinc-800 text-zinc-100 rounded-2xl shadow-lg">
+                <CardHeader className="p-3.5 pb-2 border-b border-zinc-800">
+                  <CardTitle className="text-xs font-bold text-zinc-50 flex items-center gap-2">
+                    <Key className="h-4 w-4 text-zinc-200" />
                     AI Provider & API Key Settings
                   </CardTitle>
-                  <CardDescription className="text-[11px] text-slate-400">
+                  <CardDescription className="text-[11px] text-zinc-400">
                     Switch between default enterprise server Gemini key or your own custom Gemini API Key.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-3.5 space-y-4">
                   {/* API Key Mode Selection */}
                   <div className="space-y-2">
-                    <label className="text-[11px] font-medium text-slate-300 block">
+                    <label className="text-[11px] font-medium text-zinc-300 block">
                       API Key Engine Provider:
                     </label>
                     <div className="grid grid-cols-2 gap-2.5">
@@ -1080,15 +1080,15 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         onClick={() => setUseCustomKey(false)}
                         className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
                           !useCustomKey
-                            ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-950/50"
-                            : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                            ? "bg-zinc-800/80 border-zinc-700 text-zinc-50 shadow-md"
+                            : "bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-zinc-200"
                         }`}
                       >
                         <div className="font-bold text-xs flex items-center gap-1.5">
-                          <Cpu className="h-3.5 w-3.5 text-indigo-400" />
+                          <Cpu className="h-3.5 w-3.5 text-zinc-200" />
                           Enterprise Key
                         </div>
-                        <span className="text-[10px] text-slate-400 mt-1.5 leading-normal">
+                        <span className="text-[10px] text-zinc-400 mt-1.5 leading-normal">
                           Built-in server key with automatic multi-model fallback chain.
                         </span>
                       </button>
@@ -1097,15 +1097,15 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                         onClick={() => setUseCustomKey(true)}
                         className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
                           useCustomKey
-                            ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-950/50"
-                            : "bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200"
+                            ? "bg-zinc-800/80 border-zinc-700 text-zinc-50 shadow-md"
+                            : "bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-zinc-200"
                         }`}
                       >
                         <div className="font-bold text-xs flex items-center gap-1.5">
                           <Key className="h-3.5 w-3.5 text-amber-400" />
                           Custom Key
                         </div>
-                        <span className="text-[10px] text-slate-400 mt-1.5 leading-normal">
+                        <span className="text-[10px] text-zinc-400 mt-1.5 leading-normal">
                           Supply your own Google AI Studio Gemini API Key.
                         </span>
                       </button>
@@ -1114,7 +1114,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
                   {/* Custom API Key Input field */}
                   {useCustomKey && (
-                    <div className="space-y-2 p-3.5 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
+                    <div className="space-y-2 p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 shadow-inner">
                       <label className="text-[11px] font-medium text-amber-300 block">
                         Your Custom Gemini API Key:
                       </label>
@@ -1124,18 +1124,18 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                           value={customApiKey}
                           onChange={(e) => setCustomApiKey(e.target.value)}
                           placeholder="AIzaSy..."
-                          className="bg-slate-900 border-slate-800 text-xs font-mono text-white placeholder:text-slate-600 rounded-xl"
+                          className="bg-[#111114] border-zinc-800 text-xs font-mono text-zinc-50 placeholder:text-zinc-600 rounded-xl"
                         />
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => setShowApiKey(!showApiKey)}
-                          className="border-slate-800 text-slate-300 text-xs px-3 rounded-xl"
+                          className="border-zinc-800 text-zinc-300 text-xs px-3 rounded-xl"
                         >
                           {showApiKey ? "Hide" : "Show"}
                         </Button>
                       </div>
-                      <p className="text-[10px] text-slate-500">
+                      <p className="text-[10px] text-zinc-500">
                         Key is stored in your browser's private local storage.
                       </p>
                     </div>
@@ -1143,13 +1143,13 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
 
                   {/* Preferred Model */}
                   <div>
-                    <label className="text-[11px] font-medium text-slate-300 block mb-1">
+                    <label className="text-[11px] font-medium text-zinc-300 block mb-1">
                       Preferred Primary Candidate Model:
                     </label>
                     <select
                       value={preferredModel}
                       onChange={(e) => setPreferredModel(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-xl p-2.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
                     >
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra Fast & Lightweight)</option>
                       <option value="gemini-flash-latest font-bold">gemini-flash-latest (High Quota Standard)</option>
@@ -1162,7 +1162,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                   <div className="flex gap-2 pt-2">
                     <Button
                       onClick={handleSaveSettings}
-                      className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-xl font-bold py-2 shadow-md"
+                      className="flex-1 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 text-xs rounded-xl font-bold py-2 shadow-md"
                     >
                       Save Configuration
                     </Button>
@@ -1171,7 +1171,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
                       variant="outline"
                       onClick={handleTestApiKey}
                       disabled={testingKey}
-                      className="border-slate-800 text-slate-300 hover:bg-slate-800 text-xs rounded-xl px-3"
+                      className="border-zinc-800 text-zinc-300 hover:bg-zinc-800 text-xs rounded-xl px-3"
                     >
                       {testingKey ? <Bot className="h-3.5 w-3.5 animate-spin mr-1" /> : <Zap className="h-3.5 w-3.5 mr-1 text-amber-400" />}
                       Test Key

@@ -56,15 +56,15 @@ export function ChartExpandModal({
 
   return (
     <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center z-50 p-4 md:p-8">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#111114] border border-zinc-800 rounded-2xl w-full max-w-5xl h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
         {/* Modal Header */}
-        <div className="h-14 border-b border-slate-800 px-6 flex items-center justify-between bg-slate-950/60 shrink-0">
+        <div className="h-14 border-b border-zinc-800 px-6 flex items-center justify-between bg-[#09090b]/60 shrink-0">
           <div className="flex items-center gap-3">
-            <BarChart2 className="h-5 w-5 text-indigo-400" />
+            <BarChart2 className="h-5 w-5 text-zinc-200" />
             <div>
-              <h2 className="text-sm font-bold text-white uppercase tracking-wider">{title}</h2>
-              <span className="text-[10px] text-slate-400 font-mono">
+              <h2 className="text-sm font-bold text-zinc-50 uppercase tracking-wider">{title}</h2>
+              <span className="text-[10px] text-zinc-400 font-mono">
                 Full-Fidelity Drill-Down Canvas ({data.length.toLocaleString()} Aggregated Segments)
               </span>
             </div>
@@ -74,11 +74,11 @@ export function ChartExpandModal({
           <div className="flex items-center gap-2">
             
             {/* View Mode Toggle */}
-            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
+            <div className="flex items-center bg-[#09090b] border border-zinc-800 rounded-lg p-0.5">
               <button
                 onClick={() => setViewMode("chart")}
                 className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                  viewMode === "chart" ? "bg-indigo-600 text-white font-bold" : "text-slate-400 hover:text-slate-200"
+                  viewMode === "chart" ? "bg-zinc-100 text-zinc-950 font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 Chart View
@@ -86,7 +86,7 @@ export function ChartExpandModal({
               <button
                 onClick={() => setViewMode("table")}
                 className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                  viewMode === "table" ? "bg-indigo-600 text-white font-bold" : "text-slate-400 hover:text-slate-200"
+                  viewMode === "table" ? "bg-zinc-100 text-zinc-950 font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
                 Table View
@@ -99,9 +99,9 @@ export function ChartExpandModal({
                 variant="outline"
                 size="sm"
                 onClick={onOpenLineage}
-                className="h-8 text-xs bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+                className="h-8 text-xs bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
               >
-                <GitBranch className="h-3.5 w-3.5 mr-1 text-indigo-400" />
+                <GitBranch className="h-3.5 w-3.5 mr-1 text-zinc-200" />
                 Lineage Trace
               </Button>
             )}
@@ -111,7 +111,7 @@ export function ChartExpandModal({
               variant="outline"
               size="sm"
               onClick={handleExportData}
-              className="h-8 text-xs bg-slate-950 border-slate-800 text-slate-300 hover:text-white"
+              className="h-8 text-xs bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
             >
               <Download className="h-3.5 w-3.5 mr-1 text-emerald-400" />
               Export Slice
@@ -120,7 +120,7 @@ export function ChartExpandModal({
             {/* Close */}
             <button
               onClick={onClose}
-              className="p-1.5 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition-colors ml-2"
+              className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-50 rounded-lg transition-colors ml-2"
             >
               <X className="h-5 w-5" />
             </button>
@@ -128,7 +128,7 @@ export function ChartExpandModal({
         </div>
 
         {/* Modal Canvas Body */}
-        <div className="flex-1 p-6 overflow-hidden flex flex-col bg-[#020617]">
+        <div className="flex-1 p-6 overflow-hidden flex flex-col bg-[#09090b]">
           {viewMode === "chart" ? (
             <div className="flex-1 flex flex-col min-h-0">
               <ResponsiveContainer width="100%" height="100%">
@@ -201,18 +201,18 @@ export function ChartExpandModal({
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="flex-1 overflow-auto border border-slate-800 rounded-xl">
+            <div className="flex-1 overflow-auto border border-zinc-800 rounded-xl">
               <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] sticky top-0 border-b border-slate-800">
+                <thead className="bg-[#09090b] text-zinc-400 uppercase text-[10px] sticky top-0 border-b border-zinc-800">
                   <tr>
                     {data.length > 0 && Object.keys(data[0]).map((h) => (
                       <th key={h} className="p-3 font-bold">{h}</th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
                   {data.map((row, i) => (
-                    <tr key={i} className="hover:bg-slate-800/40">
+                    <tr key={i} className="hover:bg-zinc-800/40">
                       {Object.values(row).map((val: any, j) => (
                         <td key={j} className="p-3">
                           {typeof val === "number" ? `$${Number(val).toLocaleString()}` : String(val ?? "-")}
@@ -227,7 +227,7 @@ export function ChartExpandModal({
         </div>
 
         {/* Footer */}
-        <div className="h-10 border-t border-slate-800 px-6 flex items-center justify-between bg-slate-950 text-[11px] text-slate-500 font-mono shrink-0">
+        <div className="h-10 border-t border-zinc-800 px-6 flex items-center justify-between bg-[#09090b] text-[11px] text-zinc-500 font-mono shrink-0">
           <span>Deterministic In-Memory AST Compute</span>
           <span className="flex items-center gap-1.5 text-emerald-400">
             <ShieldCheck className="h-3.5 w-3.5" /> High-Performance SIMD Vectorized

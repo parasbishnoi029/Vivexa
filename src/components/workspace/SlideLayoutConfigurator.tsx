@@ -141,14 +141,14 @@ export interface SlideDefinition {
 
 export const ALL_AVAILABLE_SLIDES: SlideDefinition[] = [
   { id: "cover", num: 1, title: "Executive Cover Slide", desc: "Title, Verified Precision Badge, Dataset Metadata & Author Info", category: "Executive", icon: Presentation, badge: "16:9 Cover", badgeColor: "bg-amber-500/10 text-amber-300 border-amber-500/20" },
-  { id: "exec_summary", num: 2, title: "Executive Summary & Highlight Pods", desc: "C-Suite Narrative, Core Strategic Takeaway, Revenue ROI, & Governance Verdict", category: "Executive", icon: FileText, badge: "C-Suite Pods", badgeColor: "bg-violet-500/10 text-violet-300 border-violet-500/20" },
+  { id: "exec_summary", num: 2, title: "Executive Summary & Highlight Pods", desc: "C-Suite Narrative, Core Strategic Takeaway, Revenue ROI, & Governance Verdict", category: "Executive", icon: FileText, badge: "C-Suite Pods", badgeColor: "bg-zinc-800/80 text-zinc-300 border-zinc-700" },
   { id: "kpi_scorecard", num: 3, title: "C-Suite KPI Scorecard Matrix", desc: "6 Executive Metric Cards (DQI, Bootstrap Confidence, ML Readiness, Outliers)", category: "Executive", icon: ShieldCheck, badge: "6 KPI Cards", badgeColor: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" },
   { id: "trend_analysis", num: 4, title: "Trend Analysis & 95% Bootstrap CI", desc: "Native Clustered Bar Chart plotting point estimates against 95% confidence intervals", category: "Analytics", icon: BarChart3, badge: "Native Chart", badgeColor: "bg-blue-500/10 text-blue-300 border-blue-500/20" },
-  { id: "causal_insight", num: 5, title: "Causal Insight & Signal Drivers", desc: "Native Horizontal Bar Chart quantifying causal predictor weights and SHAP concentration", category: "Causal", icon: GitFork, badge: "Causal Chart", badgeColor: "bg-purple-500/10 text-purple-300 border-purple-500/20" },
+  { id: "causal_insight", num: 5, title: "Causal Insight & Signal Drivers", desc: "Native Horizontal Bar Chart quantifying causal predictor weights and SHAP concentration", category: "Causal", icon: GitFork, badge: "Causal Chart", badgeColor: "bg-zinc-800/80 text-zinc-300 border-zinc-700" },
   { id: "data_quality", num: 6, title: "Data Quality Health Allocation", desc: "Native Doughnut Chart detailing Completeness, Consistency, Validity, & Integrity weights", category: "Analytics", icon: PieChart, badge: "Doughnut Chart", badgeColor: "bg-cyan-500/10 text-cyan-300 border-cyan-500/20" },
   { id: "anomaly_audit", num: 7, title: "Anomalous Spikes & Volatility Audit", desc: "Structured outlier matrix with Z-scores, spike causes, and automated mitigations", category: "Governance", icon: AlertOctagon, badge: "Audit Table", badgeColor: "bg-rose-500/10 text-rose-300 border-rose-500/20" },
   { id: "deep_insights", num: 8, title: "Senior Data Scientist Deep Insights", desc: "2-Column comparative analysis of validated advantages (Pros) vs critical risks (Cons)", category: "Executive", icon: Sparkles, badge: "Pros & Cons", badgeColor: "bg-amber-500/10 text-amber-300 border-amber-500/20" },
-  { id: "causal_root_cause", num: 9, title: "Causal Root-Cause & Countermeasures", desc: "Directional causality matrix linking observed metrics to confounding variables & treatments", category: "Causal", icon: Target, badge: "Root-Cause Matrix", badgeColor: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20" },
+  { id: "causal_root_cause", num: 9, title: "Causal Root-Cause & Countermeasures", desc: "Directional causality matrix linking observed metrics to confounding variables & treatments", category: "Causal", icon: Target, badge: "Root-Cause Matrix", badgeColor: "bg-zinc-800/80 text-zinc-300 border-zinc-700" },
   { id: "ml_matrix", num: 10, title: "Algorithmic ML Production Readiness", desc: "Suitability percentages, target benchmark metrics, and sub-15ms inference latencies", category: "Analytics", icon: Layers, badge: "ML Matrix", badgeColor: "bg-blue-500/10 text-blue-300 border-blue-500/20" },
   { id: "action_roadmap", num: 11, title: "Strategic Action Roadmap & ROI Table", desc: "Prioritized corporate roadmap with execution timelines, priority badges, and expected ROI", category: "Executive", icon: TrendingUp, badge: "ROI Roadmap", badgeColor: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" },
   { id: "multi_agent", num: 12, title: "Multi-Agent Consensus & Sign-Off", desc: "4 AI Specialist Auditor certifications & SOC2 enterprise governance sign-offs", category: "Governance", icon: Award, badge: "4 Sign-Offs", badgeColor: "bg-teal-500/10 text-teal-300 border-teal-500/20" },
@@ -175,16 +175,16 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
   return (
     <div className={`w-full aspect-[16/9] rounded-lg p-2 flex flex-col justify-between transition-all border ${
       isSelected 
-        ? "bg-slate-950/90 border-amber-500/40 shadow-inner" 
-        : "bg-slate-950/60 border-slate-800/80 group-hover:border-slate-700"
+        ? "bg-[#09090b]/90 border-amber-500/40 shadow-inner" 
+        : "bg-[#09090b]/60 border-zinc-800/80 group-hover:border-zinc-700"
     }`}>
       {/* Slide Top Header Bar */}
-      <div className="flex items-center justify-between gap-1 border-b border-slate-800/60 pb-1">
+      <div className="flex items-center justify-between gap-1 border-b border-zinc-800/60 pb-1">
         <div className="flex items-center gap-1">
           <div className={`h-1.5 w-12 rounded-sm ${isSelected ? 'bg-amber-400' : 'bg-slate-500'}`} />
-          <div className="h-1.5 w-6 rounded-sm bg-slate-700" />
+          <div className="h-1.5 w-6 rounded-sm bg-zinc-700" />
         </div>
-        <div className="h-1.5 w-8 rounded-full bg-slate-800" />
+        <div className="h-1.5 w-8 rounded-full bg-zinc-800" />
       </div>
 
       {/* Wireframe Body Content based on template type */}
@@ -192,37 +192,37 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
         <div className="grid grid-cols-3 gap-1.5 py-1 flex-1">
           <div className="col-span-2 flex flex-col justify-between py-0.5">
             <div className="space-y-1">
-              <div className="h-1.5 w-full bg-slate-700/80 rounded" />
-              <div className="h-1.5 w-4/5 bg-slate-800 rounded" />
-              <div className="h-1.5 w-3/5 bg-slate-800 rounded" />
+              <div className="h-1.5 w-full bg-zinc-700/80 rounded" />
+              <div className="h-1.5 w-4/5 bg-zinc-800 rounded" />
+              <div className="h-1.5 w-3/5 bg-zinc-800 rounded" />
             </div>
             <div className="flex gap-1 pt-1">
-              <div className="h-3.5 flex-1 bg-violet-950/60 border border-violet-700/40 rounded flex items-center justify-center">
-                <div className="h-1 w-6 bg-violet-400 rounded-sm" />
+              <div className="h-3.5 flex-1 bg-zinc-800/80 border border-zinc-700 rounded flex items-center justify-center">
+                <div className="h-1 w-6 bg-zinc-400 rounded-sm" />
               </div>
               <div className="h-3.5 flex-1 bg-emerald-950/60 border border-emerald-700/40 rounded flex items-center justify-center">
                 <div className="h-1 w-6 bg-emerald-400 rounded-sm" />
               </div>
             </div>
           </div>
-          <div className="col-span-1 bg-slate-900 border border-slate-800 rounded p-1 flex flex-col justify-between">
+          <div className="col-span-1 bg-[#111114] border border-zinc-800 rounded p-1 flex flex-col justify-between">
             <div className="h-1.5 w-6 bg-amber-400/80 rounded" />
             <div className="h-3 w-8 bg-amber-500/20 border border-amber-500/40 rounded mx-auto" />
-            <div className="h-1 w-full bg-slate-800 rounded" />
+            <div className="h-1 w-full bg-zinc-800 rounded" />
           </div>
         </div>
       )}
 
       {type === "trend_analysis" && (
         <div className="flex flex-col justify-between py-1 flex-1">
-          <div className="flex items-end justify-between gap-1 h-7 px-1 pt-1 border-b border-slate-800">
+          <div className="flex items-end justify-between gap-1 h-7 px-1 pt-1 border-b border-zinc-800">
             <div className="w-2.5 h-3 bg-blue-500/40 rounded-t-sm" />
             <div className="w-2.5 h-4.5 bg-blue-500/60 rounded-t-sm" />
             <div className="w-2.5 h-6 bg-blue-500/90 rounded-t-sm" />
             <div className="w-2.5 h-5 bg-teal-500/80 rounded-t-sm" />
             <div className="w-2.5 h-6.5 bg-emerald-400 rounded-t-sm" />
           </div>
-          <div className="flex items-center justify-between text-[6px] font-mono text-slate-500 pt-0.5">
+          <div className="flex items-center justify-between text-[6px] font-mono text-zinc-500 pt-0.5">
             <span>±3σ Band</span>
             <span className="text-emerald-400">CI 95%</span>
           </div>
@@ -232,16 +232,16 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
       {type === "causal_insight" && (
         <div className="grid grid-cols-2 gap-1.5 py-1 flex-1 items-center">
           {/* Causal DAG Graph Tree */}
-          <div className="flex items-center justify-center gap-1 border-r border-slate-800/80 pr-1">
-            <div className="h-3 w-3 rounded-full bg-purple-500/30 border border-purple-400 flex items-center justify-center text-[5px]">A</div>
-            <span className="text-[6px] text-purple-400">➔</span>
-            <div className="h-3 w-3 rounded-full bg-violet-500/30 border border-violet-400 flex items-center justify-center text-[5px]">B</div>
+          <div className="flex items-center justify-center gap-1 border-r border-zinc-800/80 pr-1">
+            <div className="h-3 w-3 rounded-full bg-zinc-800/80 border border-zinc-700 flex items-center justify-center text-[5px]">A</div>
+            <span className="text-[6px] text-zinc-200">➔</span>
+            <div className="h-3 w-3 rounded-full bg-zinc-800/80 border border-zinc-700 flex items-center justify-center text-[5px]">B</div>
           </div>
           {/* Horizontal SHAP Bars */}
           <div className="space-y-1">
-            <div className="h-1.5 w-full bg-purple-500/70 rounded" />
-            <div className="h-1.5 w-3/4 bg-violet-500/60 rounded" />
-            <div className="h-1.5 w-1/2 bg-slate-700 rounded" />
+            <div className="h-1.5 w-full bg-zinc-800/80 rounded" />
+            <div className="h-1.5 w-3/4 bg-zinc-800/80 rounded" />
+            <div className="h-1.5 w-1/2 bg-zinc-700 rounded" />
           </div>
         </div>
       )}
@@ -253,14 +253,14 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
               <div className="h-1.5 w-1.5 rounded-full bg-rose-400" />
               <div className="h-1 w-6 bg-rose-300 rounded" />
             </div>
-            <div className="h-1 w-full bg-slate-800 rounded" />
+            <div className="h-1 w-full bg-zinc-800 rounded" />
           </div>
           <div className="p-1 rounded bg-emerald-950/40 border border-emerald-800/40 flex flex-col justify-between">
             <div className="flex items-center gap-1">
               <div className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               <div className="h-1 w-6 bg-emerald-300 rounded" />
             </div>
-            <div className="h-1 w-full bg-slate-800 rounded" />
+            <div className="h-1 w-full bg-zinc-800 rounded" />
           </div>
         </div>
       )}
@@ -272,7 +272,7 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
             <span className="text-[5px] font-mono text-sky-300">&lt;15ms</span>
           </div>
           <div className="col-span-2 space-y-1">
-            <div className="h-1.5 w-full bg-slate-700 rounded" />
+            <div className="h-1.5 w-full bg-zinc-700 rounded" />
             <div className="h-1.5 w-4/5 bg-sky-500/60 rounded" />
             <div className="h-1.5 w-2/3 bg-blue-500/40 rounded" />
           </div>
@@ -287,8 +287,8 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
             <div className="h-2 flex-1 bg-orange-500 rounded-sm" />
           </div>
           <div className="grid grid-cols-2 gap-1 pt-0.5">
-            <div className="h-2.5 bg-slate-900 border border-slate-800 rounded" />
-            <div className="h-2.5 bg-slate-900 border border-slate-800 rounded" />
+            <div className="h-2.5 bg-[#111114] border border-zinc-800 rounded" />
+            <div className="h-2.5 bg-[#111114] border border-zinc-800 rounded" />
           </div>
         </div>
       )}
@@ -302,22 +302,22 @@ function SlideWireframePreview({ type, isSelected }: { type: string; isSelected:
             <div className="w-1.5 h-3 bg-teal-500/60 rounded-t-sm" />
             <div className="w-1.5 h-1.5 bg-teal-500/30 rounded-t-sm" />
           </div>
-          <div className="h-1 w-full bg-slate-800 rounded" />
+          <div className="h-1 w-full bg-zinc-800 rounded" />
         </div>
       )}
 
       {type === "comprehensive" && (
         <div className="relative flex items-center justify-center py-1 flex-1">
-          <div className="absolute top-1 left-2 w-16 h-5 rounded bg-slate-800/40 border border-slate-700/40 rotate-[-4deg]" />
-          <div className="absolute top-1.5 left-4 w-16 h-5 rounded bg-slate-800/70 border border-slate-700/60 rotate-[-1deg]" />
-          <div className="relative z-10 w-18 h-6 rounded bg-gradient-to-r from-fuchsia-950 to-slate-900 border border-fuchsia-500/60 flex items-center justify-center shadow-lg">
-            <span className="text-[7px] font-bold text-fuchsia-300 font-mono">15 SLIDES</span>
+          <div className="absolute top-1 left-2 w-16 h-5 rounded bg-zinc-800/40 border border-zinc-700/40 rotate-[-4deg]" />
+          <div className="absolute top-1.5 left-4 w-16 h-5 rounded bg-zinc-800/70 border border-zinc-700/60 rotate-[-1deg]" />
+          <div className="relative z-10 w-18 h-6 rounded bg-gradient-to-r from-fuchsia-950 to-slate-900 border border-zinc-700 flex items-center justify-center shadow-lg">
+            <span className="text-[7px] font-bold text-zinc-200 font-mono">15 SLIDES</span>
           </div>
         </div>
       )}
 
       {/* Slide Bottom Footer Line */}
-      <div className="flex items-center justify-between pt-0.5 border-t border-slate-800/60 text-[5px] text-slate-500">
+      <div className="flex items-center justify-between pt-0.5 border-t border-zinc-800/60 text-[5px] text-zinc-500">
         <span>VIVEXA AI</span>
         <span>CONFIDENTIAL</span>
       </div>
@@ -358,7 +358,7 @@ const TEMPLATE_OPTIONS: TemplateOption[] = [
     slideCount: 6,
     slideIds: ["cover", "exec_summary", "causal_insight", "causal_root_cause", "collinearity_matrix", "closing_governance"],
     icon: GitFork,
-    color: "from-violet-600 to-purple-600",
+    color: "bg-zinc-900",
     wireframeType: "causal_insight",
     highlights: ["Root Cause Attribution Matrix", "Anomalous Spikes & Drops Diagnostic", "Prescriptive Mitigation Steps"]
   },
@@ -599,33 +599,33 @@ export function SlideLayoutConfigurator({
   const estimatedMinutes = Math.max(3, Math.round(selectedSlideIds.length * 1.5));
 
   return (
-    <Card className={`bg-slate-900/80 border-slate-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-6 ${className}`} id="slide-layout-configurator">
+    <Card className={`bg-[#111114] border-zinc-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-6 ${className}`} id="slide-layout-configurator">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-amber-500/20 via-rose-500/20 to-violet-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
             <Layout className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-white">Slide Layout Configurator & Visual Studio</h3>
+              <h3 className="text-base font-extrabold text-zinc-50">Slide Layout Configurator & Visual Studio</h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                 15 Layout Presets
               </span>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-zinc-400">
               Visual radio-group selector with 16:9 layout wireframes for Executive Summary, Trend Analysis, Causal Insight, and beyond.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#09090b] border border-zinc-800 text-xs">
             <Clock className="h-3.5 w-3.5 text-amber-400" />
-            <span className="text-slate-400 font-mono">Est. Run:</span>
-            <strong className="text-white font-mono">~{estimatedMinutes} min</strong>
+            <span className="text-zinc-400 font-mono">Est. Run:</span>
+            <strong className="text-zinc-50 font-mono">~{estimatedMinutes} min</strong>
           </div>
-          <span className="px-2.5 py-1 rounded-xl bg-indigo-600/20 text-indigo-300 text-xs font-mono font-bold border border-indigo-500/30">
+          <span className="px-2.5 py-1 rounded-xl bg-zinc-800/80 text-zinc-200 text-xs font-mono font-bold border border-zinc-700">
             {selectedSlideIds.length} / 15 Slides
           </span>
         </div>
@@ -634,11 +634,11 @@ export function SlideLayoutConfigurator({
       {/* Visual Radio-Group Slide Deck Archetypes */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+          <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
             <Sliders className="h-3.5 w-3.5 text-amber-400" />
             Select Slide Layout Template (Visual Radio Group)
           </label>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-zinc-400">
             Click any wireframe card to preview and apply structure
           </span>
         </div>
@@ -666,8 +666,8 @@ export function SlideLayoutConfigurator({
                 }}
                 className={`group relative p-3.5 rounded-xl border transition-all cursor-pointer select-none flex flex-col justify-between overflow-hidden ${
                   isSelected
-                    ? "bg-slate-800/95 border-amber-500 shadow-xl shadow-amber-500/10 ring-2 ring-amber-500/50"
-                    : "bg-slate-950/70 border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/70"
+                    ? "bg-zinc-800/95 border-amber-500 shadow-xl shadow-amber-500/10 ring-2 ring-amber-500/50"
+                    : "bg-[#09090b]/70 border-zinc-800/90 hover:border-zinc-700 hover:bg-[#111114]"
                 }`}
               >
                 {/* Active Template Sliding Glow Background */}
@@ -683,19 +683,19 @@ export function SlideLayoutConfigurator({
                   {/* Card Title & Radio Pill Header */}
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className={`p-1.5 rounded-lg bg-gradient-to-r ${opt.color} text-white shrink-0 shadow-md`}>
+                      <div className={`p-1.5 rounded-lg bg-gradient-to-r ${opt.color}text-zinc-50 shrink-0 shadow-md`}>
                         <Icon className="h-3.5 w-3.5" />
                       </div>
-                      <span className="text-xs font-extrabold text-white truncate">{opt.title}</span>
+                      <span className="text-xs font-extrabold text-zinc-50 truncate">{opt.title}</span>
                     </div>
 
                     <div className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                      isSelected ? "border-amber-400 bg-amber-500" : "border-slate-700 bg-slate-900"
+                      isSelected ? "border-amber-400 bg-amber-500" : "border-zinc-700 bg-[#111114]"
                     }`}>
                       {isSelected && (
                         <motion.div
                           layoutId="active-template-dot"
-                          className="h-1.5 w-1.5 rounded-full bg-slate-950"
+                          className="h-1.5 w-1.5 rounded-full bg-[#09090b]"
                           transition={{ type: "spring", stiffness: 500, damping: 30 }}
                         />
                       )}
@@ -707,17 +707,17 @@ export function SlideLayoutConfigurator({
                     <SlideWireframePreview type={opt.wireframeType} isSelected={isSelected} />
                   </div>
 
-                  <p className="text-[11px] text-slate-400 leading-relaxed line-clamp-2">
+                  <p className="text-[11px] text-zinc-400 leading-relaxed line-clamp-2">
                     {opt.description}
                   </p>
                 </div>
 
                 {/* Footer Pill */}
-                <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between relative z-10">
+                <div className="mt-3 pt-2 border-t border-zinc-800/80 flex items-center justify-between relative z-10">
                   <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
                     {opt.badge}
                   </span>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700/80">
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#111114] text-zinc-300 border border-zinc-700/80">
                     {opt.slideCount} Slides
                   </span>
                 </div>
@@ -752,34 +752,34 @@ export function SlideLayoutConfigurator({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -10, scale: 0.99 }}
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                className="p-4 bg-slate-950/85 rounded-xl border border-amber-500/30 space-y-3 shadow-lg shadow-amber-500/5 relative overflow-hidden"
+                className="p-4 bg-[#09090b]/85 rounded-xl border border-amber-500/30 space-y-3 shadow-lg shadow-amber-500/5 relative overflow-hidden"
               >
                 {/* Background ambient gradient flare */}
                 <div className="absolute -right-16 -top-16 w-48 h-48 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className={`p-1.5 rounded-lg bg-gradient-to-r ${currentTemplate.color} text-white shrink-0 shadow-md`}>
+                    <div className={`p-1.5 rounded-lg bg-gradient-to-r ${currentTemplate.color}text-zinc-50 shrink-0 shadow-md`}>
                       <Icon className="h-4 w-4" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-xs font-bold text-white tracking-wide">
+                        <h4 className="text-xs font-bold text-zinc-50 tracking-wide">
                           Active Structure: <span className="text-amber-400">{currentTemplate.title}</span>
                         </h4>
                         <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                           {currentTemplate.badge}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
                         {currentTemplate.description}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-300">
-                      <Layers className="h-3 w-3 text-indigo-400" />
+                    <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#111114] border border-zinc-800 text-[10px] font-mono text-zinc-300">
+                      <Layers className="h-3 w-3 text-zinc-200" />
                       <span>{currentSlides.length} Sequenced Slides</span>
                     </div>
                   </div>
@@ -787,8 +787,8 @@ export function SlideLayoutConfigurator({
 
                 {/* Sequenced Interactive Slide Pipeline Flow */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span className="uppercase font-bold tracking-wider text-slate-300 flex items-center gap-1">
+                  <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                    <span className="uppercase font-bold tracking-wider text-zinc-300 flex items-center gap-1">
                       <Compass className="h-3 w-3 text-amber-400" />
                       Sequenced Slide Pipeline Flow
                     </span>
@@ -806,17 +806,17 @@ export function SlideLayoutConfigurator({
                             initial={{ opacity: 0, x: -8, scale: 0.95 }}
                             animate={{ opacity: 1, x: 0, scale: 1 }}
                             transition={{ duration: 0.25, delay: idx * 0.03 }}
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800/90 text-slate-200 shrink-0 hover:border-slate-700 transition-colors shadow-sm"
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111114] border border-zinc-800/90 text-zinc-200 shrink-0 hover:border-zinc-700 transition-colors shadow-sm"
                           >
-                            <span className="h-4 w-4 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center text-[9px] font-mono font-bold text-amber-400">
+                            <span className="h-4 w-4 rounded-full bg-[#09090b] border border-zinc-700 flex items-center justify-center text-[9px] font-mono font-bold text-amber-400">
                               {idx + 1}
                             </span>
-                            <SlideIcon className="h-3 w-3 text-indigo-400" />
+                            <SlideIcon className="h-3 w-3 text-zinc-200" />
                             <span className="text-[11px] font-medium whitespace-nowrap">{slide.title}</span>
                           </motion.div>
 
                           {idx < currentSlides.length - 1 && (
-                            <ArrowRight className="h-3 w-3 text-slate-600 shrink-0" />
+                            <ArrowRight className="h-3 w-3 text-zinc-600 shrink-0" />
                           )}
                         </React.Fragment>
                       );
@@ -827,14 +827,14 @@ export function SlideLayoutConfigurator({
                 {/* Template Key Focus Highlights */}
                 {currentTemplate.highlights && currentTemplate.highlights.length > 0 && (
                   <div className="flex items-center gap-2 flex-wrap pt-1">
-                    <span className="text-[10px] font-bold text-slate-400">Core Blueprint Focus:</span>
+                    <span className="text-[10px] font-bold text-zinc-400">Core Blueprint Focus:</span>
                     {currentTemplate.highlights.map((highlight, hIdx) => (
                       <motion.span
                         key={highlight}
                         initial={{ opacity: 0, scale: 0.9 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ delay: 0.15 + hIdx * 0.05 }}
-                        className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-900 border border-slate-800 text-slate-300 flex items-center gap-1"
+                        className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#111114] border border-zinc-800 text-zinc-300 flex items-center gap-1"
                       >
                         <CheckCircle2 className="h-2.5 w-2.5 text-emerald-400" />
                         {highlight}
@@ -849,14 +849,14 @@ export function SlideLayoutConfigurator({
       </div>
 
       {/* Slide Count Range Slider & Granular Customizer */}
-      <div className="p-4 bg-slate-950/70 rounded-xl border border-slate-800/80 space-y-3">
+      <div className="p-4 bg-[#09090b]/70 rounded-xl border border-zinc-800/80 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 uppercase tracking-wider">
-              <Layers className="h-3.5 w-3.5 text-indigo-400" />
+            <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5 uppercase tracking-wider">
+              <Layers className="h-3.5 w-3.5 text-zinc-200" />
               Slide Count & Range Scrubber: <span className="text-amber-400 font-mono font-extrabold">{selectedSlideIds.length} Slides</span>
             </label>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-zinc-400">
               Drag slider to automatically scale the deck size from a 3-slide quick briefing up to the full 15-slide master suite.
             </p>
           </div>
@@ -867,7 +867,7 @@ export function SlideLayoutConfigurator({
               variant="outline"
               size="sm"
               onClick={() => setShowSlidePicker(!showSlidePicker)}
-              className="h-7 text-xs bg-slate-900 border-slate-700 hover:bg-slate-800 text-slate-200"
+              className="h-7 text-xs bg-[#111114] border-zinc-700 hover:bg-zinc-800 text-zinc-200"
             >
               <Eye className="h-3 w-3 mr-1.5 text-cyan-400" />
               {showSlidePicker ? "Hide Individual Slides" : "Customize Slide Layouts (15)"}
@@ -880,7 +880,7 @@ export function SlideLayoutConfigurator({
                 setSelectedTemplate("Master Comprehensive (15 Slides)");
                 setSelectedSlideIds(ALL_AVAILABLE_SLIDES.map(s => s.id));
               }}
-              className="h-7 text-xs bg-indigo-950/40 border-indigo-800/60 hover:bg-indigo-900/60 text-indigo-300"
+              className="h-7 text-xs bg-zinc-800/80 border-zinc-700 hover:bg-zinc-800/80 text-zinc-200"
             >
               <Zap className="h-3 w-3 mr-1 text-amber-400" /> Select All 15
             </Button>
@@ -889,7 +889,7 @@ export function SlideLayoutConfigurator({
 
         {/* Range Slider for Slide Count */}
         <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
             <span>3 Slides (Briefing)</span>
             <span>6 Slides (Standard)</span>
             <span>9 Slides (Deep Dive)</span>
@@ -903,7 +903,7 @@ export function SlideLayoutConfigurator({
             step={1}
             value={selectedSlideIds.length}
             onChange={(e) => handleSlideCountSlider(parseInt(e.target.value, 10))}
-            className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500 focus:outline-none"
+            className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-amber-500 focus:outline-none"
             id="slide-count-range-slider"
           />
         </div>
@@ -916,10 +916,10 @@ export function SlideLayoutConfigurator({
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.25 }}
-              className="pt-3 border-t border-slate-800/80 space-y-3 overflow-hidden"
+              className="pt-3 border-t border-zinc-800/80 space-y-3 overflow-hidden"
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-bold text-slate-300">Individual Slide Layout Selection:</span>
+                <span className="text-xs font-bold text-zinc-300">Individual Slide Layout Selection:</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {["All", "Executive", "Analytics", "Causal", "Infrastructure", "Governance"].map((cat) => (
                     <button
@@ -928,8 +928,8 @@ export function SlideLayoutConfigurator({
                       onClick={() => setActiveCategoryFilter(cat)}
                       className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
                         activeCategoryFilter === cat
-                          ? "bg-indigo-600 text-white border-indigo-500"
-                          : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
+                          ? "bg-zinc-100 text-zinc-950 border-zinc-700"
+                          : "bg-[#111114] text-zinc-400 border-zinc-800 hover:text-zinc-50"
                       }`}
                     >
                       {cat}
@@ -954,24 +954,24 @@ export function SlideLayoutConfigurator({
                       onClick={() => handleToggleSlide(slide.id)}
                       className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-2 select-none ${
                         isSelected
-                          ? "bg-slate-900/90 border-indigo-500/60 shadow-md shadow-indigo-500/10"
-                          : "bg-slate-950/40 border-slate-800/60 opacity-60 hover:opacity-100 hover:border-slate-700"
+                          ? "bg-[#111114] border-zinc-700 shadow-md"
+                          : "bg-[#09090b]/40 border-zinc-800/60 opacity-60 hover:opacity-100 hover:border-zinc-700"
                       }`}
                     >
                       <div className="flex items-start gap-2 min-w-0">
-                        <div className="mt-0.5 text-indigo-400 shrink-0">
+                        <div className="mt-0.5 text-zinc-200 shrink-0">
                           {isSelected ? (
                             <CheckSquare className="h-4 w-4 text-amber-400" />
                           ) : (
-                            <Square className="h-4 w-4 text-slate-600" />
+                            <Square className="h-4 w-4 text-zinc-600" />
                           )}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <Icon className="h-3 w-3 text-indigo-400 shrink-0" />
-                            <span className="text-xs font-bold text-white truncate">{slide.num}. {slide.title}</span>
+                            <Icon className="h-3 w-3 text-zinc-200 shrink-0" />
+                            <span className="text-xs font-bold text-zinc-50 truncate">{slide.num}. {slide.title}</span>
                           </div>
-                          <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{slide.desc}</p>
+                          <p className="text-[10px] text-zinc-400 line-clamp-1 mt-0.5">{slide.desc}</p>
                         </div>
                       </div>
 
@@ -988,21 +988,21 @@ export function SlideLayoutConfigurator({
       </div>
 
       {/* Theme Presets & Auto-Populator */}
-      <div className="p-4 bg-slate-950/85 rounded-xl border border-indigo-900/40 space-y-3 shadow-inner">
+      <div className="p-4 bg-[#09090b]/85 rounded-xl border border-zinc-700 space-y-3 shadow-inner">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <label className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+            <label className="text-xs font-bold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-amber-400" />
               Theme Preset & Typography Auto-Populator
             </label>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-zinc-400">
               Select an enterprise style preset to instantly configure brand colors, typography font families, and palette styling.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-slate-400">Active Preset:</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-950/80 text-indigo-300 border border-indigo-700/60">
+            <span className="text-[10px] font-mono text-zinc-400">Active Preset:</span>
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-zinc-800/80 text-zinc-200 border border-zinc-700">
               {THEME_PRESETS.find(p => p.id === selectedPresetId)?.name || "Custom Bespoke"}
             </span>
           </div>
@@ -1022,25 +1022,25 @@ export function SlideLayoutConfigurator({
                 onClick={() => handleThemePresetChange(preset.id)}
                 className={`p-2.5 rounded-xl border text-left transition-all relative select-none ${
                   isSelected
-                    ? "bg-slate-900 border-amber-400 shadow-md shadow-amber-500/10 ring-1 ring-amber-400/60"
-                    : "bg-slate-950/60 border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/50"
+                    ? "bg-[#111114] border-amber-400 shadow-md shadow-amber-500/10 ring-1 ring-amber-400/60"
+                    : "bg-[#09090b]/60 border-zinc-800/90 hover:border-zinc-700 hover:bg-[#111114]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5 mb-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      className="h-3 w-3 rounded-full border border-slate-700 shrink-0"
+                      className="h-3 w-3 rounded-full border border-zinc-700 shrink-0"
                       style={{ backgroundColor: preset.brandColor }}
                     />
-                    <span className="text-xs font-bold text-white truncate">{preset.name}</span>
+                    <span className="text-xs font-bold text-zinc-50 truncate">{preset.name}</span>
                   </div>
-                  <span className="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-slate-800 text-amber-300 shrink-0">
+                  <span className="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-zinc-800 text-amber-300 shrink-0">
                     {preset.tag}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1">
-                  <span>Font: <strong className="text-slate-300">{preset.fontFace}</strong></span>
-                  <span className="font-mono text-slate-400 uppercase">{preset.brandColor}</span>
+                <div className="flex items-center justify-between text-[10px] text-zinc-400 mt-1">
+                  <span>Font: <strong className="text-zinc-300">{preset.fontFace}</strong></span>
+                  <span className="font-mono text-zinc-400 uppercase">{preset.brandColor}</span>
                 </div>
               </motion.button>
             );
@@ -1049,22 +1049,22 @@ export function SlideLayoutConfigurator({
       </div>
 
       {/* Custom Branding & Corporate Identity Section */}
-      <div className="p-4 bg-slate-950/80 rounded-xl border border-slate-800/90 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2 border-b border-slate-800/80">
-          <label className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+      <div className="p-4 bg-[#09090b]/80 rounded-xl border border-zinc-800/90 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2 border-b border-zinc-800/80">
+          <label className="text-xs font-bold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
             <Building2 className="h-3.5 w-3.5 text-amber-400" />
             Custom Corporate Branding & Header Identity
           </label>
-          <span className="text-[10px] text-slate-400">
+          <span className="text-[10px] text-zinc-400">
             Injected dynamically into Slide 1 Cover, Presentation Headers, and Footer Disclaimers
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Logo Upload Placeholder & Dropzone (4 cols) */}
-          <div className="lg:col-span-4 flex flex-col justify-between p-3 rounded-xl bg-slate-900/90 border border-slate-800/90 space-y-2.5">
+          <div className="lg:col-span-4 flex flex-col justify-between p-3 rounded-xl bg-[#111114] border border-zinc-800/90 space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold text-slate-200 flex items-center gap-1">
+              <label className="text-[11px] font-bold text-zinc-200 flex items-center gap-1">
                 <ImageIcon className="h-3 w-3 text-cyan-400" />
                 Company Logo Asset
               </label>
@@ -1093,9 +1093,9 @@ export function SlideLayoutConfigurator({
             {companyLogoData ? (
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="relative group p-3 rounded-lg bg-slate-950 border border-emerald-500/40 hover:border-emerald-400 flex items-center gap-3 cursor-pointer transition-all"
+                className="relative group p-3 rounded-lg bg-[#09090b] border border-emerald-500/40 hover:border-emerald-400 flex items-center gap-3 cursor-pointer transition-all"
               >
-                <div className="h-12 w-16 rounded bg-slate-900 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0 p-1">
+                <div className="h-12 w-16 rounded bg-[#111114] border border-zinc-700 flex items-center justify-center overflow-hidden shrink-0 p-1">
                   <img
                     src={companyLogoData}
                     alt="Company Logo Preview"
@@ -1106,26 +1106,26 @@ export function SlideLayoutConfigurator({
                   <div className="flex items-center gap-1 text-emerald-400 text-xs font-bold">
                     <CheckCircle2 className="h-3 w-3" /> Logo Stored
                   </div>
-                  <p className="text-[10px] text-slate-300 truncate">{logoFileName || "custom_logo.png"}</p>
-                  <p className="text-[9px] text-slate-500">Click to change asset</p>
+                  <p className="text-[10px] text-zinc-300 truncate">{logoFileName || "custom_logo.png"}</p>
+                  <p className="text-[9px] text-zinc-500">Click to change asset</p>
                 </div>
               </div>
             ) : (
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="p-3 rounded-lg bg-slate-950/70 border-2 border-dashed border-slate-700/80 hover:border-amber-400/80 hover:bg-slate-950 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
+                className="p-3 rounded-lg bg-[#09090b]/70 border-2 border-dashed border-zinc-700/80 hover:border-amber-400/80 hover:bg-[#09090b] flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
               >
-                <Upload className="h-5 w-5 text-slate-400 group-hover:text-amber-400 mb-1 transition-colors" />
-                <span className="text-[11px] font-bold text-slate-300 group-hover:text-white">
+                <Upload className="h-5 w-5 text-zinc-400 group-hover:text-amber-400 mb-1 transition-colors" />
+                <span className="text-[11px] font-bold text-zinc-300 group-hover:text-zinc-50">
                   Upload Company Logo
                 </span>
-                <span className="text-[9px] text-slate-500 mt-0.5">
+                <span className="text-[9px] text-zinc-500 mt-0.5">
                   PNG, JPG, SVG or WebP (Max 5MB)
                 </span>
               </div>
             )}
 
-            <p className="text-[9px] text-slate-500 leading-tight">
+            <p className="text-[9px] text-zinc-500 leading-tight">
               Logo is injected at 16:9 aspect ratio into slide headers & cover page.
             </p>
           </div>
@@ -1134,7 +1134,7 @@ export function SlideLayoutConfigurator({
           <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Project-Specific Title */}
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+              <label className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1">
                 <FileText className="h-3 w-3 text-amber-400" />
                 Project-Specific Deck Title (Override)
               </label>
@@ -1143,14 +1143,14 @@ export function SlideLayoutConfigurator({
                 placeholder={report?.title || "e.g. Q3 Strategic Data Lakehouse Briefing & ROI Roadmap"}
                 value={customProjectTitle}
                 onChange={(e) => setCustomProjectTitle(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 transition-colors"
+                className="w-full bg-[#111114] border border-zinc-700/80 rounded-lg px-3 py-1.5 text-xs text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 transition-colors"
                 id="input-custom-project-title"
               />
             </div>
 
             {/* Organization / Company Name */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+              <label className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1">
                 <Building2 className="h-3 w-3 text-cyan-400" />
                 Company / Organization Name
               </label>
@@ -1159,25 +1159,25 @@ export function SlideLayoutConfigurator({
                 placeholder="e.g. Acme Enterprise AI"
                 value={customCompanyName}
                 onChange={(e) => setCustomCompanyName(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 transition-colors"
+                className="w-full bg-[#111114] border border-zinc-700/80 rounded-lg px-3 py-1.5 text-xs text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 transition-colors"
                 id="input-custom-company-name"
               />
             </div>
 
             {/* Title Font Style Selector */}
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
-                <Type className="h-3 w-3 text-violet-400" />
+              <label className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1">
+                <Type className="h-3 w-3 text-zinc-200" />
                 Title Font Style
               </label>
               <select
                 value={titleFontStyle}
                 onChange={(e) => setTitleFontStyle(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 transition-colors cursor-pointer"
+                className="w-full bg-[#111114] border border-zinc-700/80 rounded-lg px-3 py-1.5 text-xs text-zinc-50 focus:outline-none focus:border-amber-400 transition-colors cursor-pointer"
                 id="select-title-font-style"
               >
                 {FONT_STYLE_OPTIONS.map((f) => (
-                  <option key={f.id} value={f.id} className="bg-slate-900 text-white">
+                  <option key={f.id} value={f.id} className="bg-[#111114] text-zinc-50">
                     {f.label}
                   </option>
                 ))}
@@ -1187,7 +1187,7 @@ export function SlideLayoutConfigurator({
             {/* Brand Accent Color Picker */}
             <div className="space-y-1 sm:col-span-2">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                <label className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1">
                   <Palette className="h-3 w-3 text-rose-400" />
                   Brand Accent Hex Color
                 </label>
@@ -1198,7 +1198,7 @@ export function SlideLayoutConfigurator({
                   type="color"
                   value={customBrandColor}
                   onChange={(e) => setCustomBrandColor(e.target.value)}
-                  className="h-8 w-10 rounded border border-slate-700 bg-slate-900 cursor-pointer p-0.5 shrink-0"
+                  className="h-8 w-10 rounded border border-zinc-700 bg-[#111114] cursor-pointer p-0.5 shrink-0"
                   id="input-custom-brand-color-wheel"
                 />
                 <input
@@ -1206,7 +1206,7 @@ export function SlideLayoutConfigurator({
                   value={customBrandColor}
                   onChange={(e) => setCustomBrandColor(e.target.value)}
                   placeholder="#F59E0B"
-                  className="w-28 bg-slate-900 border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-amber-400 transition-colors"
+                  className="w-28 bg-[#111114] border border-zinc-700/80 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-50 focus:outline-none focus:border-amber-400 transition-colors"
                   id="input-custom-brand-color-hex"
                 />
                 <div className="flex items-center gap-1.5">
@@ -1226,7 +1226,7 @@ export function SlideLayoutConfigurator({
                       className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 shrink-0 ${
                         customBrandColor.toUpperCase() === swatch.color.toUpperCase()
                           ? "ring-2 ring-white border-transparent"
-                          : "border-slate-700"
+                          : "border-zinc-700"
                       }`}
                       title={`Select ${swatch.name} (${swatch.color})`}
                     />
@@ -1240,15 +1240,15 @@ export function SlideLayoutConfigurator({
 
       {/* Visual Themes & Design Styles (6 Theme Palettes) */}
       <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-          <Palette className="h-3.5 w-3.5 text-violet-400" />
+        <label className="text-xs font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+          <Palette className="h-3.5 w-3.5 text-zinc-200" />
           Base Visual Theme & Background Palette (6 Options)
         </label>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {[
             { id: "emerald", label: "ESG Emerald", desc: "Forest green & gold", color: "from-emerald-600 to-teal-500", border: "border-emerald-500" },
-            { id: "dark", label: "Midnight Dark", desc: "Slate & neon purple", color: "from-violet-600 to-indigo-500", border: "border-violet-500" },
+            { id: "dark", label: "Midnight Dark", desc: "Slate & neon purple", color: "bg-zinc-900", border: "border-zinc-700" },
             { id: "indigo", label: "Clean Indigo", desc: "Navy & cyan accents", color: "from-blue-600 to-indigo-500", border: "border-blue-500" },
             { id: "light", label: "Crisp Minimal", desc: "High-contrast paper", color: "from-slate-100 to-slate-300 text-slate-900", border: "border-slate-300" },
             { id: "crimson", label: "Crimson Executive", desc: "Ruby slate & amber", color: "from-rose-600 to-pink-500", border: "border-rose-500" },
@@ -1262,15 +1262,15 @@ export function SlideLayoutConfigurator({
                 onClick={() => setSelectedTheme(th.id as any)}
                 className={`p-2.5 rounded-xl border text-left transition-all relative ${
                   isSelected
-                    ? "bg-slate-800/90 border-amber-400/80 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/50"
-                    : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                    ? "bg-zinc-800/90 border-amber-400/80 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/50"
+                    : "bg-[#09090b]/60 border-zinc-800/80 hover:border-zinc-700"
                 }`}
               >
                 <div className="flex items-center gap-1.5 mb-1">
                   <div className={`h-2.5 w-2.5 rounded-full bg-gradient-to-r ${th.color}`} />
-                  <span className="text-xs font-bold text-white truncate">{th.label}</span>
+                  <span className="text-xs font-bold text-zinc-50 truncate">{th.label}</span>
                 </div>
-                <p className="text-[10px] text-slate-400 truncate">{th.desc}</p>
+                <p className="text-[10px] text-zinc-400 truncate">{th.desc}</p>
               </button>
             );
           })}
@@ -1278,38 +1278,38 @@ export function SlideLayoutConfigurator({
       </div>
 
       {/* Meta Options & Audit Provenance Toggles */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800/80 text-xs text-slate-300">
-        <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800/80 cursor-pointer hover:border-slate-700 transition-colors">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-zinc-800/80 text-xs text-zinc-300">
+        <label className="flex items-center gap-2 p-2 rounded-lg bg-[#09090b]/60 border border-zinc-800/80 cursor-pointer hover:border-zinc-700 transition-colors">
           <input
             type="checkbox"
             checked={includeProvenance}
             onChange={(e) => setIncludeProvenance(e.target.checked)}
-            className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0"
+            className="rounded bg-zinc-800 border-zinc-700 text-amber-500 focus:ring-0"
           />
           <div>
-            <span className="font-semibold text-slate-200">Include Audit Provenance & Watermarks</span>
-            <p className="text-[10px] text-slate-400">Injects SOC2 signatures and multi-agent audit notes into footer</p>
+            <span className="font-semibold text-zinc-200">Include Audit Provenance & Watermarks</span>
+            <p className="text-[10px] text-zinc-400">Injects SOC2 signatures and multi-agent audit notes into footer</p>
           </div>
         </label>
 
-        <label className="flex items-center gap-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800/80 cursor-pointer hover:border-slate-700 transition-colors">
+        <label className="flex items-center gap-2 p-2 rounded-lg bg-[#09090b]/60 border border-zinc-800/80 cursor-pointer hover:border-zinc-700 transition-colors">
           <input
             type="checkbox"
             checked={includeBadges}
             onChange={(e) => setIncludeBadges(e.target.checked)}
-            className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0"
+            className="rounded bg-zinc-800 border-zinc-700 text-amber-500 focus:ring-0"
           />
           <div>
-            <span className="font-semibold text-slate-200">Inject Statistical Anomaly Badges</span>
-            <p className="text-[10px] text-slate-400">Highlights ±3σ outlier spikes, volatility, and causal signals</p>
+            <span className="font-semibold text-zinc-200">Inject Statistical Anomaly Badges</span>
+            <p className="text-[10px] text-zinc-400">Highlights ±3σ outlier spikes, volatility, and causal signals</p>
           </div>
         </label>
       </div>
 
       {/* Action Footer */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-800">
-        <div className="text-xs text-slate-400">
-          Selected: <strong className="text-amber-400 font-mono font-bold">{selectedSlideIds.length} Slides</strong> ({selectedTemplate}) • Theme: <strong className="text-white capitalize">{selectedTheme}</strong>
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-zinc-800">
+        <div className="text-xs text-zinc-400">
+          Selected: <strong className="text-amber-400 font-mono font-bold">{selectedSlideIds.length} Slides</strong> ({selectedTemplate}) • Theme: <strong className="text-zinc-50 capitalize">{selectedTheme}</strong>
         </div>
 
         <Button

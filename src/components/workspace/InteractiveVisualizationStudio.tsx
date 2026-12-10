@@ -422,7 +422,7 @@ LIMIT ${topLimit};
   return (
     <div className="space-y-6">
       {/* Category selector & Header Actions */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-2 bg-slate-900/60 rounded-xl border border-slate-800 backdrop-blur-md">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-2 bg-[#111114] rounded-xl border border-zinc-800 backdrop-blur-md">
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: 'basic', label: 'Basic Charts', icon: BarChart2 },
@@ -447,7 +447,7 @@ LIMIT ${topLimit};
                   if (cat.id === 'ml') setSelectedChartType('feature_importance');
                 }}
                 className={`rounded-lg transition-all text-xs ${
-                  chartCategory === cat.id ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                  chartCategory === cat.id ? 'bg-zinc-100 text-zinc-950 shadow-md' : 'text-zinc-400 hover:text-zinc-50'
                 }`}
               >
                 <CatIcon className="h-3.5 w-3.5 mr-1.5" />
@@ -462,17 +462,17 @@ LIMIT ${topLimit};
             size="sm"
             variant="outline"
             onClick={() => setShowCustomizer(!showCustomizer)}
-            className={`border-slate-700 text-xs ${showCustomizer ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            className={`border-zinc-700 text-xs ${showCustomizer ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'}`}
           >
-            <Sliders className="h-3.5 w-3.5 mr-1.5 text-violet-400" />
+            <Sliders className="h-3.5 w-3.5 mr-1.5 text-zinc-200" />
             Customizer
           </Button>
           <Button
             size="sm"
             onClick={() => setShowCopilot(!showCopilot)}
-            className={`text-xs ${showCopilot ? 'bg-indigo-600 text-white' : 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-600/30'}`}
+            className={`text-xs ${showCopilot ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-800/80 text-zinc-200 border border-zinc-700 hover:bg-zinc-800/80'}`}
           >
-            <Sparkles className="h-3.5 w-3.5 mr-1.5 text-indigo-400" />
+            <Sparkles className="h-3.5 w-3.5 mr-1.5 text-zinc-200" />
             AI Visual Copilot
           </Button>
         </div>
@@ -480,22 +480,22 @@ LIMIT ${topLimit};
 
       {/* Customizer Drawer */}
       {showCustomizer && (
-        <Card className="bg-slate-950/90 border-slate-800 p-4 rounded-2xl space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <Palette className="h-4 w-4 text-violet-400" /> Chart Styling & Layout Customization
+        <Card className="bg-[#09090b]/90 border-zinc-800 p-4 rounded-2xl space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+            <h4 className="text-xs font-bold text-zinc-50 uppercase tracking-wider flex items-center gap-2">
+              <Palette className="h-4 w-4 text-zinc-200" /> Chart Styling & Layout Customization
             </h4>
-            <span className="text-[10px] text-slate-400">Personalize themes, scales, and labels</span>
+            <span className="text-[10px] text-zinc-400">Personalize themes, scales, and labels</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             {/* Palette Selection */}
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Color Palette</label>
+              <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">Color Palette</label>
               <select
                 value={activePalette}
                 onChange={e => setActivePalette(e.target.value as any)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white outline-none focus:border-indigo-500"
+                className="w-full bg-[#111114] border border-zinc-700 rounded-lg p-2 text-zinc-50 outline-none focus:border-zinc-700"
               >
                 {Object.entries(PALETTES).map(([k, p]) => (
                   <option key={k} value={k}>{p.name}</option>
@@ -505,56 +505,56 @@ LIMIT ${topLimit};
 
             {/* Custom Chart Title */}
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Chart Title</label>
+              <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">Chart Title</label>
               <input
                 type="text"
                 placeholder={`${datasetName} — ${yAxisCol} by ${xAxisCol}`}
                 value={customTitle}
                 onChange={e => setCustomTitle(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white outline-none focus:border-indigo-500 placeholder-slate-600"
+                className="w-full bg-[#111114] border border-zinc-700 rounded-lg p-2 text-zinc-50 outline-none focus:border-zinc-700 placeholder-slate-600"
               />
             </div>
 
             {/* Custom X Label */}
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">X-Axis Label Override</label>
+              <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">X-Axis Label Override</label>
               <input
                 type="text"
                 placeholder={xAxisCol}
                 value={customXLabel}
                 onChange={e => setCustomXLabel(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white outline-none focus:border-indigo-500 placeholder-slate-600"
+                className="w-full bg-[#111114] border border-zinc-700 rounded-lg p-2 text-zinc-50 outline-none focus:border-zinc-700 placeholder-slate-600"
               />
             </div>
 
             {/* Custom Y Label */}
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Y-Axis Label Override</label>
+              <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">Y-Axis Label Override</label>
               <input
                 type="text"
                 placeholder={yAxisCol}
                 value={customYLabel}
                 onChange={e => setCustomYLabel(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white outline-none focus:border-indigo-500 placeholder-slate-600"
+                className="w-full bg-[#111114] border border-zinc-700 rounded-lg p-2 text-zinc-50 outline-none focus:border-zinc-700 placeholder-slate-600"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 pt-2 border-t border-slate-800/60 text-xs text-slate-300">
+          <div className="flex flex-wrap items-center gap-6 pt-2 border-t border-zinc-800/60 text-xs text-zinc-300">
             <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={showGrid} onChange={e => setShowGrid(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0" />
+              <input type="checkbox" checked={showGrid} onChange={e => setShowGrid(e.target.checked)} className="rounded border-zinc-700 bg-[#111114] accent-zinc-200 focus:ring-0" />
               <span>Show Gridlines</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0" />
+              <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} className="rounded border-zinc-700 bg-[#111114] accent-zinc-200 focus:ring-0" />
               <span>Show Data Values/Labels</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={showLegend} onChange={e => setShowLegend(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0" />
+              <input type="checkbox" checked={showLegend} onChange={e => setShowLegend(e.target.checked)} className="rounded border-zinc-700 bg-[#111114] accent-zinc-200 focus:ring-0" />
               <span>Show Chart Legend</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={isLogScale} onChange={e => setIsLogScale(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0" />
+              <input type="checkbox" checked={isLogScale} onChange={e => setIsLogScale(e.target.checked)} className="rounded border-zinc-700 bg-[#111114] accent-zinc-200 focus:ring-0" />
               <span>Scale Domain</span>
             </label>
           </div>
@@ -563,8 +563,8 @@ LIMIT ${topLimit};
 
       {/* Automated Chart Recommendations */}
       {autoRecommendations.length > 0 && (
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+        <div className="bg-[#111114] p-4 rounded-2xl border border-zinc-800 space-y-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5" /> Recommended Visualizations
           </span>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -578,10 +578,10 @@ LIMIT ${topLimit};
                   setYAxisCol(rec.y);
                   toast.info(`Applied chart recommendation: ${rec.title}`);
                 }}
-                className="text-left bg-slate-950/80 hover:bg-indigo-950/30 p-3 rounded-xl border border-slate-800/80 hover:border-indigo-500/40 transition-all group"
+                className="text-left bg-[#09090b]/80 hover:bg-zinc-800/80 p-3 rounded-xl border border-zinc-800/80 hover:border-zinc-700 transition-all group"
               >
-                <div className="font-bold text-xs text-white group-hover:text-indigo-300 transition-colors">{rec.title}</div>
-                <div className="text-[10px] text-slate-400 mt-1">{rec.reason}</div>
+                <div className="font-bold text-xs text-zinc-50 group-hover:text-zinc-200 transition-colors">{rec.title}</div>
+                <div className="text-[10px] text-zinc-400 mt-1">{rec.reason}</div>
               </button>
             ))}
           </div>
@@ -589,14 +589,14 @@ LIMIT ${topLimit};
       )}
 
       {/* Chart controls bar */}
-      <Card className="bg-slate-900/40 border-slate-800/60 backdrop-blur-xl">
+      <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
         <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">Chart Type</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1 block">Chart Type</label>
             <select
               value={selectedChartType}
               onChange={e => setSelectedChartType(e.target.value)}
-              className="w-full bg-slate-800/80 border border-slate-700/60 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-800/80 border border-zinc-700/60 rounded-lg px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
             >
               {chartCategory === 'basic' && (
                 <>
@@ -643,11 +643,11 @@ LIMIT ${topLimit};
           </div>
 
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">X-Axis / Category</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1 block">X-Axis / Category</label>
             <select
               value={xAxisCol}
               onChange={e => setXAxisCol(e.target.value)}
-              className="w-full bg-slate-800/80 border border-slate-700/60 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-800/80 border border-zinc-700/60 rounded-lg px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
             >
               {columns.map(c => (
                 <option key={c} value={c}>{c}</option>
@@ -656,11 +656,11 @@ LIMIT ${topLimit};
           </div>
 
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">Y-Axis / Measure</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1 block">Y-Axis / Measure</label>
             <select
               value={yAxisCol}
               onChange={e => setYAxisCol(e.target.value)}
-              className="w-full bg-slate-800/80 border border-slate-700/60 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-800/80 border border-zinc-700/60 rounded-lg px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
             >
               {columns.map(c => (
                 <option key={c} value={c}>{c}</option>
@@ -669,11 +669,11 @@ LIMIT ${topLimit};
           </div>
 
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">Aggregation</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1 block">Aggregation</label>
             <select
               value={aggregation}
               onChange={e => setAggregation(e.target.value as any)}
-              className="w-full bg-slate-800/80 border border-slate-700/60 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-800/80 border border-zinc-700/60 rounded-lg px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
             >
               <option value="mean">Mean (Average)</option>
               <option value="sum">Sum (Total)</option>
@@ -684,11 +684,11 @@ LIMIT ${topLimit};
           </div>
 
           <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 block">Limit Items</label>
+            <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1 block">Limit Items</label>
             <select
               value={topLimit}
               onChange={e => setTopLimit(Number(e.target.value))}
-              className="w-full bg-slate-800/80 border border-slate-700/60 rounded-lg px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+              className="w-full bg-zinc-800/80 border border-zinc-700/60 rounded-lg px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
             >
               <option value={5}>Top 5</option>
               <option value={10}>Top 10</option>
@@ -701,11 +701,11 @@ LIMIT ${topLimit};
 
       {/* Main Grid: Chart + AI Copilot Panel */}
       <div className={`grid gap-6 ${showCopilot ? 'lg:grid-cols-3' : 'grid-cols-1'}`}>
-        <Card className={`bg-slate-900/40 border-slate-800/60 backdrop-blur-xl ${showCopilot ? 'lg:col-span-2' : ''}`}>
+        <Card className={`bg-[#111114] border-zinc-800/60 backdrop-blur-xl ${showCopilot ? 'lg:col-span-2' : ''}`}>
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between pb-2">
             <div>
-              <CardTitle className="text-xl font-bold text-white flex flex-wrap items-center gap-2">
-                <Sparkles className="h-5 w-5 text-indigo-400" />
+              <CardTitle className="text-xl font-bold text-zinc-50 flex flex-wrap items-center gap-2">
+                <Sparkles className="h-5 w-5 text-zinc-200" />
                 <span>{customTitle || `${datasetName} — ${yAxisCol} by ${xAxisCol}`}</span>
                 {!numericCols.includes(yAxisCol) && yAxisCol && (
                   <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium whitespace-nowrap">
@@ -713,18 +713,18 @@ LIMIT ${topLimit};
                   </span>
                 )}
               </CardTitle>
-              <CardDescription className="text-slate-400 text-xs mt-1">
+              <CardDescription className="text-zinc-400 text-xs mt-1">
                 Interactive visualization computed directly from {rows.length.toLocaleString()} uploaded rows.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-3 sm:mt-0">
-              <Button size="sm" variant="outline" onClick={handleExportCSV} className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-xs">
+              <Button size="sm" variant="outline" onClick={handleExportCSV} className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-xs">
                 <FileSpreadsheet className="h-3.5 w-3.5 mr-1" /> CSV
               </Button>
-              <Button size="sm" variant="outline" onClick={handleExportPython} className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-xs">
+              <Button size="sm" variant="outline" onClick={handleExportPython} className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-xs">
                 <Code2 className="h-3.5 w-3.5 mr-1" /> Python Code
               </Button>
-              <Button size="sm" variant="outline" onClick={handleExportSQL} className="bg-slate-800 border-slate-700 hover:bg-slate-700 text-xs">
+              <Button size="sm" variant="outline" onClick={handleExportSQL} className="bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-xs">
                 <FileCode className="h-3.5 w-3.5 mr-1" /> SQL Query
               </Button>
             </div>
@@ -732,21 +732,21 @@ LIMIT ${topLimit};
           <CardContent className="pt-4">
             <div className="h-[380px] w-full">
               {chartData.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-full text-slate-500 space-y-2 border border-dashed border-slate-800 rounded-xl bg-slate-950/40">
+                <div className="flex flex-col items-center justify-center h-full text-zinc-500 space-y-2 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/40">
                   <HelpCircle className="h-10 w-10 text-amber-500/50" />
-                  <p className="text-sm text-slate-300 font-medium">Not enough observations to generate this visualization.</p>
-                  <p className="text-xs text-slate-500">Select valid numeric or categorical columns for X and Y axes.</p>
+                  <p className="text-sm text-zinc-300 font-medium">Not enough observations to generate this visualization.</p>
+                  <p className="text-xs text-zinc-500">Select valid numeric or categorical columns for X and Y axes.</p>
                 </div>
               ) : selectedChartType === 'kpi' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 h-full items-center">
-                  <Card className="bg-slate-950/60 border-slate-800 p-6 text-center">
-                    <span className="text-xs text-slate-400 font-medium uppercase tracking-wider">Total {customYLabel || yAxisCol}</span>
-                    <div className="text-3xl font-extrabold text-indigo-400 mt-2">
+                  <Card className="bg-[#09090b]/60 border-zinc-800 p-6 text-center">
+                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Total {customYLabel || yAxisCol}</span>
+                    <div className="text-3xl font-extrabold text-zinc-200 mt-2">
                       {rows.map(r => cleanNumber(r[yAxisCol])).filter(n => !isNaN(n)).reduce((a, b) => a + b, 0).toLocaleString()}
                     </div>
                   </Card>
-                  <Card className="bg-slate-950/60 border-slate-800 p-6 text-center">
-                    <span className="text-xs text-slate-400 font-medium uppercase tracking-wider">Average per {customXLabel || xAxisCol}</span>
+                  <Card className="bg-[#09090b]/60 border-zinc-800 p-6 text-center">
+                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Average per {customXLabel || xAxisCol}</span>
                     <div className="text-3xl font-extrabold text-emerald-400 mt-2">
                       {(() => {
                         const vals = rows.map(r => cleanNumber(r[yAxisCol])).filter(n => !isNaN(n));
@@ -754,8 +754,8 @@ LIMIT ${topLimit};
                       })()}
                     </div>
                   </Card>
-                  <Card className="bg-slate-950/60 border-slate-800 p-6 text-center">
-                    <span className="text-xs text-slate-400 font-medium uppercase tracking-wider">Top Segment ({chartData[0]?.name})</span>
+                  <Card className="bg-[#09090b]/60 border-zinc-800 p-6 text-center">
+                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Top Segment ({chartData[0]?.name})</span>
                     <div className="text-3xl font-extrabold text-amber-400 mt-2">
                       {chartData[0]?.value != null ? chartData[0].value.toLocaleString() : 'N/A'}
                     </div>
@@ -851,17 +851,17 @@ LIMIT ${topLimit};
 
         {/* AI Visual Copilot Chat Sidebar */}
         {showCopilot && (
-          <Card className="bg-slate-950/80 border-slate-800 flex flex-col h-[480px] rounded-2xl overflow-hidden shadow-2xl">
-            <div className="p-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+          <Card className="bg-[#09090b]/80 border-zinc-800 flex flex-col h-[480px] rounded-2xl overflow-hidden shadow-2xl">
+            <div className="p-3 bg-[#111114] border-b border-zinc-800 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-indigo-400" />
-                <span className="text-xs font-bold text-white">AI Visualization Copilot</span>
+                <Bot className="h-4 w-4 text-zinc-200" />
+                <span className="text-xs font-bold text-zinc-50">AI Visualization Copilot</span>
               </div>
-              <button onClick={() => setShowCopilot(false)} className="text-slate-400 hover:text-white text-xs">✕</button>
+              <button onClick={() => setShowCopilot(false)} className="text-zinc-400 hover:text-zinc-50 text-xs">✕</button>
             </div>
 
             {/* Quick Prompts */}
-            <div className="p-2 bg-slate-900/50 border-b border-slate-800 flex flex-wrap gap-1">
+            <div className="p-2 bg-[#111114] border-b border-zinc-800 flex flex-wrap gap-1">
               {[
                 "Explain trend",
                 "Key takeaway",
@@ -871,7 +871,7 @@ LIMIT ${topLimit};
                 <button
                   key={idx}
                   onClick={() => handleSendCopilotMessage(p)}
-                  className="text-[10px] bg-slate-800 hover:bg-indigo-900/50 text-slate-300 hover:text-indigo-200 px-2 py-1 rounded-md border border-slate-700/60 transition-colors"
+                  className="text-[10px] bg-zinc-800 hover:bg-zinc-800/80 text-zinc-300 hover:text-zinc-200 px-2 py-1 rounded-md border border-zinc-700/60 transition-colors"
                 >
                   {p}
                 </button>
@@ -884,32 +884,32 @@ LIMIT ${topLimit};
                 <div key={idx} className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
                   <div className={`max-w-[88%] rounded-xl p-2.5 text-xs leading-relaxed ${
                     msg.sender === 'user'
-                      ? 'bg-indigo-600 text-white rounded-br-none'
-                      : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none'
+                      ? 'bg-zinc-100 text-zinc-950 rounded-br-none'
+                      : 'bg-[#111114] border border-zinc-800 text-zinc-200 rounded-bl-none'
                   }`}>
                     {msg.text}
                   </div>
-                  <span className="text-[9px] text-slate-500 mt-1 px-1">{msg.time}</span>
+                  <span className="text-[9px] text-zinc-500 mt-1 px-1">{msg.time}</span>
                 </div>
               ))}
               {isCopilotThinking && (
-                <div className="flex items-center gap-2 text-xs text-indigo-400 bg-slate-900 p-2 rounded-xl border border-slate-800 w-fit">
+                <div className="flex items-center gap-2 text-xs text-zinc-200 bg-[#111114] p-2 rounded-xl border border-zinc-800 w-fit">
                   <Sparkles className="h-3.5 w-3.5 animate-spin" /> Analyzing chart data...
                 </div>
               )}
             </div>
 
             {/* Input */}
-            <div className="p-2 border-t border-slate-800 bg-slate-900 flex items-center gap-2">
+            <div className="p-2 border-t border-zinc-800 bg-[#111114] flex items-center gap-2">
               <input
                 type="text"
                 placeholder="Ask AI about this visualization..."
                 value={copilotInput}
                 onChange={e => setCopilotInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleSendCopilotMessage()}
-                className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-500"
+                className="flex-1 bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-zinc-50 outline-none focus:border-zinc-700"
               />
-              <Button size="sm" onClick={() => handleSendCopilotMessage()} className="bg-indigo-600 hover:bg-indigo-500 text-white h-8 w-8 p-0 rounded-xl">
+              <Button size="sm" onClick={() => handleSendCopilotMessage()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 h-8 w-8 p-0 rounded-xl">
                 <Send className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -919,44 +919,44 @@ LIMIT ${topLimit};
 
       {/* Auto Insights Box */}
       {autoInsights && (
-        <Card className="bg-indigo-950/20 border-indigo-500/30 backdrop-blur-xl">
+        <Card className="bg-zinc-800/80 border-zinc-700 backdrop-blur-xl">
           <CardHeader className="pb-2">
-            <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-indigo-400" /> Auto-Generated Executive Insights
+            <CardTitle className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-zinc-200" /> Auto-Generated Executive Insights
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4 text-xs text-slate-300">
+          <CardContent className="space-y-4 text-xs text-zinc-300">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
-                <span className="font-bold text-indigo-400 uppercase tracking-wider block mb-1">What the Chart Shows</span>
+              <div className="bg-[#111114] p-3 rounded-xl border border-zinc-800">
+                <span className="font-bold text-zinc-200 uppercase tracking-wider block mb-1">What the Chart Shows</span>
                 <p>{autoInsights.whatItShows}</p>
               </div>
-              <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+              <div className="bg-[#111114] p-3 rounded-xl border border-zinc-800">
                 <span className="font-bold text-emerald-400 uppercase tracking-wider block mb-1">Business Impact</span>
                 <p>{autoInsights.businessImpact}</p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+              <div className="bg-[#111114] p-3 rounded-xl border border-zinc-800">
                 <span className="font-bold text-amber-400 uppercase tracking-wider block mb-1">Statistical Significance</span>
                 <p>{autoInsights.statisticalSignificance}</p>
               </div>
-              <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+              <div className="bg-[#111114] p-3 rounded-xl border border-zinc-800">
                 <span className="font-bold text-sky-400 uppercase tracking-wider block mb-1">Confidence Score ({autoInsights.confidenceScore}%)</span>
                 <p>{autoInsights.confidenceMethodology}</p>
               </div>
-              <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800">
+              <div className="bg-[#111114] p-3 rounded-xl border border-zinc-800">
                 <span className="font-bold text-rose-400 uppercase tracking-wider block mb-1">Risk Assessment</span>
                 <p>{autoInsights.risks}</p>
               </div>
             </div>
 
-            <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-              <span className="font-bold text-purple-400 uppercase tracking-wider block mb-2">Recommended Actions</span>
+            <div className="bg-[#111114] p-4 rounded-xl border border-zinc-800">
+              <span className="font-bold text-zinc-200 uppercase tracking-wider block mb-2">Recommended Actions</span>
               <ul className="space-y-1.5 list-disc list-inside">
                 {autoInsights.recommendedActions.map((action, idx) => (
-                  <li key={idx} className="text-slate-200">{action}</li>
+                  <li key={idx} className="text-zinc-200">{action}</li>
                 ))}
               </ul>
             </div>

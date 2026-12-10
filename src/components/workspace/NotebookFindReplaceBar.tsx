@@ -85,10 +85,10 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="bg-slate-900/95 border border-indigo-500/30 shadow-2xl backdrop-blur-xl rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in slide-in-from-top-2">
+    <div className="bg-[#111114] border border-zinc-700 shadow-2xl backdrop-blur-xl rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in slide-in-from-top-2">
       <div className="flex items-center gap-2 flex-1 min-w-[280px]">
         <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
           <Input
             value={searchTerm}
             onChange={(e) => {
@@ -96,24 +96,24 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
               setMatchIndex(0);
             }}
             placeholder="Find in notebook..."
-            className="h-8 pl-8 text-xs bg-slate-950 border-slate-800 rounded-lg text-slate-200"
+            className="h-8 pl-8 text-xs bg-[#09090b] border-zinc-800 rounded-lg text-zinc-200"
             autoFocus
           />
         </div>
 
         <div className="relative flex-1">
-          <Replace className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+          <Replace className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
           <Input
             value={replaceTerm}
             onChange={(e) => setReplaceTerm(e.target.value)}
             placeholder="Replace with..."
-            className="h-8 pl-8 text-xs bg-slate-950 border-slate-800 rounded-lg text-slate-200"
+            className="h-8 pl-8 text-xs bg-[#09090b] border-zinc-800 rounded-lg text-zinc-200"
           />
         </div>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        <span className="text-[11px] font-mono text-slate-400 px-2 py-0.5 rounded bg-slate-950 border border-slate-800">
+        <span className="text-[11px] font-mono text-zinc-400 px-2 py-0.5 rounded bg-[#09090b] border border-zinc-800">
           {matches.length > 0
             ? `${matchIndex + 1} of ${matches.length} cells (${totalMatchCount} matches)`
             : searchTerm
@@ -126,7 +126,7 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
           disabled={matches.length === 0}
           size="icon"
           variant="ghost"
-          className="h-7 w-7 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
+          className="h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-50 disabled:opacity-30"
           title="Previous Match"
         >
           <ChevronUp className="h-4 w-4" />
@@ -136,7 +136,7 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
           disabled={matches.length === 0}
           size="icon"
           variant="ghost"
-          className="h-7 w-7 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
+          className="h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-50 disabled:opacity-30"
           title="Next Match"
         >
           <ChevronDown className="h-4 w-4" />
@@ -147,7 +147,7 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
           disabled={matches.length === 0 || !searchTerm}
           size="sm"
           variant="outline"
-          className="h-7 px-2.5 text-xs bg-slate-950 border-slate-800 text-slate-300 hover:text-white rounded-lg disabled:opacity-30"
+          className="h-7 px-2.5 text-xs bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50 rounded-lg disabled:opacity-30"
         >
           Replace
         </Button>
@@ -155,7 +155,7 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
           onClick={handleReplaceAllClick}
           disabled={matches.length === 0 || !searchTerm}
           size="sm"
-          className="h-7 px-2.5 text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg disabled:opacity-30"
+          className="h-7 px-2.5 text-xs bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold rounded-lg disabled:opacity-30"
         >
           Replace All
         </Button>
@@ -164,7 +164,7 @@ const NotebookFindReplaceBarComponent: React.FC<NotebookFindReplaceBarProps> = (
           onClick={onClose}
           size="icon"
           variant="ghost"
-          className="h-7 w-7 rounded-lg text-slate-400 hover:text-white ml-1"
+          className="h-7 w-7 rounded-lg text-zinc-400 hover:text-zinc-50 ml-1"
         >
           <X className="h-4 w-4" />
         </Button>

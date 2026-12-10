@@ -3,6 +3,13 @@ import { supabase } from "./supabase";
 
 export async function syncUserAndWorkspace(user: User) {
   if (!user || !user.id) return;
+  if (
+    user.id === 'demo-user-id-12345' ||
+    user.id.startsWith('local-') ||
+    user.app_metadata?.provider === 'local'
+  ) {
+    return;
+  }
 
   try {
     const fullName = user.user_metadata?.full_name || 

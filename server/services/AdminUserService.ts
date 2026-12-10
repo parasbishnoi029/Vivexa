@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { ServerStateStore } from "./ServerStateStore";
 
 export interface AuthoritativeUserDTO {
   id: string;
@@ -134,47 +135,35 @@ export class AdminUserService {
 
       const email = profileRec?.email || userRec?.email || authRec?.email || (adminUser?.id === uid ? adminUser.email : `user_${uid.slice(0, 6)}@vivexa.ai`);
       const isPrimaryAdmin = email?.toLowerCase() === 'info.vivexa@gmail.com' || email?.toLowerCase() === 'parasbishnoi012@gmail.com';
+      const override = ServerStateStore.getUserOverride(uid);
+      const storedSettings = ServerStateStore.getUserSettings(uid);
 
-      // Dynamic Storage Calculation
+      // Exact Storage Calculation from real uploaded dataset bytes (no synthetic minimums)
       const rawDatasetBytes = userDatasets.reduce((acc, d) => acc + (Number(d.size_bytes) || 0), 0);
-      let calculatedStorageMb = Math.round(rawDatasetBytes / (1024 * 1024));
-      if (calculatedStorageMb === 0 && (userDatasets.length > 0 || userProjects.length > 0)) {
-        calculatedStorageMb = (userDatasets.length * 120) + (userProjects.length * 35);
-      } else if (isPrimaryAdmin && calculatedStorageMb === 0) {
-        calculatedStorageMb = 3170; // Primary admin demo workspace storage
-      }
+      const calculatedStorageMb = Number((rawDatasetBytes / (1024 * 1024)).toFixed(2));
 
-      // Dynamic AI Requests Calculation
-      const aiActionLogsCount = userAuditLogs.filter(a => {
+      // Exact AI Requests Calculation from real audit logs
+      const calculatedAiRequests = userAuditLogs.filter(a => {
         const act = (a.action || '').toLowerCase();
         return act.includes('ai') || act.includes('query') || act.includes('report') || act.includes('clean') || act.includes('forecast') || act.includes('agent');
       }).length;
 
-      let calculatedAiRequests = aiActionLogsCount;
-      if (calculatedAiRequests === 0) {
-        calculatedAiRequests = (userReports.length * 18) + (userProjects.length * 12) + (userDatasets.length * 15);
-        if (isPrimaryAdmin && calculatedAiRequests === 0) {
-          calculatedAiRequests = 2450;
-        }
-      }
+      const projectsCount = userProjects.length;
+      const datasetsCount = userDatasets.length;
+      const reportsCount = userReports.length;
+      const notebookSessions = userAuditLogs.filter(a => (a.action || '').toLowerCase().includes('notebook')).length;
 
-      const projectsCount = userProjects.length || (isPrimaryAdmin ? 6 : 0);
-      const datasetsCount = userDatasets.length || (isPrimaryAdmin ? 9 : 0);
-      const reportsCount = userReports.length || (isPrimaryAdmin ? 14 : 0);
-      const notebookSessions = (userProjects.length * 3) + (userReports.length * 2) || (isPrimaryAdmin ? 42 : 0);
+      const fullName = override?.full_name || storedSettings?.profile?.full_name || profileRec?.full_name || userRec?.full_name || authRec?.user_metadata?.full_name || email?.split('@')[0] || 'User';
+      const username = storedSettings?.profile?.username || profileRec?.username || (fullName ? fullName.toLowerCase().replace(/\s+/g, '.') : `user.${uid.slice(0, 4)}`);
 
-      const fullName = profileRec?.full_name || userRec?.full_name || authRec?.user_metadata?.full_name || email?.split('@')[0] || 'Enterprise Identity';
-      const username = profileRec?.username || (fullName ? fullName.toLowerCase().replace(/\s+/g, '.') : `user.${uid.slice(0, 4)}`);
-
-      const role = isPrimaryAdmin
+      const role = override?.role || (isPrimaryAdmin
         ? 'Super Admin'
-        : (profileRec?.role || memberRec?.role || userRec?.role || 'Analyst');
+        : (profileRec?.role || memberRec?.role || userRec?.role || 'Member'));
 
-      const plan = isPrimaryAdmin
-        ? 'Enterprise'
-        : (subRec?.plan_id ? (subRec.plan_id.charAt(0).toUpperCase() + subRec.plan_id.slice(1)) : (userRec?.plan || profileRec?.plan || 'Pro'));
+      const rawPlan = override?.plan || storedSettings?.plan || (subRec?.plan_id || userRec?.plan || profileRec?.plan || (isPrimaryAdmin ? 'enterprise' : 'starter'));
+      const plan = rawPlan.charAt(0).toUpperCase() + rawPlan.slice(1);
 
-      const status = (profileRec?.status || userRec?.status || 'active') as 'active' | 'suspended' | 'invited' | 'inactive';
+      const status = (override?.status || profileRec?.status || userRec?.status || (userRec?.is_active === false ? 'suspended' : 'active')) as 'active' | 'suspended' | 'invited' | 'inactive';
 
       const defaultPermissions: Record<string, string> = {
         datasets: role === 'Super Admin' || role === 'Admin' ? 'admin' : 'edit',
@@ -185,51 +174,56 @@ export class AdminUserService {
         api: 'view'
       };
 
-      const permissions = profileRec?.permissions && typeof profileRec.permissions === 'object'
-        ? profileRec.permissions
-        : defaultPermissions;
+      const permissions = (override?.permissions && typeof override.permissions === 'object')
+        ? override.permissions
+        : (profileRec?.permissions && typeof profileRec.permissions === 'object' ? profileRec.permissions : defaultPermissions);
 
-      const featureFlags = profileRec?.feature_flags && typeof profileRec.feature_flags === 'object'
-        ? profileRec.feature_flags
-        : { ai_analyst: true, notebooks: true, forecasting: true, api_access: true };
+      const featureFlags = (override?.feature_flags && typeof override.feature_flags === 'object')
+        ? override.feature_flags
+        : (profileRec?.feature_flags && typeof profileRec.feature_flags === 'object'
+          ? profileRec.feature_flags
+          : { ai_analyst: true, notebooks: true, forecasting: true, api_access: true });
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const apiRequestsToday = userAuditLogs.filter((a: any) => (a.created_at || '').startsWith(todayStr)).length;
 
       userDtos.push({
         id: uid,
         user_id: uid,
         full_name: fullName,
-        email: email || 'user@vivexa.ai',
-        username: username,
-        phone: profileRec?.phone || userRec?.phone || '+1 (555) 019-2831',
+        email: override?.email || email || '',
+        username,
+        phone: override?.phone ?? storedSettings?.profile?.phone ?? profileRec?.phone ?? userRec?.phone ?? '',
         employee_id: profileRec?.employee_id || `VX-${uid.slice(0, 4).toUpperCase()}`,
-        department: profileRec?.department || 'Engineering',
-        designation: profileRec?.designation || (isPrimaryAdmin ? 'Founder & CEO' : 'Senior Specialist'),
-        avatar_url: profileRec?.avatar_url || authRec?.user_metadata?.avatar_url || '',
-        manager: profileRec?.manager || 'Sarah Jenkins',
+        department: override?.department ?? storedSettings?.profile?.department ?? profileRec?.department ?? '',
+        designation: override?.designation ?? storedSettings?.profile?.designation ?? profileRec?.designation ?? '',
+        avatar_url: storedSettings?.profile?.avatar_url || profileRec?.avatar_url || authRec?.user_metadata?.avatar_url || '',
+        manager: profileRec?.manager || '',
         role,
         plan,
-        workspace: wsRec?.name || profileRec?.company || 'Vivexa HQ',
+        workspace: wsRec?.name || storedSettings?.preferences?.workspaceName || profileRec?.company || 'Personal Workspace',
         workspace_id: wsRec?.id,
-        organization: orgRec?.name || profileRec?.company || 'Vivexa Inc.',
+        organization: override?.organization ?? storedSettings?.profile?.company ?? orgRec?.name ?? profileRec?.company ?? '',
         organization_id: orgRec?.id,
         status,
-        country: profileRec?.country || 'United States',
-        timezone: profileRec?.timezone || 'UTC-7 (Pacific Time)',
-        language: profileRec?.language || 'English',
+        country: profileRec?.country || storedSettings?.profile?.location || '',
+        timezone: storedSettings?.preferences?.displayTimezone || profileRec?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+        language: storedSettings?.preferences?.displayLanguage || profileRec?.language || 'en',
         created_at: profileRec?.created_at || userRec?.created_at || authRec?.created_at || new Date().toISOString(),
-        last_login: profileRec?.updated_at || authRec?.last_sign_in_at || new Date().toISOString(),
-        last_activity: new Date().toISOString(),
-        email_verified: authRec?.email_confirmed_at ? true : true,
-        two_factor_enabled: true,
-        risk_score: profileRec?.risk_score || 5,
-        failed_login_attempts: 0,
+        last_login: authRec?.last_sign_in_at || profileRec?.updated_at || userRec?.updated_at || new Date().toISOString(),
+        last_activity: profileRec?.updated_at || authRec?.last_sign_in_at || new Date().toISOString(),
+        email_verified: Boolean(authRec?.email_confirmed_at || isPrimaryAdmin),
+        two_factor_enabled: Boolean(storedSettings?.preferences?.twoFactorEnabled),
+        risk_score: typeof profileRec?.risk_score === 'number' ? profileRec.risk_score : 0,
+        failed_login_attempts: typeof profileRec?.failed_login_attempts === 'number' ? profileRec.failed_login_attempts : 0,
         projects_count: projectsCount,
         datasets_count: datasetsCount,
         reports_count: reportsCount,
         notebook_sessions: notebookSessions,
         storage_mb: calculatedStorageMb,
         ai_requests: calculatedAiRequests,
-        api_requests_today: userAuditLogs.length,
-        api_requests_month: userAuditLogs.length * 15,
+        api_requests_today: apiRequestsToday,
+        api_requests_month: userAuditLogs.length,
         feature_flags: featureFlags,
         permissions: permissions,
         auth_user: authRec,
@@ -343,6 +337,20 @@ export class AdminUserService {
       await this.syncAuthUserMetadata(client, userId, metaUpdates);
     }
 
+    // Persist server-side override so updates always stick even if Supabase RLS blocks anon key
+    ServerStateStore.upsertUserOverride(userId, {
+      full_name: data.full_name,
+      email: data.email,
+      phone: data.phone,
+      department: data.department,
+      designation: data.designation,
+      organization: data.organization,
+      role: data.role,
+      plan: data.plan,
+      status: data.status,
+      permissions: data.permissions,
+    });
+
     const updatedUser = await this.getUserById(userId);
     if (!updatedUser) {
       throw new Error(`User with ID ${userId} could not be retrieved after update.`);
@@ -360,6 +368,7 @@ export class AdminUserService {
     const lower = role.toLowerCase();
     const dbRole = lower.includes('super') ? 'superadmin' : lower.includes('admin') ? 'admin' : 'user';
 
+    ServerStateStore.upsertUserOverride(userId, { role });
     await client.from('profiles').upsert({ user_id: userId, role, updated_at: now }, { onConflict: 'user_id' });
     await this.updateUsersTable(userId, { role: dbRole, updated_at: now });
     await client.from('workspace_members').update({ role, updated_at: now }).eq('user_id', userId);
@@ -376,6 +385,8 @@ export class AdminUserService {
     const client = this.getAdminClient();
     const now = new Date().toISOString();
 
+    ServerStateStore.upsertUserOverride(userId, { plan });
+    ServerStateStore.upsertUserSettings(userId, { plan });
     await this.updateUsersTable(userId, { plan: plan.toLowerCase(), updated_at: now });
     await client.from('subscriptions').upsert({
       user_id: userId,
@@ -396,6 +407,8 @@ export class AdminUserService {
     const client = this.getAdminClient();
     const now = new Date().toISOString();
 
+    ServerStateStore.upsertUserOverride(userId, { status });
+    await client.from('profiles').upsert({ user_id: userId, status, updated_at: now }, { onConflict: 'user_id' });
     await this.updateUsersTable(userId, { is_active: status === 'active', updated_at: now });
     await this.syncAuthUserMetadata(client, userId, { status });
 
@@ -410,6 +423,7 @@ export class AdminUserService {
     const client = this.getAdminClient();
     const now = new Date().toISOString();
 
+    ServerStateStore.upsertUserOverride(userId, { permissions });
     await client.from('profiles').upsert({ user_id: userId, permissions, updated_at: now }, { onConflict: 'user_id' });
     await this.updateUsersTable(userId, { permissions, updated_at: now });
     await this.syncAuthUserMetadata(client, userId, { permissions });
@@ -423,6 +437,8 @@ export class AdminUserService {
    */
   public static async deleteUser(userId: string): Promise<boolean> {
     const client = this.getAdminClient();
+
+    ServerStateStore.deleteUserOverride(userId);
 
     // 1. Delete from auth.users via admin API
     try {

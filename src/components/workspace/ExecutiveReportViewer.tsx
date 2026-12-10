@@ -21,6 +21,7 @@ import { exportReportToPDF } from "@/lib/pdfExporter";
 import { AnomalousSpikesAndDropsModule } from "./AnomalousSpikesAndDropsModule";
 import { PptExportModal } from "./PptExportModal";
 import { StatisticalDiagnosticService } from "@/services/StatisticalDiagnosticService";
+import { TwoStepResultPanel } from "./TwoStepResultPanel";
 import { toast } from "sonner";
 
 interface ExecutiveReportViewerProps {
@@ -309,19 +310,19 @@ export default function ExecutiveReportViewer({
       subtitle: datasetName,
       content: (
         <div className="space-y-4 text-left">
-          <p className="text-sm text-slate-300 leading-relaxed">{executiveSummary}</p>
+          <p className="text-sm text-zinc-300 leading-relaxed">{executiveSummary}</p>
           <div className="grid grid-cols-3 gap-3 pt-2">
-            <div className="p-3 bg-violet-950/40 border border-violet-500/30 rounded-xl">
-              <span className="text-[10px] text-violet-400 font-bold uppercase block">Core Takeaway</span>
-              <p className="text-xs text-white mt-1 font-medium">{summaryImprovements.core_takeaway}</p>
+            <div className="p-3 bg-zinc-800/80 border border-zinc-700 rounded-xl">
+              <span className="text-[10px] text-zinc-200 font-bold uppercase block">Core Takeaway</span>
+              <p className="text-xs text-zinc-50 mt-1 font-medium">{summaryImprovements.core_takeaway}</p>
             </div>
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl">
               <span className="text-[10px] text-emerald-400 font-bold uppercase block">Estimated ROI Leverage</span>
-              <p className="text-xs text-white mt-1 font-medium">{summaryImprovements.revenue_leverage_summary}</p>
+              <p className="text-xs text-zinc-50 mt-1 font-medium">{summaryImprovements.revenue_leverage_summary}</p>
             </div>
-            <div className="p-3 bg-indigo-950/40 border border-indigo-500/30 rounded-xl">
-              <span className="text-[10px] text-indigo-400 font-bold uppercase block">Governance Status</span>
-              <p className="text-xs text-white mt-1 font-medium">{summaryImprovements.governance_verdict}</p>
+            <div className="p-3 bg-zinc-800/80 border border-zinc-700 rounded-xl">
+              <span className="text-[10px] text-zinc-200 font-bold uppercase block">Governance Status</span>
+              <p className="text-xs text-zinc-50 mt-1 font-medium">{summaryImprovements.governance_verdict}</p>
             </div>
           </div>
         </div>
@@ -333,20 +334,20 @@ export default function ExecutiveReportViewer({
       content: (
         <div className="space-y-4">
           <div className="grid grid-cols-4 gap-3">
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-center">
-              <div className="text-[10px] text-slate-400 font-semibold uppercase">Completeness</div>
+            <div className="p-3 bg-[#111114] border border-zinc-800 rounded-xl text-center">
+              <div className="text-[10px] text-zinc-400 font-semibold uppercase">Completeness</div>
               <div className="text-xl font-bold text-emerald-400 mt-1">{dataScoreBreakdown.completeness_score}%</div>
             </div>
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-center">
-              <div className="text-[10px] text-slate-400 font-semibold uppercase">Consistency</div>
-              <div className="text-xl font-bold text-indigo-400 mt-1">{dataScoreBreakdown.consistency_score}%</div>
+            <div className="p-3 bg-[#111114] border border-zinc-800 rounded-xl text-center">
+              <div className="text-[10px] text-zinc-400 font-semibold uppercase">Consistency</div>
+              <div className="text-xl font-bold text-zinc-200 mt-1">{dataScoreBreakdown.consistency_score}%</div>
             </div>
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-center">
-              <div className="text-[10px] text-slate-400 font-semibold uppercase">Anomaly Safety</div>
-              <div className="text-xl font-bold text-violet-400 mt-1">{dataScoreBreakdown.health_score}%</div>
+            <div className="p-3 bg-[#111114] border border-zinc-800 rounded-xl text-center">
+              <div className="text-[10px] text-zinc-400 font-semibold uppercase">Anomaly Safety</div>
+              <div className="text-xl font-bold text-zinc-200 mt-1">{dataScoreBreakdown.health_score}%</div>
             </div>
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-center">
-              <div className="text-[10px] text-slate-400 font-semibold uppercase">ML Readiness</div>
+            <div className="p-3 bg-[#111114] border border-zinc-800 rounded-xl text-center">
+              <div className="text-[10px] text-zinc-400 font-semibold uppercase">ML Readiness</div>
               <div className="text-xl font-bold text-amber-400 mt-1">{dataScoreBreakdown.ml_readiness}%</div>
             </div>
           </div>
@@ -374,9 +375,9 @@ export default function ExecutiveReportViewer({
               <ThumbsUp className="h-3.5 w-3.5" /> Strategic Strengths (Pros)
             </h5>
             {pros.slice(0, 3).map((p: any, idx: number) => (
-              <div key={idx} className="p-2 bg-slate-900/80 rounded-lg text-[11px] text-slate-200">
+              <div key={idx} className="p-2 bg-[#111114] rounded-lg text-[11px] text-zinc-200">
                 <span className="font-bold text-emerald-300 block">{p.title}</span>
-                <p className="text-[10px] text-slate-400">{p.description}</p>
+                <p className="text-[10px] text-zinc-400">{p.description}</p>
               </div>
             ))}
           </div>
@@ -385,9 +386,9 @@ export default function ExecutiveReportViewer({
               <ThumbsDown className="h-3.5 w-3.5" /> Vulnerabilities & Risks (Cons)
             </h5>
             {cons.slice(0, 2).map((c: any, idx: number) => (
-              <div key={idx} className="p-2 bg-slate-900/80 rounded-lg text-[11px] text-slate-200">
+              <div key={idx} className="p-2 bg-[#111114] rounded-lg text-[11px] text-zinc-200">
                 <span className="font-bold text-rose-300 block">{c.title}</span>
-                <p className="text-[10px] text-slate-400">{c.risk_description}</p>
+                <p className="text-[10px] text-zinc-400">{c.risk_description}</p>
               </div>
             ))}
           </div>
@@ -400,19 +401,19 @@ export default function ExecutiveReportViewer({
       content: (
         <div className="space-y-2.5 text-left">
           {strategicActions.map((act: any, idx: number) => (
-            <div key={idx} className="p-3 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-between">
+            <div key={idx} className="p-3 bg-[#111114] border border-zinc-800 rounded-xl flex items-center justify-between">
               <div>
                 <span className={`px-2 py-0.5 rounded text-[9px] font-bold ${
-                  act.priority === "High" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-indigo-500/20 text-indigo-300"
+                  act.priority === "High" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-zinc-800/80 text-zinc-200"
                 }`}>
                   {act.priority} Priority
                 </span>
-                <p className="text-xs font-bold text-white mt-1">{act.action}</p>
-                <p className="text-[10px] text-slate-400">Category: {act.category} | Timeline: {act.timeline}</p>
+                <p className="text-xs font-bold text-zinc-50 mt-1">{act.action}</p>
+                <p className="text-[10px] text-zinc-400">Category: {act.category} | Timeline: {act.timeline}</p>
               </div>
               <div className="text-right">
                 <span className="text-xs font-extrabold text-emerald-400 block">{act.ROI}</span>
-                <span className="text-[10px] text-slate-500">Risk: {act.risk || "Low"}</span>
+                <span className="text-[10px] text-zinc-500">Risk: {act.risk || "Low"}</span>
               </div>
             </div>
           ))}
@@ -422,28 +423,28 @@ export default function ExecutiveReportViewer({
   ];
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden print-modal-wrapper">
+    <div className="fixed inset-0 z-[9999] bg-[#09090b]/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden print-modal-wrapper">
       <motion.div
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.98 }}
-        className="bg-slate-900 border border-slate-800 w-full max-w-6xl h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100 print-modal-content"
+        className="bg-[#111114] border border-zinc-800 w-full max-w-6xl h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-zinc-100 print-modal-content"
       >
         {/* Top Command Bar */}
-        <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-5 py-3.5 border-b border-zinc-800 bg-[#09090b]/80 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-violet-600/20 border border-violet-500/30 text-violet-400 flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-xl bg-zinc-800/80 border border-zinc-700 text-zinc-200 flex items-center justify-center shrink-0">
               <Award className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold text-white truncate tracking-tight">{title}</h2>
+                <h2 className="text-base font-extrabold text-zinc-50 truncate tracking-tight">{title}</h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
                   {accuracyRating}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 truncate">
-                Dataset: <span className="text-slate-200 font-medium">{datasetName}</span> | Domain: {domain} | Generated: {createdAt}
+              <p className="text-xs text-zinc-400 truncate">
+                Dataset: <span className="text-zinc-200 font-medium">{datasetName}</span> | Domain: {domain} | Generated: {createdAt}
               </p>
             </div>
           </div>
@@ -453,10 +454,10 @@ export default function ExecutiveReportViewer({
               <Button
                 onClick={onOpenHistory}
                 variant="outline"
-                className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
+                className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
                 title="Open Executive Report Version History"
               >
-                <History className="h-3.5 w-3.5 text-violet-400" /> History
+                <History className="h-3.5 w-3.5 text-zinc-200" /> History
               </Button>
             )}
 
@@ -469,7 +470,7 @@ export default function ExecutiveReportViewer({
                   toast.success("Executive PDF report exported successfully.");
                 }
               }}
-              className="bg-violet-600 hover:bg-violet-500 text-white rounded-xl text-xs font-bold gap-1.5 h-8 px-3"
+              className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold gap-1.5 h-8 px-3"
             >
               <Download className="h-3.5 w-3.5" /> PDF
             </Button>
@@ -485,7 +486,7 @@ export default function ExecutiveReportViewer({
             <Button
               onClick={handleExportCSV}
               variant="outline"
-              className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
+              className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" /> CSV
             </Button>
@@ -493,15 +494,15 @@ export default function ExecutiveReportViewer({
             <Button
               onClick={() => onDownloadMD(report)}
               variant="outline"
-              className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
+              className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
             >
-              <FileText className="h-3.5 w-3.5 text-indigo-400" /> MD
+              <FileText className="h-3.5 w-3.5 text-zinc-200" /> MD
             </Button>
 
             <Button
               onClick={() => onCopySummary(report)}
               variant="outline"
-              className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
+              className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
             >
               <Copy className="h-3.5 w-3.5 text-amber-400" /> Copy
             </Button>
@@ -509,7 +510,7 @@ export default function ExecutiveReportViewer({
             <Button
               onClick={() => window.print()}
               variant="outline"
-              className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
+              className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-semibold gap-1.5 h-8 px-2.5"
               title="Print high-resolution report dossier"
             >
               <Printer className="h-3.5 w-3.5 text-sky-400" /> Print
@@ -518,7 +519,7 @@ export default function ExecutiveReportViewer({
             <Button
               onClick={onClose}
               variant="ghost"
-              className="h-8 w-8 p-0 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+              className="h-8 w-8 p-0 rounded-xl text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800"
             >
               <X className="h-4 w-4" />
             </Button>
@@ -526,13 +527,13 @@ export default function ExecutiveReportViewer({
         </div>
 
         {/* Tab Navigation Bar */}
-        <div className="px-4 py-2 border-b border-slate-800 bg-slate-900/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-xs font-semibold">
+        <div className="px-4 py-2 border-b border-zinc-800 bg-[#111114] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-xs font-semibold">
           <button
             onClick={() => setActiveTab("c_suite")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "c_suite"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <Award className="h-3.5 w-3.5" /> C-Suite Briefing
@@ -567,8 +568,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("pros_cons")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "pros_cons"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <Scale className="h-3.5 w-3.5" /> Pros & Cons Matrix
@@ -578,8 +579,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("data_score")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "data_score"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5" /> Data Score Studio
@@ -589,8 +590,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("visuals")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "visuals"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" /> Visual Data Profile
@@ -600,8 +601,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("statistical_rigor")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "statistical_rigor"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <BrainCircuit className="h-3.5 w-3.5" /> 4-Pass Statistical Validation
@@ -611,8 +612,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("multi_agent")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "multi_agent"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <Bot className="h-3.5 w-3.5" /> Multi-Agent Committee
@@ -622,8 +623,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("ml_roadmap")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "ml_roadmap"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <Cpu className="h-3.5 w-3.5" /> ML Benchmarks
@@ -633,8 +634,8 @@ export default function ExecutiveReportViewer({
             onClick={() => setActiveTab("action_roadmap")}
             className={`px-3.5 py-2 rounded-xl flex items-center gap-1.5 whitespace-nowrap transition-all ${
               activeTab === "action_roadmap"
-                ? "bg-violet-600 text-white shadow-md"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                ? "bg-zinc-100 text-zinc-950 shadow-md"
+                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
             }`}
           >
             <TrendingUp className="h-3.5 w-3.5" /> Strategic Action Plan
@@ -658,20 +659,28 @@ export default function ExecutiveReportViewer({
           {activeTab === "c_suite" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               {/* Executive Hero Banner */}
-              <Card className="bg-gradient-to-r from-violet-950/40 via-indigo-950/30 to-slate-900 border-violet-500/30 p-6 rounded-2xl relative overflow-hidden shadow-xl">
-                <div className="absolute -right-10 -bottom-10 h-40 w-40 rounded-full bg-violet-600/10 blur-2xl pointer-events-none" />
+              <Card className="bg-[#111114] border-zinc-700 p-6 rounded-2xl relative overflow-hidden shadow-xl">
+                <div className="absolute -right-10 -bottom-10 h-40 w-40 rounded-full bg-zinc-900 blur-2xl pointer-events-none" />
                 <div className="relative z-10 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-violet-400 uppercase tracking-widest">
+                  <div className="flex items-center gap-2 text-xs font-bold text-zinc-200 uppercase tracking-widest">
                     <Sparkles className="h-4 w-4" /> Principal Data Scientist Decision Briefing
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-snug">
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-zinc-50 tracking-tight leading-snug">
                     Strategic Executive Summary
                   </h3>
-                  <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-line font-normal">
+                  <p className="text-sm text-zinc-300 leading-relaxed whitespace-pre-line font-normal">
                     {executiveSummary}
                   </p>
                 </div>
               </Card>
+
+              {/* 2-Step Python -> AI Verification Panel */}
+              {parsedContent.twoStepPipeline && (
+                <TwoStepResultPanel
+                  pipeline={parsedContent.twoStepPipeline}
+                  title="Executive Briefing 2-Step Verification (Python 3.11 -> Gemini AI)"
+                />
+              )}
 
               {/* Anomalous Spikes & Drops Intelligence Alert Banner */}
               <Card className="bg-gradient-to-r from-rose-950/30 via-slate-900 to-amber-950/20 border-rose-500/40 p-4 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg print-card">
@@ -681,7 +690,7 @@ export default function ExecutiveReportViewer({
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-bold text-white">Statistical Diagnostic Quality Monitor</h4>
+                      <h4 className="text-sm font-bold text-zinc-50">Statistical Diagnostic Quality Monitor</h4>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1">
                         <TrendingUp className="h-3 w-3" /> {diagnosticScanResult.spikeCount} Spikes
                       </span>
@@ -694,7 +703,7 @@ export default function ExecutiveReportViewer({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-300 mt-0.5">
+                    <p className="text-xs text-zinc-300 mt-0.5">
                       {diagnosticScanResult.summaryText}
                     </p>
                   </div>
@@ -711,13 +720,13 @@ export default function ExecutiveReportViewer({
 
               {/* Injected Visual Diagnostic Warning Badges */}
               {diagnosticScanResult.hasAnomalies && (
-                <div className="p-4 bg-slate-950/80 border border-rose-500/30 rounded-2xl space-y-3">
+                <div className="p-4 bg-[#09090b]/80 border border-rose-500/30 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-200 flex items-center gap-1.5">
+                    <span className="font-bold text-zinc-200 flex items-center gap-1.5">
                       <AlertTriangle className="h-4 w-4 text-amber-400" />
                       Detected Statistical Outlier Events ({diagnosticScanResult.anomalies.length})
                     </span>
-                    <span className="text-[11px] font-mono text-slate-400">
+                    <span className="text-[11px] font-mono text-zinc-400">
                       Mean: {diagnosticScanResult.mean} | StdDev: ±{diagnosticScanResult.standardDeviation}
                     </span>
                   </div>
@@ -740,16 +749,16 @@ export default function ExecutiveReportViewer({
                           }`}>
                             {anom.type === "Spike" ? "Spike Detected" : "Drop Detected"}
                           </span>
-                          <span className="text-xs font-mono font-bold text-slate-200">
+                          <span className="text-xs font-mono font-bold text-zinc-200">
                             {anom.timestamp} (Z={anom.zScore > 0 ? `+${anom.zScore}σ` : `${anom.zScore}σ`})
                           </span>
                         </div>
 
-                        <p className="text-xs text-slate-300 leading-snug font-normal">
+                        <p className="text-xs text-zinc-300 leading-snug font-normal">
                           {anom.explanation}
                         </p>
 
-                        <div className="text-[11px] text-emerald-400/90 font-medium pt-1 border-t border-slate-800/80">
+                        <div className="text-[11px] text-emerald-400/90 font-medium pt-1 border-t border-zinc-800/80">
                           <strong>Remediation:</strong> {anom.remediation}
                         </div>
                       </div>
@@ -760,76 +769,76 @@ export default function ExecutiveReportViewer({
 
               {/* 4 In-Depth Executive Takeaways Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1.5">
-                  <div className="text-xs font-bold text-violet-400 flex items-center gap-1.5">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1.5">
+                  <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" /> Core Takeaway
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed font-normal">{summaryImprovements.core_takeaway}</p>
+                  <p className="text-xs text-zinc-300 leading-relaxed font-normal">{summaryImprovements.core_takeaway}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1.5">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1.5">
                   <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5" /> Risk & Variance
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed font-normal">{summaryImprovements.risk_mitigation_summary}</p>
+                  <p className="text-xs text-zinc-300 leading-relaxed font-normal">{summaryImprovements.risk_mitigation_summary}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1.5">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1.5">
                   <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                     <TrendingUp className="h-3.5 w-3.5" /> Revenue & ROI
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed font-normal">{summaryImprovements.revenue_leverage_summary}</p>
+                  <p className="text-xs text-zinc-300 leading-relaxed font-normal">{summaryImprovements.revenue_leverage_summary}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1.5">
-                  <div className="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1.5">
+                  <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                     <Award className="h-3.5 w-3.5" /> Governance Verdict
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed font-normal">{summaryImprovements.governance_verdict}</p>
+                  <p className="text-xs text-zinc-300 leading-relaxed font-normal">{summaryImprovements.governance_verdict}</p>
                 </Card>
               </div>
 
               {/* 6 C-Suite KPI Metric Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
                 {metrics.map((m: any, idx: number) => (
-                  <Card key={idx} className="bg-slate-950/60 border-slate-800 p-4 rounded-xl flex flex-col justify-between space-y-2 hover:border-slate-700 transition-colors">
-                    <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider truncate">{m.label}</div>
-                    <div className="text-xl font-black text-white">{m.value}</div>
-                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+                  <Card key={idx} className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl flex flex-col justify-between space-y-2 hover:border-zinc-700 transition-colors">
+                    <div className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider truncate">{m.label}</div>
+                    <div className="text-xl font-black text-zinc-50">{m.value}</div>
+                    <div className="flex items-center justify-between text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80">
                       <span className="text-emerald-400 font-semibold">{m.status}</span>
-                      <span className="text-slate-500 truncate">{m.benchmark}</span>
+                      <span className="text-zinc-500 truncate">{m.benchmark}</span>
                     </div>
                   </Card>
                 ))}
               </div>
 
               {/* C-Suite Advisor Directives Grid */}
-              <Card className="bg-slate-950/40 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <Target className="h-5 w-5 text-indigo-400" /> C-Suite Role-Based Directives & Guidance
+              <Card className="bg-[#09090b]/40 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                  <Target className="h-5 w-5 text-zinc-200" /> C-Suite Role-Based Directives & Guidance
                 </h4>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {Object.entries(advisorNotes).map(([role, note]: [string, any], idx: number) => (
-                    <div key={idx} className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-                      <div className="text-xs font-extrabold text-violet-400 uppercase tracking-wider flex items-center justify-between">
+                    <div key={idx} className="p-3.5 rounded-xl bg-[#111114] border border-zinc-800 space-y-1">
+                      <div className="text-xs font-extrabold text-zinc-200 uppercase tracking-wider flex items-center justify-between">
                         <span>{role} Directive</span>
-                        <span className="text-[10px] text-slate-500 font-mono">Verified</span>
+                        <span className="text-[10px] text-zinc-500 font-mono">Verified</span>
                       </div>
-                      <p className="text-xs text-slate-300 leading-relaxed">{note}</p>
+                      <p className="text-xs text-zinc-300 leading-relaxed">{note}</p>
                     </div>
                   ))}
                 </div>
               </Card>
 
               {/* Key Statistical Findings & Observations */}
-              <Card className="bg-slate-950/40 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
+              <Card className="bg-[#09090b]/40 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Grounded Statistical Key Findings
                 </h4>
                 <div className="grid gap-3">
                   {keyFindings.map((kf: string, idx: number) => (
-                    <div key={idx} className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800/80 text-sm text-slate-200 flex items-start gap-3">
-                      <span className="h-6 w-6 rounded-lg bg-violet-500/20 text-violet-300 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                    <div key={idx} className="p-3.5 rounded-xl bg-[#111114] border border-zinc-800/80 text-sm text-zinc-200 flex items-start gap-3">
+                      <span className="h-6 w-6 rounded-lg bg-zinc-800/80 text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                         0{idx + 1}
                       </span>
                       <p className="leading-relaxed">{kf}</p>
@@ -839,10 +848,10 @@ export default function ExecutiveReportViewer({
               </Card>
 
               {/* Executive Feedback & Annotations Section */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
-                    <MessageSquare className="h-5 w-5 text-indigo-400" /> C-Suite Executive Feedback & Directives
+                  <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                    <MessageSquare className="h-5 w-5 text-zinc-200" /> C-Suite Executive Feedback & Directives
                   </h4>
                   {isNotesSaved && (
                     <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
@@ -854,12 +863,12 @@ export default function ExecutiveReportViewer({
                   value={executiveNotes}
                   onChange={(e) => setExecutiveNotes(e.target.value)}
                   placeholder="Enter strategic directives, executive feedback, or approval notes..."
-                  className="w-full p-3 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-violet-500 min-h-[90px]"
+                  className="w-full p-3 bg-[#111114] border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 min-h-[90px]"
                 />
                 <div className="flex justify-end">
                   <Button
                     onClick={handleSaveNotes}
-                    className="bg-violet-600 hover:bg-violet-500 text-white rounded-xl text-xs font-bold"
+                    className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold"
                   >
                     Save Executive Feedback
                   </Button>
@@ -889,19 +898,19 @@ export default function ExecutiveReportViewer({
                   <div className="flex items-center gap-2 text-xs font-extrabold text-amber-400 uppercase tracking-widest">
                     <Sparkles className="h-4 w-4" /> Dynamic Visual & Statistical Deep Insights Engine
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug">
+                  <h3 className="text-xl sm:text-2xl font-black text-zinc-50 tracking-tight leading-snug">
                     Visualization-Driven Deep Insights & Executive Action Plan
                   </h3>
-                  <p className="text-sm text-slate-300 leading-relaxed">
+                  <p className="text-sm text-zinc-300 leading-relaxed">
                     Dynamically generated findings, pros, cons, summary improvements, and tactical suggestions derived directly from the trends in Recharts statistical visualizations, bootstrap confidence intervals, and feature importance matrices.
                   </p>
                 </div>
               </Card>
 
               {/* Dynamic Findings Section */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
+                  <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                     <BrainCircuit className="h-5 w-5 text-amber-400" /> Chart & Trend Dynamic Findings
                   </h4>
                   <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 font-medium">
@@ -910,7 +919,7 @@ export default function ExecutiveReportViewer({
                 </div>
                 <div className="grid gap-3">
                   {deepInsightsData.findings.map((finding: string, idx: number) => (
-                    <div key={idx} className="p-4 rounded-xl bg-slate-900/90 border border-slate-800/90 text-sm text-slate-200 flex items-start gap-3">
+                    <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-zinc-800/90 text-sm text-zinc-200 flex items-start gap-3">
                       <span className="h-6 w-6 rounded-lg bg-amber-500/20 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                         F{idx + 1}
                       </span>
@@ -923,7 +932,7 @@ export default function ExecutiveReportViewer({
               {/* Dynamic Pros vs Cons Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Pros (Strategic Strengths) */}
-                <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-base font-bold text-emerald-400 flex items-center gap-2">
                       <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Chart-Derived Strategic Pros & Strengths
@@ -934,16 +943,16 @@ export default function ExecutiveReportViewer({
                   </div>
                   <div className="space-y-3">
                     {deepInsightsData.pros.map((pro: any, idx: number) => (
-                      <div key={idx} className="p-4 rounded-xl bg-slate-900/80 border border-emerald-500/20 space-y-2">
+                      <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-emerald-500/20 space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white">{pro.title}</span>
+                          <span className="text-sm font-bold text-zinc-50">{pro.title}</span>
                           <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold uppercase">
                             {pro.impact}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">{pro.description}</p>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{pro.description}</p>
                         {pro.evidence && (
-                          <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/60 flex items-center gap-1 font-mono">
+                          <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/60 flex items-center gap-1 font-mono">
                             <span className="text-emerald-400 font-semibold">Evidence:</span> {pro.evidence}
                           </div>
                         )}
@@ -953,7 +962,7 @@ export default function ExecutiveReportViewer({
                 </Card>
 
                 {/* Cons (Vulnerabilities & Risk Areas) */}
-                <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-base font-bold text-amber-400 flex items-center gap-2">
                       <AlertTriangle className="h-5 w-5 text-amber-400" /> Chart-Derived Cons & Risk Vulnerabilities
@@ -964,16 +973,16 @@ export default function ExecutiveReportViewer({
                   </div>
                   <div className="space-y-3">
                     {deepInsightsData.cons.map((con: any, idx: number) => (
-                      <div key={idx} className="p-4 rounded-xl bg-slate-900/80 border border-amber-500/20 space-y-2">
+                      <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-amber-500/20 space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white">{con.title}</span>
+                          <span className="text-sm font-bold text-zinc-50">{con.title}</span>
                           <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold uppercase">
                             {con.severity} Severity
                           </span>
                         </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">{con.risk_description || con.description}</p>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{con.risk_description || con.description}</p>
                         {con.mitigation && (
-                          <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/60 flex items-center gap-1 font-mono">
+                          <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/60 flex items-center gap-1 font-mono">
                             <span className="text-amber-400 font-semibold">Mitigation:</span> {con.mitigation}
                           </div>
                         )}
@@ -984,50 +993,50 @@ export default function ExecutiveReportViewer({
               </div>
 
               {/* Summary Improvements Grid */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5 text-violet-400" /> Executive Summary Improvements & Directives
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                  <TrendingUp className="h-5 w-5 text-zinc-200" /> Executive Summary Improvements & Directives
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
-                    <div className="text-xs font-bold text-violet-400 flex items-center gap-1.5">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-1.5">
+                    <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5" /> Core Takeaway
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{deepInsightsData.summary_improvements.core_takeaway}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{deepInsightsData.summary_improvements.core_takeaway}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-1.5">
                     <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
                       <ShieldCheck className="h-3.5 w-3.5" /> Risk & Variance
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{deepInsightsData.summary_improvements.risk_mitigation_summary}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{deepInsightsData.summary_improvements.risk_mitigation_summary}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-1.5">
                     <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                       <TrendingUp className="h-3.5 w-3.5" /> Revenue & ROI
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{deepInsightsData.summary_improvements.revenue_leverage_summary}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{deepInsightsData.summary_improvements.revenue_leverage_summary}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
-                    <div className="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-1.5">
+                    <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                       <Award className="h-3.5 w-3.5" /> Model Optimization
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{deepInsightsData.summary_improvements.model_optimization_advice || deepInsightsData.summary_improvements.governance_verdict}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{deepInsightsData.summary_improvements.model_optimization_advice || deepInsightsData.summary_improvements.governance_verdict}</p>
                   </div>
                 </div>
               </Card>
 
               {/* Actionable Improvement Suggestions */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <Target className="h-5 w-5 text-indigo-400" /> Actionable Improvement Suggestions & Next Steps
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                  <Target className="h-5 w-5 text-zinc-200" /> Actionable Improvement Suggestions & Next Steps
                 </h4>
                 <div className="grid gap-3">
                   {deepInsightsData.suggestions.map((suggestion: string, idx: number) => (
-                    <div key={idx} className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-200 flex items-start gap-3">
-                      <span className="h-6 w-6 rounded-lg bg-indigo-500/20 text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                    <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-zinc-800 text-sm text-zinc-200 flex items-start gap-3">
+                      <span className="h-6 w-6 rounded-lg bg-zinc-800/80 text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                         0{idx + 1}
                       </span>
                       <p className="leading-relaxed">{suggestion}</p>
@@ -1037,18 +1046,18 @@ export default function ExecutiveReportViewer({
               </Card>
 
               {/* Embedded Recharts Trend Visualizer Panel inside Deep Insights */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
-                    <BarChart3 className="h-5 w-5 text-violet-400" /> Recharts Trend Visualizer & Confidence Bands
+                  <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                    <BarChart3 className="h-5 w-5 text-zinc-200" /> Recharts Trend Visualizer & Confidence Bands
                   </h4>
-                  <span className="text-xs text-slate-400">Live Interactive Visual Grounding</span>
+                  <span className="text-xs text-zinc-400">Live Interactive Visual Grounding</span>
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Bootstrap CI Range Chart */}
-                  <div className="p-4 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
-                    <div className="text-xs font-bold text-slate-300 flex items-center gap-2">
-                      <BrainCircuit className="h-4 w-4 text-violet-400" /> 95% Bootstrap Resampling Confidence Intervals
+                  <div className="p-4 bg-[#111114] rounded-xl border border-zinc-800 space-y-2">
+                    <div className="text-xs font-bold text-zinc-300 flex items-center gap-2">
+                      <BrainCircuit className="h-4 w-4 text-zinc-200" /> 95% Bootstrap Resampling Confidence Intervals
                     </div>
                     <div className="h-52 w-full pt-2">
                       <ResponsiveContainer width="100%" height="100%">
@@ -1066,8 +1075,8 @@ export default function ExecutiveReportViewer({
                   </div>
 
                   {/* Feature Importance Driver Chart */}
-                  <div className="p-4 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
-                    <div className="text-xs font-bold text-slate-300 flex items-center gap-2">
+                  <div className="p-4 bg-[#111114] rounded-xl border border-zinc-800 space-y-2">
+                    <div className="text-xs font-bold text-zinc-300 flex items-center gap-2">
                       <TrendingUp className="h-4 w-4 text-emerald-400" /> Feature Importance & Impact Weight
                     </div>
                     <div className="h-52 w-full pt-2">
@@ -1092,8 +1101,8 @@ export default function ExecutiveReportViewer({
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               <div className="grid lg:grid-cols-2 gap-6">
                 {/* Pros (Strategic Strengths) Card */}
-                <Card className="bg-slate-950/60 border-emerald-500/30 p-6 rounded-2xl space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                <Card className="bg-[#09090b]/60 border-emerald-500/30 p-6 rounded-2xl space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
                     <h4 className="text-base font-bold text-emerald-400 flex items-center gap-2">
                       <ThumbsUp className="h-5 w-5 text-emerald-400" /> Strategic Strengths & Advantages (Pros)
                     </h4>
@@ -1104,18 +1113,18 @@ export default function ExecutiveReportViewer({
 
                   <div className="space-y-3">
                     {pros.map((p: any, idx: number) => (
-                      <div key={idx} className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+                      <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white flex items-center gap-2">
+                          <span className="text-sm font-bold text-zinc-50 flex items-center gap-2">
                             <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" /> {p.title}
                           </span>
                           <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                             {p.impact || "High"} Impact
                           </span>
                         </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">{p.description}</p>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{p.description}</p>
                         {p.evidence && (
-                          <div className="text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/60 flex items-center gap-1.5">
+                          <div className="text-[10px] font-mono text-zinc-400 pt-1 border-t border-zinc-800/60 flex items-center gap-1.5">
                             <Sparkles className="h-3 w-3 text-emerald-400" /> Evidence: {p.evidence}
                           </div>
                         )}
@@ -1125,8 +1134,8 @@ export default function ExecutiveReportViewer({
                 </Card>
 
                 {/* Cons (Vulnerabilities & Data Liabilities) Card */}
-                <Card className="bg-slate-950/60 border-rose-500/30 p-6 rounded-2xl space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                <Card className="bg-[#09090b]/60 border-rose-500/30 p-6 rounded-2xl space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
                     <h4 className="text-base font-bold text-rose-400 flex items-center gap-2">
                       <ThumbsDown className="h-5 w-5 text-rose-400" /> Vulnerabilities & Data Liabilities (Cons)
                     </h4>
@@ -1137,9 +1146,9 @@ export default function ExecutiveReportViewer({
 
                   <div className="space-y-3">
                     {cons.map((c: any, idx: number) => (
-                      <div key={idx} className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+                      <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-white flex items-center gap-2">
+                          <span className="text-sm font-bold text-zinc-50 flex items-center gap-2">
                             <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" /> {c.title}
                           </span>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
@@ -1148,7 +1157,7 @@ export default function ExecutiveReportViewer({
                             {c.severity || "Moderate"} Risk
                           </span>
                         </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">{c.risk_description}</p>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{c.risk_description}</p>
                         {c.mitigation && (
                           <div className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-500/20 p-2 rounded-lg flex items-center gap-1.5">
                             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> <span className="font-bold">Mitigation:</span> {c.mitigation}
@@ -1166,20 +1175,20 @@ export default function ExecutiveReportViewer({
           {activeTab === "data_score" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               {/* Overall Score Gauge & Status Banner */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-6">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-6">
                 <div className="flex items-center gap-5">
-                  <div className="h-24 w-24 rounded-2xl bg-gradient-to-br from-violet-600/30 to-indigo-600/20 border border-violet-500/40 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-3xl font-black text-white">{dataScoreBreakdown.overall_score}%</span>
-                    <span className="text-[10px] font-bold text-violet-300 uppercase tracking-widest mt-0.5">DQI Score</span>
+                  <div className="h-24 w-24 rounded-2xl bg-[#111114] border border-zinc-700 flex flex-col items-center justify-center shrink-0">
+                    <span className="text-3xl font-black text-zinc-50">{dataScoreBreakdown.overall_score}%</span>
+                    <span className="text-[10px] font-bold text-zinc-200 uppercase tracking-widest mt-0.5">DQI Score</span>
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-lg font-bold text-white">Enterprise Data Quality Index</h3>
+                      <h3 className="text-lg font-bold text-zinc-50">Enterprise Data Quality Index</h3>
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                         {dataScoreBreakdown.governance_grade}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400 max-w-xl">
+                    <p className="text-xs text-zinc-400 max-w-xl">
                       Synthesized from 4-pass statistical validation: Record Completeness, Format Consistency, Anomaly & Variance Penalties, and Machine Learning Production Readiness.
                     </p>
                   </div>
@@ -1187,7 +1196,7 @@ export default function ExecutiveReportViewer({
 
                 <div className="flex items-center gap-3 shrink-0">
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-400 uppercase font-semibold block">Confidence Rating</span>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold block">Confidence Rating</span>
                     <span className="text-sm font-bold text-emerald-400">99.999999% Verified</span>
                   </div>
                 </div>
@@ -1195,50 +1204,50 @@ export default function ExecutiveReportViewer({
 
               {/* Sub-Score Breakdown Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Completeness Score</span>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Completeness Score</span>
                   <div className="text-2xl font-extrabold text-emerald-400">{dataScoreBreakdown.completeness_score}%</div>
-                  <p className="text-[10px] text-slate-500">Zero structural schema corruption</p>
+                  <p className="text-[10px] text-zinc-500">Zero structural schema corruption</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Consistency Score</span>
-                  <div className="text-2xl font-extrabold text-indigo-400">{dataScoreBreakdown.consistency_score}%</div>
-                  <p className="text-[10px] text-slate-500">Uniform type inference & ranges</p>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Consistency Score</span>
+                  <div className="text-2xl font-extrabold text-zinc-200">{dataScoreBreakdown.consistency_score}%</div>
+                  <p className="text-[10px] text-zinc-500">Uniform type inference & ranges</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Health & Anomaly Safety</span>
-                  <div className="text-2xl font-extrabold text-violet-400">{dataScoreBreakdown.health_score}%</div>
-                  <p className="text-[10px] text-slate-500">Controlled Z-score outlier dispersion</p>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Health & Anomaly Safety</span>
+                  <div className="text-2xl font-extrabold text-zinc-200">{dataScoreBreakdown.health_score}%</div>
+                  <p className="text-[10px] text-zinc-500">Controlled Z-score outlier dispersion</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-4 rounded-xl space-y-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">ML Production Readiness</span>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-4 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">ML Production Readiness</span>
                   <div className="text-2xl font-extrabold text-amber-400">{dataScoreBreakdown.ml_readiness}%</div>
-                  <p className="text-[10px] text-slate-500">High signal-to-noise ratio</p>
+                  <p className="text-[10px] text-zinc-500">High signal-to-noise ratio</p>
                 </Card>
               </div>
 
               {/* Deductions & Penalties Table */}
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <ListChecks className="h-5 w-5 text-violet-400" /> Precision Audit: Score Deductions & Penalties
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                  <ListChecks className="h-5 w-5 text-zinc-200" /> Precision Audit: Score Deductions & Penalties
                 </h4>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-slate-300">
-                    <thead className="bg-slate-900 text-slate-400 font-mono uppercase text-[10px] border-b border-slate-800">
+                  <table className="w-full text-left text-xs text-zinc-300">
+                    <thead className="bg-[#111114] text-zinc-400 font-mono uppercase text-[10px] border-b border-zinc-800">
                       <tr>
                         <th className="p-3">Audit Component</th>
                         <th className="p-3">Penalty Subtracted</th>
                         <th className="p-3">Mathematical Audit Reason</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-zinc-800">
                       {dataScoreBreakdown.penalties?.map((pen: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-900/50">
-                          <td className="p-3 font-bold text-white">{pen.component}</td>
+                        <tr key={idx} className="hover:bg-[#111114]">
+                          <td className="p-3 font-bold text-zinc-50">{pen.component}</td>
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                               pen.points_deducted > 0 ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
@@ -1246,7 +1255,7 @@ export default function ExecutiveReportViewer({
                               {pen.points_deducted > 0 ? `-${pen.points_deducted} pts` : "0.0 pts (Optimal)"}
                             </span>
                           </td>
-                          <td className="p-3 text-slate-400">{pen.reason}</td>
+                          <td className="p-3 text-zinc-400">{pen.reason}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1260,9 +1269,9 @@ export default function ExecutiveReportViewer({
           {activeTab === "visuals" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               {/* Palette Switcher */}
-              <div className="flex items-center justify-between bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-300">
-                  <Palette className="h-4 w-4 text-violet-400" /> Dynamic Chart Palette
+              <div className="flex items-center justify-between bg-[#09090b]/60 p-3 rounded-xl border border-zinc-800">
+                <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
+                  <Palette className="h-4 w-4 text-zinc-200" /> Dynamic Chart Palette
                 </div>
                 <div className="flex items-center gap-2">
                   {Object.entries(PALETTES).map(([pKey, pVal]) => (
@@ -1271,8 +1280,8 @@ export default function ExecutiveReportViewer({
                       onClick={() => setActivePaletteKey(pKey as any)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                         activePaletteKey === pKey
-                          ? "bg-violet-600 text-white shadow-md"
-                          : "bg-slate-900 text-slate-400 hover:text-white border border-slate-800"
+                          ? "bg-zinc-100 text-zinc-950 shadow-md"
+                          : "bg-[#111114] text-zinc-400 hover:text-zinc-50 border border-zinc-800"
                       }`}
                     >
                       {pVal.name}
@@ -1283,12 +1292,12 @@ export default function ExecutiveReportViewer({
 
               <div className="grid lg:grid-cols-2 gap-6">
                 {/* Feature Importance Bar Chart */}
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-4">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-violet-400" /> Feature Importance & Covariance Impact
+                    <h4 className="text-sm font-bold text-zinc-50 flex items-center gap-2">
+                      <BarChart3 className="h-4 w-4 text-zinc-200" /> Feature Importance & Covariance Impact
                     </h4>
-                    <span className="text-xs text-slate-400 font-mono">Statistical Impact %</span>
+                    <span className="text-xs text-zinc-400 font-mono">Statistical Impact %</span>
                   </div>
                   <div className="h-64 w-full pt-2">
                     <ResponsiveContainer width="100%" height="100%">
@@ -1304,12 +1313,12 @@ export default function ExecutiveReportViewer({
                 </Card>
 
                 {/* Risk & Variance Breakdown Pie Chart */}
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-4">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-zinc-50 flex items-center gap-2">
                       <PieChart className="h-4 w-4 text-emerald-400" /> Data Quality & Variance Risk Breakdown
                     </h4>
-                    <span className="text-xs text-slate-400 font-mono">Quality Index</span>
+                    <span className="text-xs text-zinc-400 font-mono">Quality Index</span>
                   </div>
                   <div className="h-64 w-full flex items-center justify-center">
                     <ResponsiveContainer width="100%" height="100%">
@@ -1327,15 +1336,15 @@ export default function ExecutiveReportViewer({
               </div>
 
               {/* 95% Bootstrap Confidence Interval Interactive Recharts Chart */}
-              <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      <BrainCircuit className="h-4 w-4 text-indigo-400" /> 95% Non-Parametric Bootstrap Confidence Interval Resampling Bounds
+                    <h4 className="text-sm font-bold text-zinc-50 flex items-center gap-2">
+                      <BrainCircuit className="h-4 w-4 text-zinc-200" /> 95% Non-Parametric Bootstrap Confidence Interval Resampling Bounds
                     </h4>
-                    <p className="text-xs text-slate-400 mt-0.5">1,000 bootstrap iterations showing lower 2.5% bound, mean point estimate, and upper 97.5% bound</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">1,000 bootstrap iterations showing lower 2.5% bound, mean point estimate, and upper 97.5% bound</p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700">
                     Resampling Stable
                   </span>
                 </div>
@@ -1362,24 +1371,24 @@ export default function ExecutiveReportViewer({
           {activeTab === "statistical_rigor" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               <div className="grid sm:grid-cols-2 gap-4">
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-2">
-                  <span className="text-xs font-bold text-violet-400 uppercase tracking-wider block">Pass 1: Z-Score Outlier Verification</span>
-                  <p className="text-sm text-slate-300 leading-relaxed">{statisticalRigor.z_score_verdict || "Standard Z-score and Modified Z-score (MAD) verification completed."}</p>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-2">
+                  <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">Pass 1: Z-Score Outlier Verification</span>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{statisticalRigor.z_score_verdict || "Standard Z-score and Modified Z-score (MAD) verification completed."}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-2">
-                  <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider block">Pass 2: 95% Bootstrap Confidence Bounds</span>
-                  <p className="text-sm text-slate-300 leading-relaxed">{statisticalRigor.bootstrap_confidence_intervals_summary || "1,000 non-parametric bootstrap iterations confirmed statistical stability."}</p>
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-2">
+                  <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">Pass 2: 95% Bootstrap Confidence Bounds</span>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{statisticalRigor.bootstrap_confidence_intervals_summary || "1,000 non-parametric bootstrap iterations confirmed statistical stability."}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-2">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-2">
                   <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">Pass 3: Null Distribution & Missingness Audit</span>
-                  <p className="text-sm text-slate-300 leading-relaxed">{statisticalRigor.null_distribution_verdict || "Missingness mechanism verified as MCAR with zero non-random null bias."}</p>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{statisticalRigor.null_distribution_verdict || "Missingness mechanism verified as MCAR with zero non-random null bias."}</p>
                 </Card>
 
-                <Card className="bg-slate-950/60 border-slate-800 p-5 rounded-2xl space-y-2">
+                <Card className="bg-[#09090b]/60 border-zinc-800 p-5 rounded-2xl space-y-2">
                   <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block">Pass 4: Sanity & Calibration Check</span>
-                  <p className="text-sm text-slate-300 leading-relaxed">{statisticalRigor.score_calibration_verdict || "Zero uncalibrated static metrics or artificial score inflation detected."}</p>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{statisticalRigor.score_calibration_verdict || "Zero uncalibrated static metrics or artificial score inflation detected."}</p>
                 </Card>
               </div>
             </motion.div>
@@ -1388,35 +1397,35 @@ export default function ExecutiveReportViewer({
           {/* TAB 6: MULTI-AGENT COMMITTEE CONSENSUS */}
           {activeTab === "multi_agent" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
-                    <Bot className="h-5 w-5 text-indigo-400" /> Expert Committee Consensus
+                  <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                    <Bot className="h-5 w-5 text-zinc-200" /> Expert Committee Consensus
                   </h4>
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700">
                     Consensus Score: {multiAgent.consensus_score || 98}%
                   </span>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4 pt-2">
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
                     <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">Data Engineer Perspective</span>
-                    <p className="text-xs text-slate-300 leading-relaxed">{multiAgent.data_engineer_perspective || "ETL pipeline verified."}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{multiAgent.data_engineer_perspective || "ETL pipeline verified."}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                    <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider block">Senior Statistician Perspective</span>
-                    <p className="text-xs text-slate-300 leading-relaxed">{multiAgent.statistician_perspective || "Parametric distributions confirmed."}</p>
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
+                    <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">Senior Statistician Perspective</span>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{multiAgent.statistician_perspective || "Parametric distributions confirmed."}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                    <span className="text-xs font-bold text-violet-400 uppercase tracking-wider block">ML Architect Perspective</span>
-                    <p className="text-xs text-slate-300 leading-relaxed">{multiAgent.ml_architect_perspective || "Gradient boosting algorithms recommended."}</p>
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
+                    <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">ML Architect Perspective</span>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{multiAgent.ml_architect_perspective || "Gradient boosting algorithms recommended."}</p>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="p-4 rounded-xl bg-[#111114] border border-zinc-800 space-y-2">
                     <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block">Business Operations Principal</span>
-                    <p className="text-xs text-slate-300 leading-relaxed">{multiAgent.business_analyst_perspective || "High strategic leverage."}</p>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{multiAgent.business_analyst_perspective || "High strategic leverage."}</p>
                   </div>
                 </div>
               </Card>
@@ -1426,9 +1435,9 @@ export default function ExecutiveReportViewer({
           {/* TAB 7: ML BENCHMARKS */}
           {activeTab === "ml_roadmap" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
-                <h4 className="text-base font-bold text-white flex items-center gap-2">
-                  <Cpu className="h-5 w-5 text-violet-400" /> Machine Learning Production Suitability
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
+                <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
+                  <Cpu className="h-5 w-5 text-zinc-200" /> Machine Learning Production Suitability
                 </h4>
 
                 <div className="h-56 w-full pt-2">
@@ -1444,8 +1453,8 @@ export default function ExecutiveReportViewer({
                 </div>
 
                 <div className="overflow-x-auto pt-2">
-                  <table className="w-full text-left text-xs text-slate-300">
-                    <thead className="bg-slate-900 text-slate-400 font-mono uppercase text-[10px] border-b border-slate-800">
+                  <table className="w-full text-left text-xs text-zinc-300">
+                    <thead className="bg-[#111114] text-zinc-400 font-mono uppercase text-[10px] border-b border-zinc-800">
                       <tr>
                         <th className="p-3">Algorithm</th>
                         <th className="p-3">Suitability</th>
@@ -1453,17 +1462,17 @@ export default function ExecutiveReportViewer({
                         <th className="p-3">Target Metric Benchmark</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-zinc-800">
                       {mlRecommendations.map((ml: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-900/50">
-                          <td className="p-3 font-bold text-white">{ml.algorithm}</td>
+                        <tr key={idx} className="hover:bg-[#111114]">
+                          <td className="p-3 font-bold text-zinc-50">{ml.algorithm}</td>
                           <td className="p-3">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                               {ml.suitability}
                             </span>
                           </td>
-                          <td className="p-3 text-slate-400">{ml.ideal_for}</td>
-                          <td className="p-3 font-mono text-violet-400">{ml.target_metric}</td>
+                          <td className="p-3 text-zinc-400">{ml.ideal_for}</td>
+                          <td className="p-3 font-mono text-zinc-200">{ml.target_metric}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1476,31 +1485,31 @@ export default function ExecutiveReportViewer({
           {/* TAB 8: STRATEGIC ACTION ROADMAP */}
           {activeTab === "action_roadmap" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <Card className="bg-slate-950/60 border-slate-800 p-6 rounded-2xl space-y-4">
+              <Card className="bg-[#09090b]/60 border-zinc-800 p-6 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
+                  <h4 className="text-base font-bold text-zinc-50 flex items-center gap-2">
                     <TrendingUp className="h-5 w-5 text-emerald-400" /> Strategic Action Roadmap & ROI Focus
                   </h4>
-                  <span className="text-xs text-slate-400">Click status to toggle board approvals</span>
+                  <span className="text-xs text-zinc-400">Click status to toggle board approvals</span>
                 </div>
 
                 <div className="grid gap-3">
                   {strategicActions.map((act: any, idx: number) => {
                     const status = actionStatuses[idx] || "In Review";
                     return (
-                      <div key={idx} className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div key={idx} className="p-4 rounded-xl bg-[#111114] border border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              act.priority === "High" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-indigo-500/20 text-indigo-300"
+                              act.priority === "High" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-zinc-800/80 text-zinc-200"
                             }`}>
                               {act.priority} Priority
                             </span>
-                            <span className="text-xs font-mono text-slate-500">{act.category}</span>
+                            <span className="text-xs font-mono text-zinc-500">{act.category}</span>
                           </div>
-                          <p className="text-sm font-bold text-white">{act.action}</p>
-                          <div className="text-xs text-slate-400 flex items-center gap-3">
-                            <span>Timeline: <strong className="text-slate-200">{act.timeline}</strong></span>
+                          <p className="text-sm font-bold text-zinc-50">{act.action}</p>
+                          <div className="text-xs text-zinc-400 flex items-center gap-3">
+                            <span>Timeline: <strong className="text-zinc-200">{act.timeline}</strong></span>
                             <span>Expected ROI: <strong className="text-emerald-400">{act.ROI}</strong></span>
                           </div>
                         </div>
@@ -1512,8 +1521,8 @@ export default function ExecutiveReportViewer({
                               onClick={() => handleActionStatusChange(idx, s)}
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
                                 status === s
-                                  ? s === "Approved" ? "bg-emerald-600 text-white shadow-md" : s === "In Review" ? "bg-amber-600 text-white shadow-md" : "bg-slate-700 text-slate-200"
-                                  : "bg-slate-950 text-slate-400 hover:text-white border border-slate-800"
+                                  ? s === "Approved" ? "bg-emerald-600 text-white shadow-md" : s === "In Review" ? "bg-amber-600 text-white shadow-md" : "bg-zinc-700 text-zinc-200"
+                                  : "bg-[#09090b] text-zinc-400 hover:text-zinc-50 border border-zinc-800"
                               }`}
                             >
                               {s}
@@ -1531,24 +1540,24 @@ export default function ExecutiveReportViewer({
           {/* TAB 9: BOARD PRESENTATION DECK */}
           {activeTab === "presentation_deck" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <Card className="bg-slate-950/90 border-amber-500/30 p-8 rounded-2xl space-y-6 min-h-[420px] flex flex-col justify-between shadow-2xl relative overflow-hidden">
+              <Card className="bg-[#09090b]/90 border-amber-500/30 p-8 rounded-2xl space-y-6 min-h-[420px] flex flex-col justify-between shadow-2xl relative overflow-hidden">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-extrabold text-amber-400 uppercase tracking-widest flex items-center gap-1.5">
                         <Presentation className="h-4 w-4" /> Board Slide {currentSlideIndex + 1} of {slides.length}
                       </span>
-                      <span className="text-xs font-mono text-slate-500">| {datasetName}</span>
+                      <span className="text-xs font-mono text-zinc-500">| {datasetName}</span>
                     </div>
                     <Button
                       onClick={() => setIsPptModalOpen(true)}
-                      className="bg-gradient-to-r from-amber-600 to-violet-600 hover:from-amber-500 hover:to-violet-500 text-white rounded-xl text-xs font-bold gap-1.5 h-8 px-3.5 shadow-lg shadow-amber-600/20"
+                      className="bg-gradient-to-r from-amber-600 to-violet-600 hover:from-amber-500 hover:to-violet-500 text-zinc-50 rounded-xl text-xs font-bold gap-1.5 h-8 px-3.5 shadow-lg shadow-amber-600/20"
                     >
                       <Download className="h-3.5 w-3.5" /> Download Full PPTX Deck (12 Slides)
                     </Button>
                   </div>
 
-                  <h3 className="text-2xl font-black text-white">{slides[currentSlideIndex].title}</h3>
+                  <h3 className="text-2xl font-black text-zinc-50">{slides[currentSlideIndex].title}</h3>
                   <p className="text-xs text-amber-300 font-medium">{slides[currentSlideIndex].subtitle}</p>
                 </div>
 
@@ -1556,12 +1565,12 @@ export default function ExecutiveReportViewer({
                   {slides[currentSlideIndex].content}
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-800 pt-4">
+                <div className="flex items-center justify-between border-t border-zinc-800 pt-4">
                   <Button
                     onClick={() => setCurrentSlideIndex(Math.max(0, currentSlideIndex - 1))}
                     disabled={currentSlideIndex === 0}
                     variant="outline"
-                    className="border-slate-800 hover:bg-slate-800 text-slate-300 rounded-xl text-xs font-bold gap-1"
+                    className="border-zinc-800 hover:bg-zinc-800 text-zinc-300 rounded-xl text-xs font-bold gap-1"
                   >
                     <ChevronLeft className="h-4 w-4" /> Previous Slide
                   </Button>
@@ -1572,7 +1581,7 @@ export default function ExecutiveReportViewer({
                         key={idx}
                         onClick={() => setCurrentSlideIndex(idx)}
                         className={`h-2 rounded-full transition-all ${
-                          currentSlideIndex === idx ? "w-6 bg-amber-500" : "w-2 bg-slate-800 hover:bg-slate-700"
+                          currentSlideIndex === idx ? "w-6 bg-amber-500" : "w-2 bg-zinc-800 hover:bg-zinc-700"
                         }`}
                       />
                     ))}

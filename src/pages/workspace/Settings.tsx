@@ -5,14 +5,14 @@ import {
   BarChart2, Zap, Sparkles, Download, Lock, CheckCircle2, AlertTriangle,
   FileText, Database, LayoutDashboard, Activity, Clock, HelpCircle,
   Search, Server, MessageSquare, ExternalLink, Fingerprint, RefreshCw, Trash2,
-  Sun, Moon, Laptop, Monitor
+  Sun, Moon, Laptop, Monitor, Copy, X, LogOut
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/authStore";
 import { supabase } from "@/lib/supabase";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { createNotification } from "@/lib/notifications";
 import { getAiUsageCount, getQuotaLimit } from "@/lib/telemetry";
@@ -57,7 +57,8 @@ const TAB_ALIASES: Record<string, string> = {
 };
 
 export default function WorkspaceSettings() {
-  const { user, session } = useAuthStore();
+  const { user, session, signOut } = useAuthStore();
+  const navigate = useNavigate();
   const { theme, setTheme, resolvedTheme, systemTheme, isSystem, hasManualOverride, resetToSystem } = useTheme();
   const token = session?.access_token;
   const initials = user?.email?.substring(0, 2).toUpperCase() || 'U';
@@ -66,7 +67,10 @@ export default function WorkspaceSettings() {
   const [tabSearchQuery, setTabSearchQuery] = useState("");
   const [, setProfile] = useState<any>(null);
   const [aiUsageCount, setAiUsageCount] = useState<number>(() => getAiUsageCount());
-  const [ssoProvider, setSsoProvider] = useState<"none" | "okta" | "entra">("okta");
+  const [ssoProvider, setSsoProvider] = useState<"none" | "okta" | "entra">("none");
+  const [diagTelemetry, setDiagTelemetry] = useState(true);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
+  const [isSubmittingUpgrade, setIsSubmittingUpgrade] = useState(false);
 
   useEffect(() => {
     const syncUsage = () => setAiUsageCount(getAiUsageCount());
@@ -127,12 +131,32 @@ export default function WorkspaceSettings() {
   const [datasetCount, setDatasetCount] = useState(0);
   const [isRecalculatingStorage, setIsRecalculatingStorage] = useState(false);
 
-  // Dynamic Session Listings
-  const [sessions, setSessions] = useState<any[]>([
-    { id: "sess-curr", device: "Chrome macOS (Primary Cluster)", ip: "34.34.244.19", location: "Bengaluru, IN", current: true, time: "Active Now" },
-    { id: "sess-1", device: "Safari iOS (iPhone 15 Pro Max)", ip: "172.56.21.90", location: "Mumbai, IN", current: false, time: "2 hours ago" },
-    { id: "sess-2", device: "Firefox Linux (Ubuntu 24.04)", ip: "84.120.45.12", location: "Frankfurt, DE", current: false, time: "1 day ago" }
-  ]);
+  // Real current session metadata derived from active browser & auth session
+  const currentBrowserLabel = useMemo(() => {
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+    let browser = "Web Browser";
+    if (ua.includes("Edg/")) browser = "Microsoft Edge";
+    else if (ua.includes("Chrome/")) browser = "Google Chrome";
+    else if (ua.includes("Firefox/")) browser = "Mozilla Firefox";
+    else if (ua.includes("Safari/")) browser = "Safari";
+
+    let osName = "Unknown OS";
+    if (ua.includes("Mac OS X")) osName = "macOS";
+    else if (ua.includes("Windows")) osName = "Windows";
+    else if (ua.includes("Linux")) osName = "Linux";
+    else if (ua.includes("iPhone") || ua.includes("iPad")) osName = "iOS";
+    else if (ua.includes("Android")) osName = "Android";
+
+    return `${browser} on ${osName}`;
+  }, []);
+
+  const authProviderName = useMemo(() => {
+    const prov = (user as any)?.app_metadata?.provider || (token?.startsWith("vx_sess_") ? "local" : "email");
+    if (prov === "local") return "Local Server Session";
+    if (prov === "google") return "Google OAuth";
+    if (prov === "github") return "GitHub OAuth";
+    return "Email & Password";
+  }, [user, token]);
 
   // Notifications Toggles
   const [notifCritical, setNotifCritical] = useState(true);
@@ -141,40 +165,48 @@ export default function WorkspaceSettings() {
 
   // Language & Timezone
   const [displayLanguage, setDisplayLanguage] = useState("en");
-  const [displayTimezone, setDisplayTimezone] = useState("Asia/Kolkata");
-
-  // Active Plan Level
-  const [userPlan, setUserPlan] = useState("Enterprise Pro");
-
-  // Invoices history
-  const [invoices] = useState<any[]>([
-    { id: "VVX-2026-7829", date: "2026-08-01", description: "Enterprise Pro Monthly Charge", amount: "₹1,499.00 INR", status: "Paid" },
-    { id: "VVX-2026-6910", date: "2026-07-01", description: "Enterprise Pro Monthly Charge", amount: "₹1,499.00 INR", status: "Paid" },
-    { id: "VVX-2026-5811", date: "2026-06-01", description: "Pro Sandbox Trial Period", amount: "₹0.00 INR", status: "Free" }
-  ]);
-
-  // Connected Accounts Integration
-  const [connectedAccounts, setConnectedAccounts] = useState<any[]>([
-    { id: "google", name: "Google Accounts Verification", email: "", connected: true },
-    { id: "github", name: "GitHub OAuth Access", email: "", connected: false },
-    { id: "slack", name: "Slack Real-Time Chat Workspace Sync", email: "workspace.slack.com", connected: true }
-  ]);
-
-  // Sync google email and user plan
-  useEffect(() => {
-    if (user?.email) {
-      setConnectedAccounts(prev => prev.map(a => a.id === "google" ? { ...a, email: user.email! } : a));
+  const [displayTimezone, setDisplayTimezone] = useState(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
     }
-    
-    if (user) {
-      supabase.from('users').select('plan').eq('id', user.id).maybeSingle()
-        .then(({ data }) => {
-          if (data?.plan) {
-            setUserPlan(data.plan.charAt(0).toUpperCase() + data.plan.slice(1));
-          }
+  });
+
+  // Active Plan Level & Real Billing Data
+  const [userPlan, setUserPlan] = useState("Free");
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [upgradeRequests, setUpgradeRequests] = useState<any[]>([]);
+
+  // Real Connected Auth Identities derived from authenticated user
+  const connectedIdentities = useMemo(() => {
+    const list: { id: string; provider: string; identifier: string; connected: boolean }[] = [];
+    const identities = Array.isArray((user as any)?.identities) ? (user as any).identities : [];
+    const providers: string[] = Array.isArray((user as any)?.app_metadata?.providers)
+      ? (user as any).app_metadata.providers
+      : [(user as any)?.app_metadata?.provider || (token?.startsWith("vx_sess_") ? "local" : "email")];
+
+    if (identities.length > 0) {
+      identities.forEach((ident: any, idx: number) => {
+        list.push({
+          id: ident.id || `${ident.provider}-${idx}`,
+          provider: String(ident.provider || "email").toUpperCase(),
+          identifier: ident.identity_data?.email || user?.email || "Authenticated",
+          connected: true
         });
+      });
+    } else if (user) {
+      providers.forEach((p, idx) => {
+        list.push({
+          id: `${p}-${idx}`,
+          provider: p === "local" ? "Local Account" : p.charAt(0).toUpperCase() + p.slice(1),
+          identifier: user.email || "Authenticated",
+          connected: true
+        });
+      });
     }
-  }, [user]);
+    return list;
+  }, [user, token]);
 
   // Parse tab search parameter
   const [searchParams, setSearchParams] = useSearchParams();
@@ -190,125 +222,171 @@ export default function WorkspaceSettings() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Load profile, database values, and logs
+  // Load profile, database values, billing, API keys, and logs
   useEffect(() => {
     if (user) {
       loadProfileData();
       loadSettingsData();
       loadApiKeys();
+      loadBillingData();
       loadAuditLogs();
       loadStorageStats();
     }
-  }, [user]);
+  }, [user, token]);
 
-  const handleRevokeSession = async (sessId: string) => {
-    setSessions(prev => prev.filter(s => s.id !== sessId));
-    toast.success("Authentication session terminated!");
-    if (user) {
-      await supabase.from('audit_logs').insert({
-        user_id: user.id,
-        action: "Session Terminated",
-        metadata: { session_id: sessId }
-      });
-      loadAuditLogs();
-    }
-  };
-
-  const handleToggleAccount = (id: string) => {
-    setConnectedAccounts(prev => prev.map(a => {
-      if (a.id === id) {
-        const nextState = !a.connected;
-        toast.success(`${a.name} ${nextState ? 'Connected Successfully' : 'Disconnected'}`);
-        return { ...a, connected: nextState };
+  const handleRefreshSession = async () => {
+    try {
+      if (token?.startsWith("vx_sess_")) {
+        const res = await fetch("/api/v1/auth/me", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error("Session expired. Please sign in again.");
+        toast.success("Active server session verified.");
+      } else {
+        const { error } = await supabase.auth.refreshSession();
+        if (error) throw error;
+        toast.success("Authentication session refreshed.");
       }
-      return a;
-    }));
+    } catch (err: any) {
+      toast.error(err?.message || "Unable to refresh session.");
+    }
   };
 
-  const handleRecalculateStorage = () => {
+  const handleSignOutCurrent = async () => {
+    await signOut();
+    navigate("/login");
+  };
+
+  const handleRecalculateStorage = async () => {
     setIsRecalculatingStorage(true);
-    toast.loading("Querying live file sizes inside database storage...");
-    setTimeout(() => {
+    try {
+      await loadStorageStats();
+      toast.success("Storage usage synchronized from database.");
+    } finally {
       setIsRecalculatingStorage(false);
-      loadStorageStats();
-      toast.dismiss();
-      toast.success("Storage cache synchronized successfully!");
-    }, 1000);
+    }
   };
 
   const handleDownloadInvoice = (inv: any) => {
-    toast.info(`Generating Tax Invoice statement for #${inv.id}...`);
-    setTimeout(() => {
-      const doc = `
-=========================================
-VIVEXA PLATFORMS - TAX INVOICE & RECEIPT
-=========================================
-Invoice Ref:   ${inv.id}
-Date:          ${inv.date}
-Client Name:   ${fullName || user?.email || "Valued Customer"}
-Company:       ${company || "Enterprise Customer"}
-Plan Tier:     ${userPlan}
-
-Description:   ${inv.description}
-Total Charged: ${inv.amount}
-Payment Mode:  Credit Card (Autopay)
-Status:        ${inv.status}
-=========================================
-Thank you for scaling with Vivexa!
-      `;
-      const blob = new Blob([doc.trim()], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Vivexa_Invoice_${inv.id}.txt`;
-      a.click();
-      toast.success(`Invoice ${inv.id} downloaded successfully!`);
-    }, 800);
+    const doc = [
+      "=========================================",
+      "VIVEXA PLATFORMS - BILLING STATEMENT",
+      "=========================================",
+      `Reference:     ${inv.id}`,
+      `Date:          ${inv.date || inv.created_at || "N/A"}`,
+      `Account:       ${fullName || user?.email || "Account Holder"}`,
+      `Company:       ${company || "N/A"}`,
+      `Plan Tier:     ${userPlan}`,
+      `Description:   ${inv.description || "Subscription"}`,
+      `Amount:        ${inv.amount || "—"}`,
+      `Status:        ${inv.status || "Recorded"}`,
+      "========================================="
+    ].join("\n");
+    const blob = new Blob([doc], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Vivexa_Statement_${inv.id}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Statement ${inv.id} downloaded.`);
   };
 
-  const handleUpgradePlan = async (planName: string) => {
-    if (!user) return;
+  async function loadBillingData() {
+    if (!token) return;
     try {
-      const lowercasePlan = planName.toLowerCase();
-      const { error } = await supabase.from('users').update({ plan: lowercasePlan }).eq('id', user.id);
-      if (error) throw error;
-      
-      setUserPlan(planName);
-      toast.success(`Plan upgraded to ${planName}!`);
-      
-      await supabase.from('audit_logs').insert({
-        user_id: user.id,
-        action: `Subscription Upgraded`,
-        metadata: { new_plan: planName }
+      const res = await fetch("/api/v1/user/billing", {
+        headers: { Authorization: `Bearer ${token}` }
       });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json?.success && json.data) {
+        if (json.data.current_plan) setUserPlan(json.data.current_plan);
+        setUpgradeRequests(Array.isArray(json.data.upgrade_requests) ? json.data.upgrade_requests : []);
+        setInvoices(Array.isArray(json.data.invoices) ? json.data.invoices : []);
+      }
+    } catch (err) {
+      console.warn("Billing load note:", err);
+    }
+  }
+
+  const handleUpgradePlan = async (planName: string) => {
+    if (!user || !token) {
+      toast.error("Please sign in to submit a plan upgrade request.");
+      return;
+    }
+    setIsSubmittingUpgrade(true);
+    try {
+      const res = await fetch("/api/v1/user/upgrade-request", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ requested_plan: planName })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.meta?.error || json?.error || "Failed to submit upgrade request.");
+      }
+
+      toast.success(`Upgrade request for ${planName} submitted for admin review.`);
+      await loadBillingData();
       loadAuditLogs();
     } catch (err: any) {
-      toast.error(err.message || "Failed to update subscription");
+      toast.error(err.message || "Failed to submit upgrade request.");
+    } finally {
+      setIsSubmittingUpgrade(false);
     }
   };
 
   const handleUpdatePassword = async () => {
-    if (!newPassword) {
-      toast.error("Please enter a new password.");
+    if (!newPassword || newPassword.length < 8) {
+      toast.error("New password must be at least 8 characters long.");
       return;
     }
-    
+
     setIsSaving(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw error;
-      
-      toast.success("Security credentials updated successfully.");
+      if (token?.startsWith("vx_sess_")) {
+        if (!currPassword) {
+          toast.error("Please enter your current password.");
+          setIsSaving(false);
+          return;
+        }
+        const res = await fetch("/api/v1/auth/change-password", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ currentPassword: currPassword, newPassword })
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || "Failed to update password.");
+        }
+      } else {
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+      }
+
+      toast.success("Password updated successfully.");
       setCurrPassword("");
       setNewPassword("");
-      
+
       if (user) {
-        await supabase.from('audit_logs').insert({
-          user_id: user.id,
-          action: "Password Updated",
-          metadata: { timestamp: new Date().toISOString() }
-        });
-        loadAuditLogs();
+        try {
+          await supabase.from("audit_logs").insert({
+            user_id: user.id,
+            action: "Password Updated",
+            resource_type: "auth",
+            payload: { timestamp: new Date().toISOString() }
+          });
+          loadAuditLogs();
+        } catch {
+          // ignore optional audit failure
+        }
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update credentials.");
@@ -319,26 +397,55 @@ Thank you for scaling with Vivexa!
 
   async function loadSettingsData() {
     try {
-      const { data, error } = await supabase.from('settings').select('*').eq('user_id', user?.id).maybeSingle();
-      if (!error && data) {
-        if (data.theme) {
-          setTheme(data.theme as any);
-        }
-        
-        if (data.preferences) {
-          if (data.preferences.aiModel) setAiModel(data.preferences.aiModel);
-          if (data.preferences.creativity) setCreativity(data.preferences.creativity);
-          if (data.preferences.autoSql !== undefined) setAutoSql(data.preferences.autoSql);
-          if (data.preferences.workspaceName) setWorkspaceName(data.preferences.workspaceName);
-          if (data.preferences.workspaceRegion) setWorkspaceRegion(data.preferences.workspaceRegion);
-          if (data.preferences.twoFactorEnabled !== undefined) setTwoFactorEnabled(data.preferences.twoFactorEnabled);
-          if (data.preferences.notifCritical !== undefined) setNotifCritical(data.preferences.notifCritical);
-          if (data.preferences.notifWeekly !== undefined) setNotifWeekly(data.preferences.notifWeekly);
-          if (data.preferences.notifSystem !== undefined) setNotifSystem(data.preferences.notifSystem);
-          if (data.preferences.displayLanguage) setDisplayLanguage(data.preferences.displayLanguage);
-          if (data.preferences.displayTimezone) setDisplayTimezone(data.preferences.displayTimezone);
+      let mergedTheme: string | null = null;
+      let mergedPrefs: Record<string, any> = {};
+
+      if (token) {
+        try {
+          const res = await fetch("/api/v1/user/settings", {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.success && json.data) {
+              if (json.data.theme) mergedTheme = json.data.theme;
+              if (json.data.preferences) mergedPrefs = { ...mergedPrefs, ...json.data.preferences };
+              if (json.data.plan) setUserPlan(json.data.plan);
+            }
+          }
+        } catch {
+          // continue to Supabase fallback
         }
       }
+
+      try {
+        const { data, error } = await supabase.from("settings").select("*").eq("user_id", user?.id).maybeSingle();
+        if (!error && data) {
+          if (!mergedTheme && data.theme) mergedTheme = data.theme;
+          if (data.preferences) mergedPrefs = { ...data.preferences, ...mergedPrefs };
+        }
+      } catch {
+        // ServerStateStore already populated mergedPrefs
+      }
+
+      if (mergedTheme && (mergedTheme === "dark" || mergedTheme === "light" || mergedTheme === "system")) {
+        setTheme(mergedTheme as any);
+      }
+      if (mergedPrefs.aiModel) setAiModel(mergedPrefs.aiModel);
+      if (mergedPrefs.creativity) setCreativity(mergedPrefs.creativity);
+      if (mergedPrefs.autoSql !== undefined) setAutoSql(Boolean(mergedPrefs.autoSql));
+      if (mergedPrefs.workspaceName) setWorkspaceName(mergedPrefs.workspaceName);
+      if (mergedPrefs.workspaceRegion) setWorkspaceRegion(mergedPrefs.workspaceRegion);
+      if (mergedPrefs.twoFactorEnabled !== undefined) setTwoFactorEnabled(Boolean(mergedPrefs.twoFactorEnabled));
+      if (mergedPrefs.ssoProvider === "none" || mergedPrefs.ssoProvider === "okta" || mergedPrefs.ssoProvider === "entra") {
+        setSsoProvider(mergedPrefs.ssoProvider);
+      }
+      if (mergedPrefs.diagTelemetry !== undefined) setDiagTelemetry(Boolean(mergedPrefs.diagTelemetry));
+      if (mergedPrefs.notifCritical !== undefined) setNotifCritical(Boolean(mergedPrefs.notifCritical));
+      if (mergedPrefs.notifWeekly !== undefined) setNotifWeekly(Boolean(mergedPrefs.notifWeekly));
+      if (mergedPrefs.notifSystem !== undefined) setNotifSystem(Boolean(mergedPrefs.notifSystem));
+      if (mergedPrefs.displayLanguage) setDisplayLanguage(mergedPrefs.displayLanguage);
+      if (mergedPrefs.displayTimezone) setDisplayTimezone(mergedPrefs.displayTimezone);
     } catch (err) {
       console.error("Failed to load settings", err);
     }
@@ -347,20 +454,29 @@ Thank you for scaling with Vivexa!
   const saveSetting = async (key: string, value: any) => {
     if (!user) return;
     try {
-      const { data: curr } = await supabase.from('settings').select('*').eq('user_id', user.id).maybeSingle();
+      if (token) {
+        const body = key === "theme" ? { theme: value } : { preferences: { [key]: value } };
+        await fetch("/api/v1/user/settings", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify(body)
+        });
+      }
+
+      const { data: curr } = await supabase.from("settings").select("*").eq("user_id", user.id).maybeSingle();
       const prefs = curr?.preferences || {};
-      
-      let updates: any = {
+      const updates: any = {
         user_id: user.id,
         preferences: { ...prefs, [key]: value },
         updated_at: new Date().toISOString()
       };
-      
-      if (key === 'theme') {
-         updates.theme = value;
+      if (key === "theme") {
+        updates.theme = value;
       }
-      
-      await supabase.from('settings').upsert(updates, { onConflict: 'user_id' });
+      await supabase.from("settings").upsert(updates, { onConflict: "user_id" });
     } catch (err) {
       console.error("Error saving setting", err);
     }
@@ -368,49 +484,76 @@ Thank you for scaling with Vivexa!
 
   async function loadProfileData() {
     try {
-      const [profileRes, settingsRes] = await Promise.all([
-        supabase.from('profiles').select('*').eq('user_id', user?.id).maybeSingle(),
-        supabase.from('settings').select('*').eq('user_id', user?.id).maybeSingle()
-      ]);
-
-      const data = profileRes.data;
-      const settingsData = settingsRes.data;
-      const prefs = settingsData?.preferences || {};
-
-      if (!profileRes.error && data) {
-        setProfile(data);
-        setFullName(data.full_name || (user?.user_metadata?.first_name ? `${user.user_metadata.first_name} ${user.user_metadata.last_name || ''}`.trim() : ""));
-        setUsername(prefs.username || user?.email?.split('@')[0] || "");
-        setCompany(data.company || user?.user_metadata?.company || "");
-        setRole(data.role || "");
-        setDepartment(prefs.department || "");
-        setDesignation(prefs.designation || "");
-        setBio(data.bio || "");
-        setLocation(prefs.location || "");
-        setPhone(prefs.phone || data.phone || "");
-        setWebsite(prefs.website || data.website || "");
-        setPortfolio(prefs.portfolio || data.portfolio || "");
-        setAvatarUrl(data.avatar_url || "");
-      } else {
-        if (user?.user_metadata?.first_name) {
-          setFullName(`${user.user_metadata.first_name} ${user.user_metadata.last_name || ''}`.trim());
-        }
-        if (user?.user_metadata?.company) {
-          setCompany(user.user_metadata.company);
-        }
-        if (user?.email) {
-          setUsername(user.email.split('@')[0]);
+      let serverProfile: any = null;
+      let serverPrefs: Record<string, any> = {};
+      if (token) {
+        try {
+          const res = await fetch("/api/v1/user/settings", {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.success && json.data) {
+              serverProfile = json.data.profile || null;
+              serverPrefs = json.data.preferences || {};
+            }
+          }
+        } catch {
+          // fallback to supabase
         }
       }
+
+      let dbProfile: any = null;
+      let dbPrefs: Record<string, any> = {};
+      try {
+        const [profileRes, settingsRes] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", user?.id).maybeSingle(),
+          supabase.from("settings").select("*").eq("user_id", user?.id).maybeSingle()
+        ]);
+        dbProfile = profileRes.data || null;
+        dbPrefs = settingsRes.data?.preferences || {};
+      } catch {
+        // ignore
+      }
+
+      const merged = { ...(dbProfile || {}), ...(serverProfile || {}) };
+      const prefs = { ...dbPrefs, ...serverPrefs };
+
+      setProfile(merged);
+      const fallbackName = user?.user_metadata?.full_name ||
+        (user?.user_metadata?.first_name ? `${user.user_metadata.first_name} ${user.user_metadata.last_name || ""}`.trim() : "");
+      setFullName(merged.full_name || fallbackName);
+      setUsername(merged.username || prefs.username || user?.email?.split("@")[0] || "");
+      setCompany(merged.company || user?.user_metadata?.company || "");
+      setRole(merged.role || user?.user_metadata?.role || "");
+      setDepartment(merged.department || prefs.department || "");
+      setDesignation(merged.designation || prefs.designation || "");
+      setBio(merged.bio || "");
+      setLocation(merged.location || prefs.location || "");
+      setPhone(merged.phone || prefs.phone || "");
+      setWebsite(merged.website || prefs.website || "");
+      setPortfolio(merged.portfolio || prefs.portfolio || "");
+      setAvatarUrl(merged.avatar_url || user?.user_metadata?.avatar_url || "");
     } catch (err) {
       console.error(err);
     }
   }
 
   async function loadApiKeys() {
+    if (!token) return;
     setIsApiKeysLoading(true);
     try {
-      const { data, error } = await supabase.from('api_keys').select('*').eq('user_id', user?.id).order('created_at', { ascending: false });
+      const res = await fetch("/api/v1/keys", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          setApiKeys(json.data);
+          return;
+        }
+      }
+      const { data, error } = await supabase.from("api_keys").select("*").eq("user_id", user?.id).order("created_at", { ascending: false });
       if (!error && data) {
         setApiKeys(data);
       }
@@ -490,41 +633,70 @@ Thank you for scaling with Vivexa!
     if (!user) return;
     setIsSaving(true);
     try {
-      const profileUpdates = {
-        user_id: user.id,
+      const profilePayload = {
         full_name: fullName,
+        username,
         company,
+        department,
         role,
+        designation,
+        phone,
+        location,
+        website,
+        portfolio,
         bio,
-        avatar_url: avatarUrl,
-        updated_at: new Date().toISOString()
+        avatar_url: avatarUrl
       };
 
-      try {
-        const { error: profileError } = await supabase.from('profiles').upsert(profileUpdates, { onConflict: 'user_id' });
-        if (profileError) console.warn("Could not save to Supabase, continuing locally", profileError);
-      } catch (e) {
-        console.warn("Could not save to Supabase, continuing locally", e);
+      // Primary persistence via authenticated server endpoint
+      if (token) {
+        const res = await fetch("/api/v1/user/settings", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            profile: profilePayload,
+            preferences: {
+              username,
+              department,
+              designation,
+              location,
+              phone,
+              website,
+              portfolio
+            }
+          })
+        });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j?.meta?.error || j?.error || "Failed to persist profile.");
+        }
       }
-      
-      await saveSetting('username', username);
-      await saveSetting('department', department);
-      await saveSetting('designation', designation);
-      await saveSetting('location', location);
-      await saveSetting('phone', phone);
-      await saveSetting('website', website);
-      await saveSetting('portfolio', portfolio);
 
-      // Sync Supabase Auth User Metadata
+      // Best-effort sync to Supabase profiles + auth metadata + organization profile
       try {
-        const nameParts = fullName.trim().split(' ');
-        const firstName = nameParts[0] || '';
-        const lastName = nameParts.slice(1).join(' ') || '';
+        await supabase.from("profiles").upsert({
+          id: user.id,
+          full_name: fullName,
+          company,
+          role,
+          bio,
+          avatar_url: avatarUrl,
+          updated_at: new Date().toISOString()
+        });
+      } catch {
+        // already persisted via server endpoint
+      }
+
+      try {
+        const nameParts = fullName.trim().split(" ");
         await supabase.auth.updateUser({
           data: {
             full_name: fullName,
-            first_name: firstName,
-            last_name: lastName,
+            first_name: nameParts[0] || "",
+            last_name: nameParts.slice(1).join(" ") || "",
             company,
             role,
             department,
@@ -532,17 +704,16 @@ Thank you for scaling with Vivexa!
             avatar_url: avatarUrl
           }
         });
-      } catch (authErr) {
-        console.warn("Auth user metadata sync note:", authErr);
+      } catch {
+        // optional in local auth mode
       }
 
-      // Sync backend organization member endpoint
       if (session?.access_token) {
         try {
-          await fetch('/api/v1/organization/members/me/profile', {
-            method: 'PATCH',
+          await fetch("/api/v1/organization/members/me/profile", {
+            method: "PATCH",
             headers: {
-              'Content-Type': 'application/json',
+              "Content-Type": "application/json",
               Authorization: `Bearer ${session.access_token}`
             },
             body: JSON.stringify({
@@ -553,8 +724,8 @@ Thank you for scaling with Vivexa!
               avatar_url: avatarUrl
             })
           });
-        } catch (serverErr) {
-          console.warn("Server organization profile sync note:", serverErr);
+        } catch {
+          // optional org sync
         }
       }
 
@@ -638,20 +809,19 @@ Thank you for scaling with Vivexa!
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ name: newKeyName })
+        body: JSON.stringify({ name: newKeyName.trim() })
       });
 
       const json = await response.json();
-      if (json.success) {
-        toast.success("Successfully generated new API Key.");
+      if (json.success && json.data) {
+        toast.success("New API key generated. Copy it below — it will not be shown again.");
         setNewKeyName("");
-        loadApiKeys();
-        
         if (json.data.plaintext_key) {
-           alert(`Your new API key is:\n\n${json.data.plaintext_key}\n\nPlease copy it now. It will not be shown again.`);
+          setNewlyCreatedKey(json.data.plaintext_key);
         }
+        await loadApiKeys();
       } else {
-        toast.error(json.error || "Failed to create key.");
+        toast.error(json?.meta?.error || json.error || "Failed to create key.");
       }
     } catch (err) {
       console.error(err);
@@ -713,22 +883,22 @@ Thank you for scaling with Vivexa!
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8">
       
       {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-zinc-800/80">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-white flex items-center gap-3">
-            <Building className="h-6 w-6 text-indigo-400 shrink-0" />
+          <h1 className="text-2xl font-extrabold tracking-tight text-zinc-50 flex items-center gap-3">
+            <Building className="h-6 w-6 text-zinc-200 shrink-0" />
             Enterprise Settings
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-zinc-400 mt-1">
             Manage your account identity, security preferences, AI models, API keys, and workspace parameters.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <Button onClick={handleBackupWorkspace} variant="outline" className="border-slate-800 bg-slate-950/40 text-xs text-slate-200 hover:bg-slate-900 rounded-xl">
-            <Download className="h-3.5 w-3.5 mr-1.5 text-indigo-400" /> Export Backup
+          <Button onClick={handleBackupWorkspace} variant="outline" className="border-zinc-800 bg-[#09090b]/40 text-xs text-zinc-200 hover:bg-[#111114] rounded-xl">
+            <Download className="h-3.5 w-3.5 mr-1.5 text-zinc-200" /> Export Backup
           </Button>
-          <Button onClick={handleSaveProfile} disabled={isSaving} className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs rounded-xl px-5">
+          <Button onClick={handleSaveProfile} disabled={isSaving} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-semibold text-xs rounded-xl px-5">
             {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null} Save Changes
           </Button>
         </div>
@@ -738,17 +908,17 @@ Thank you for scaling with Vivexa!
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         
         {/* Streamlined Navigation Sidebar */}
-        <div className="lg:col-span-1 space-y-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-800/60 backdrop-blur-xl max-h-[780px] overflow-y-auto">
+        <div className="lg:col-span-1 space-y-3 bg-[#111114] p-3 rounded-2xl border border-zinc-800/60 backdrop-blur-xl max-h-[780px] overflow-y-auto">
           
           {/* Quick Tab Search */}
           <div className="relative mb-2">
-            <Search className="h-3.5 w-3.5 text-slate-500 absolute left-3 top-2.5" />
+            <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-2.5" />
             <input
               type="text"
               placeholder="Search settings..."
               value={tabSearchQuery}
               onChange={(e) => setTabSearchQuery(e.target.value)}
-              className="w-full bg-slate-950/80 border border-slate-800/80 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+              className="w-full bg-[#09090b]/80 border border-zinc-800/80 rounded-xl pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
             />
           </div>
 
@@ -762,17 +932,17 @@ Thank you for scaling with Vivexa!
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
                     isActive
-                      ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 font-semibold"
-                      : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+                      ? "bg-zinc-100 text-zinc-950 shadow-lg font-semibold"
+                      : "text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 truncate">
-                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-slate-400"}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-zinc-50" : "text-zinc-400"}`} />
                     <span className="truncate">{tab.label}</span>
                   </div>
                   {tab.badge && (
                     <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                      isActive ? "bg-white/20 text-white" : "bg-slate-800 text-indigo-400 border border-slate-700/60"
+                      isActive ? "bg-white/20 text-zinc-50" : "bg-zinc-800 text-zinc-200 border border-zinc-700/60"
                     }`}>
                       {tab.badge}
                     </span>
@@ -783,7 +953,7 @@ Thank you for scaling with Vivexa!
           </div>
 
           {filteredTabs.length === 0 && (
-            <div className="p-4 text-center text-xs text-slate-500">
+            <div className="p-4 text-center text-xs text-zinc-500">
               No matching settings found.
             </div>
           )}
@@ -791,18 +961,18 @@ Thank you for scaling with Vivexa!
 
         {/* Settings Panel Canvas */}
         <div className="lg:col-span-3">
-          <Card className="bg-slate-900/40 border-slate-800/60 backdrop-blur-xl shadow-2xl p-6 min-h-[620px] flex flex-col justify-between">
+          <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl shadow-2xl p-6 min-h-[620px] flex flex-col justify-between">
             <div className="space-y-6">
 
               {/* OVERVIEW TAB */}
               {activeTab === "overview" && (
                 <div className="space-y-6">
-                  <div className="flex items-center justify-between pb-4 border-b border-slate-850">
+                  <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
                     <div>
-                      <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                        <LayoutDashboard className="h-5 w-5 text-indigo-400" /> Settings Overview
+                      <h2 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                        <LayoutDashboard className="h-5 w-5 text-zinc-200" /> Settings Overview
                       </h2>
-                      <p className="text-xs text-slate-400 mt-0.5">Summary of platform parameters, user identity, and active usage statistics.</p>
+                      <p className="text-xs text-zinc-400 mt-0.5">Summary of platform parameters, user identity, and active usage statistics.</p>
                     </div>
                     <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5" /> Systems Operational
@@ -810,43 +980,43 @@ Thank you for scaling with Vivexa!
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                    <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 space-y-1">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">User Account</span>
-                      <span className="font-bold text-white truncate block">{fullName || user?.email}</span>
-                      <span className="text-[10px] text-indigo-400 font-semibold">{role || 'Member'}</span>
+                    <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 space-y-1">
+                      <span className="text-[9px] uppercase font-bold text-zinc-500 block">User Account</span>
+                      <span className="font-bold text-zinc-50 truncate block">{fullName || user?.email}</span>
+                      <span className="text-[10px] text-zinc-200 font-semibold">{role || 'Member'}</span>
                     </div>
-                    <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 space-y-1">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Active Plan</span>
+                    <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 space-y-1">
+                      <span className="text-[9px] uppercase font-bold text-zinc-500 block">Active Plan</span>
                       <span className="font-bold text-amber-400 block">{userPlan}</span>
-                      <span className="text-[10px] text-slate-500">Enterprise Access</span>
+                      <span className="text-[10px] text-zinc-500">Enterprise Access</span>
                     </div>
-                    <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 space-y-1">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Storage Used</span>
+                    <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 space-y-1">
+                      <span className="text-[9px] uppercase font-bold text-zinc-500 block">Storage Used</span>
                       <span className="font-bold text-blue-400 block">{(storageBytes / (1024 * 1024)).toFixed(2)} MB</span>
-                      <div className="h-1.5 bg-slate-900 rounded-full mt-1.5"><div className="h-full bg-blue-500 rounded-full" style={{ width: `${Math.min(100, (storageBytes / (1024 * 1024 * 1024)) * 10)}%` }} /></div>
+                      <div className="h-1.5 bg-[#111114] rounded-full mt-1.5"><div className="h-full bg-blue-500 rounded-full" style={{ width: `${Math.min(100, (storageBytes / (1024 * 1024 * 1024)) * 10)}%` }} /></div>
                     </div>
-                    <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 space-y-1">
-                      <span className="text-[9px] uppercase font-bold text-slate-500 block">API Secret Keys</span>
+                    <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 space-y-1">
+                      <span className="text-[9px] uppercase font-bold text-zinc-500 block">API Secret Keys</span>
                       <span className="font-bold text-emerald-400 block">{apiKeys.length} Active</span>
-                      <span className="text-[10px] text-slate-500">Authorized endpoints</span>
+                      <span className="text-[10px] text-zinc-500">Authorized endpoints</span>
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-indigo-950/20 border border-indigo-500/20 space-y-3">
-                    <h3 className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
-                      <Zap className="h-3.5 w-3.5 text-indigo-400" /> Administrative Quick Shortcuts
+                  <div className="p-4 rounded-xl bg-zinc-800/80 border border-zinc-700 space-y-3">
+                    <h3 className="text-xs font-bold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5 text-zinc-200" /> Administrative Quick Shortcuts
                     </h3>
                     <div className="flex flex-wrap gap-2">
-                      <Button onClick={() => setActiveTab("profile")} size="sm" variant="outline" className="border-indigo-500/20 text-indigo-300 hover:bg-indigo-600/10 text-xs rounded-xl">
+                      <Button onClick={() => setActiveTab("profile")} size="sm" variant="outline" className="border-zinc-700 text-zinc-200 hover:bg-zinc-900 text-xs rounded-xl">
                         <User className="h-3.5 w-3.5 mr-1" /> Edit Profile
                       </Button>
-                      <Button onClick={() => setActiveTab("security")} size="sm" variant="outline" className="border-indigo-500/20 text-indigo-300 hover:bg-indigo-600/10 text-xs rounded-xl">
+                      <Button onClick={() => setActiveTab("security")} size="sm" variant="outline" className="border-zinc-700 text-zinc-200 hover:bg-zinc-900 text-xs rounded-xl">
                         <Shield className="h-3.5 w-3.5 mr-1" /> Security & SSO
                       </Button>
-                      <Button onClick={() => setActiveTab("apikeys")} size="sm" variant="outline" className="border-indigo-500/20 text-indigo-300 hover:bg-indigo-600/10 text-xs rounded-xl">
+                      <Button onClick={() => setActiveTab("apikeys")} size="sm" variant="outline" className="border-zinc-700 text-zinc-200 hover:bg-zinc-900 text-xs rounded-xl">
                         <Key className="h-3.5 w-3.5 mr-1" /> API Keys & OAuth
                       </Button>
-                      <Button onClick={handleBackupWorkspace} size="sm" variant="outline" className="border-indigo-500/20 text-indigo-300 hover:bg-indigo-600/10 text-xs rounded-xl">
+                      <Button onClick={handleBackupWorkspace} size="sm" variant="outline" className="border-zinc-700 text-zinc-200 hover:bg-zinc-900 text-xs rounded-xl">
                         <Download className="h-3.5 w-3.5 mr-1" /> Export Backup
                       </Button>
                     </div>
@@ -854,23 +1024,23 @@ Thank you for scaling with Vivexa!
 
                   {/* Audit Logs Feed */}
                   <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Clock className="h-4 w-4" /> Recent Security Activity
                     </h3>
                     <div className="space-y-2 text-xs">
                       {auditLogs.slice(0, 4).map((log) => (
-                        <div key={log.id} className="p-3 rounded-xl bg-slate-950/30 border border-slate-850 flex items-center justify-between text-slate-300">
+                        <div key={log.id} className="p-3 rounded-xl bg-[#09090b]/30 border border-zinc-800 flex items-center justify-between text-zinc-300">
                           <div className="flex items-center gap-2">
-                            <span className="h-2 w-2 rounded-full bg-indigo-500" />
-                            <span className="font-semibold text-slate-200">{log.action}</span>
+                            <span className="h-2 w-2 rounded-full bg-zinc-200" />
+                            <span className="font-semibold text-zinc-200">{log.action}</span>
                           </div>
-                          <span className="text-[10px] text-slate-500 font-mono">
+                          <span className="text-[10px] text-zinc-500 font-mono">
                             {new Date(log.created_at).toLocaleString()}
                           </span>
                         </div>
                       ))}
                       {auditLogs.length === 0 && (
-                        <div className="p-4 text-center text-slate-500 text-xs bg-slate-950/20 rounded-xl border border-slate-850">
+                        <div className="p-4 text-center text-zinc-500 text-xs bg-[#09090b]/20 rounded-xl border border-zinc-800">
                           No recent audit logs logged.
                         </div>
                       )}
@@ -893,25 +1063,25 @@ Thank you for scaling with Vivexa!
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-6 pb-4 border-b border-slate-850">
+                  <div className="flex items-center gap-6 pb-4 border-b border-zinc-800">
                     <div className="relative">
-                      <div className="h-20 w-20 rounded-2xl bg-indigo-600/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 font-bold text-2xl overflow-hidden shadow-lg">
+                      <div className="h-20 w-20 rounded-2xl bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-200 font-bold text-2xl overflow-hidden shadow-lg">
                         {avatarUrl ? <img loading="lazy" src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" /> : initials}
                       </div>
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isUploadingAvatar}
-                        className="absolute -bottom-2 -right-2 p-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl border border-slate-700 shadow-md"
+                        className="absolute -bottom-2 -right-2 p-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-50 rounded-xl border border-zinc-700 shadow-md"
                       >
                         {isUploadingAvatar ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
                       </button>
                       <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
                     </div>
                     <div>
-                      <h3 className="text-lg font-bold text-white">{fullName || user?.email}</h3>
-                      <p className="text-xs text-slate-400">{user?.email}</p>
+                      <h3 className="text-lg font-bold text-zinc-50">{fullName || user?.email}</h3>
+                      <p className="text-xs text-zinc-400">{user?.email}</p>
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-900 text-zinc-200 border border-zinc-700">
                           {role || "Member"}
                         </span>
                         <span className="text-xs text-emerald-400 font-bold">Completeness: {profileCompletion}%</span>
@@ -921,67 +1091,67 @@ Thank you for scaling with Vivexa!
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Full Name <span className="text-amber-400">*</span></label>
-                      <Input type="text" placeholder="e.g. Paras Bishnoi" value={fullName} onChange={(e) => setFullName(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Full Name <span className="text-amber-400">*</span></label>
+                      <Input type="text" placeholder="e.g. Paras Bishnoi" value={fullName} onChange={(e) => setFullName(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Username</label>
-                      <Input type="text" placeholder="e.g. parasbishnoi" value={username} onChange={(e) => setUsername(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Username</label>
+                      <Input type="text" placeholder="e.g. parasbishnoi" value={username} onChange={(e) => setUsername(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Company / Organization <span className="text-amber-400">*</span></label>
-                      <Input type="text" placeholder="e.g. Acme Corp" value={company} onChange={(e) => setCompany(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Company / Organization <span className="text-amber-400">*</span></label>
+                      <Input type="text" placeholder="e.g. Acme Corp" value={company} onChange={(e) => setCompany(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Department</label>
-                      <Input type="text" placeholder="e.g. Data Analytics" value={department} onChange={(e) => setDepartment(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Department</label>
+                      <Input type="text" placeholder="e.g. Data Analytics" value={department} onChange={(e) => setDepartment(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Job Role / Title</label>
-                      <Input type="text" placeholder="e.g. Senior Data Analyst" value={role} onChange={(e) => setRole(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Job Role / Title</label>
+                      <Input type="text" placeholder="e.g. Senior Data Analyst" value={role} onChange={(e) => setRole(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Designation</label>
-                      <Input type="text" placeholder="e.g. Lead Engineer" value={designation} onChange={(e) => setDesignation(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Designation</label>
+                      <Input type="text" placeholder="e.g. Lead Engineer" value={designation} onChange={(e) => setDesignation(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Phone Number</label>
-                      <Input type="text" placeholder="e.g. +1 (555) 000-0000" value={phone} onChange={(e) => setPhone(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Phone Number</label>
+                      <Input type="text" placeholder="e.g. +1 (555) 000-0000" value={phone} onChange={(e) => setPhone(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Location / Country</label>
-                      <Input type="text" placeholder="e.g. San Francisco, CA" value={location} onChange={(e) => setLocation(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Location / Country</label>
+                      <Input type="text" placeholder="e.g. San Francisco, CA" value={location} onChange={(e) => setLocation(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Personal / Organization Website</label>
-                      <Input type="text" placeholder="e.g. https://example.com" value={website} onChange={(e) => setWebsite(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Personal / Organization Website</label>
+                      <Input type="text" placeholder="e.g. https://example.com" value={website} onChange={(e) => setWebsite(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-300 font-medium block">Portfolio / GitHub Profile</label>
-                      <Input type="text" placeholder="e.g. https://github.com/yourusername" value={portfolio} onChange={(e) => setPortfolio(e.target.value)} className="bg-slate-950/60 border-slate-800 rounded-xl placeholder:text-slate-600" />
+                      <label className="text-zinc-300 font-medium block">Portfolio / GitHub Profile</label>
+                      <Input type="text" placeholder="e.g. https://github.com/yourusername" value={portfolio} onChange={(e) => setPortfolio(e.target.value)} className="bg-[#09090b]/60 border-zinc-800 rounded-xl placeholder:text-zinc-600" />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-slate-300 font-medium block text-xs">Bio & Executive Summary</label>
-                    <textarea placeholder="Write a brief summary of your role, responsibilities, or expertise..." value={bio} onChange={(e) => setBio(e.target.value)} rows={3} className="w-full px-3 py-2 bg-slate-950/40 border border-slate-800 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-indigo-500 placeholder:text-slate-600" />
+                    <label className="text-zinc-300 font-medium block text-xs">Bio & Executive Summary</label>
+                    <textarea placeholder="Write a brief summary of your role, responsibilities, or expertise..." value={bio} onChange={(e) => setBio(e.target.value)} rows={3} className="w-full px-3 py-2 bg-[#09090b]/40 border border-zinc-800 rounded-xl text-xs text-zinc-200 focus:outline-none focus:border-zinc-700 placeholder:text-zinc-600" />
                   </div>
 
                   {/* Appearance & Color Theme Synchronization */}
-                  <div className="pt-4 border-t border-slate-800 space-y-4">
+                  <div className="pt-4 border-t border-zinc-800 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
-                        <h4 className="font-bold text-white text-xs flex items-center gap-2">
-                          <Laptop className="h-4 w-4 text-indigo-400" /> Color Theme & OS Synchronization
+                        <h4 className="font-bold text-zinc-50 text-xs flex items-center gap-2">
+                          <Laptop className="h-4 w-4 text-zinc-200" /> Color Theme & OS Synchronization
                         </h4>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Automatically sync with your operating system preference (<code className="text-indigo-300 font-mono text-[10px]">prefers-color-scheme</code>) or select a manual override.
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          Automatically sync with your operating system preference (<code className="text-zinc-200 font-mono text-[10px]">prefers-color-scheme</code>) or select a manual override.
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-400 shrink-0">
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#111114] border border-zinc-800 text-[10px] text-zinc-400 shrink-0">
                         <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                         <span>OS Detected:</span>
-                        <span className="font-bold text-indigo-300 capitalize">{systemTheme}</span>
+                        <span className="font-bold text-zinc-200 capitalize">{systemTheme}</span>
                       </div>
                     </div>
 
@@ -996,26 +1166,26 @@ Thank you for scaling with Vivexa!
                         }}
                         className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-3 relative cursor-pointer ${
                           theme === "system"
-                            ? "bg-indigo-600/10 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                            : "bg-slate-950/40 border-slate-850 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                            ? "bg-zinc-900 border-zinc-700 text-zinc-50 shadow-md ring-1 ring-zinc-700"
+                            : "bg-[#09090b]/40 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700"
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
-                          <div className="flex items-center gap-2 font-bold text-slate-200">
-                            <Monitor className="h-4 w-4 text-indigo-400" />
+                          <div className="flex items-center gap-2 font-bold text-zinc-200">
+                            <Monitor className="h-4 w-4 text-zinc-200" />
                             <span>System Preference</span>
                           </div>
                           {theme === "system" && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700">
                               Active
                             </span>
                           )}
                         </div>
                         <div>
-                          <p className="text-[11px] text-slate-400 leading-snug">
-                            Tracks <span className="font-mono text-indigo-300">prefers-color-scheme</span> in real time.
+                          <p className="text-[11px] text-zinc-400 leading-snug">
+                            Tracks <span className="font-mono text-zinc-200">prefers-color-scheme</span> in real time.
                           </p>
-                          <span className="text-[10px] text-indigo-400/80 font-mono mt-1 block">
+                          <span className="text-[10px] text-zinc-200/80 font-mono mt-1 block">
                             Resolved: {resolvedTheme}
                           </span>
                         </div>
@@ -1031,22 +1201,22 @@ Thank you for scaling with Vivexa!
                         }}
                         className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-3 relative cursor-pointer ${
                           theme === "dark"
-                            ? "bg-indigo-600/10 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                            : "bg-slate-950/40 border-slate-850 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                            ? "bg-zinc-900 border-zinc-700 text-zinc-50 shadow-md ring-1 ring-zinc-700"
+                            : "bg-[#09090b]/40 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700"
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
-                          <div className="flex items-center gap-2 font-bold text-slate-200">
-                            <Moon className="h-4 w-4 text-purple-400" />
+                          <div className="flex items-center gap-2 font-bold text-zinc-200">
+                            <Moon className="h-4 w-4 text-zinc-200" />
                             <span>Dark Mode</span>
                           </div>
                           {theme === "dark" && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700">
                               Manual
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-400 leading-snug">
+                        <p className="text-[11px] text-zinc-400 leading-snug">
                           High contrast deep slate surfaces optimized for analytical focus.
                         </p>
                       </button>
@@ -1061,30 +1231,30 @@ Thank you for scaling with Vivexa!
                         }}
                         className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-3 relative cursor-pointer ${
                           theme === "light"
-                            ? "bg-indigo-600/10 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                            : "bg-slate-950/40 border-slate-850 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                            ? "bg-zinc-900 border-zinc-700 text-zinc-50 shadow-md ring-1 ring-zinc-700"
+                            : "bg-[#09090b]/40 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700"
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
-                          <div className="flex items-center gap-2 font-bold text-slate-200">
+                          <div className="flex items-center gap-2 font-bold text-zinc-200">
                             <Sun className="h-4 w-4 text-amber-400" />
                             <span>Light Mode</span>
                           </div>
                           {theme === "light" && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-800/80 text-zinc-200 border border-zinc-700">
                               Manual
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-400 leading-snug">
+                        <p className="text-[11px] text-zinc-400 leading-snug">
                           Crisp daylight presentation with balanced luminous contrast.
                         </p>
                       </button>
                     </div>
 
                     {hasManualOverride && (
-                      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px]">
-                        <span className="text-indigo-300">
+                      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-[11px]">
+                        <span className="text-zinc-200">
                           Manual override is active ({theme} mode). OS preferences are bypassed.
                         </span>
                         <button
@@ -1094,7 +1264,7 @@ Thank you for scaling with Vivexa!
                             saveSetting("theme", "system");
                             toast.success("Reverted to automatic OS synchronization.");
                           }}
-                          className="font-bold text-indigo-400 hover:text-indigo-200 underline cursor-pointer"
+                          className="font-bold text-zinc-200 hover:text-zinc-200 underline cursor-pointer"
                         >
                           Reset to OS Sync
                         </button>
@@ -1103,13 +1273,13 @@ Thank you for scaling with Vivexa!
                   </div>
 
                   {/* Language & Regional Preferences */}
-                  <div className="pt-4 border-t border-slate-800 space-y-4">
-                    <h4 className="font-bold text-white text-xs flex items-center gap-2">
-                      <Globe className="h-4 w-4 text-indigo-400" /> Regional & Language Preferences
+                  <div className="pt-4 border-t border-zinc-800 space-y-4">
+                    <h4 className="font-bold text-zinc-50 text-xs flex items-center gap-2">
+                      <Globe className="h-4 w-4 text-zinc-200" /> Regional & Language Preferences
                     </h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                       <div className="space-y-1.5">
-                        <label className="text-slate-400 font-semibold">Display Language</label>
+                        <label className="text-zinc-400 font-semibold">Display Language</label>
                         <select
                           value={displayLanguage}
                           onChange={(e) => {
@@ -1117,7 +1287,7 @@ Thank you for scaling with Vivexa!
                             saveSetting('displayLanguage', e.target.value);
                             toast.success("Display language preference saved");
                           }}
-                          className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-slate-800 bg-slate-950/60 text-slate-200 focus:outline-none focus:border-indigo-500"
+                          className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-zinc-800 bg-[#09090b]/60 text-zinc-200 focus:outline-none focus:border-zinc-700"
                         >
                           <option value="en">English (US - International)</option>
                           <option value="es">Español (Spanish)</option>
@@ -1127,7 +1297,7 @@ Thank you for scaling with Vivexa!
                         </select>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-slate-400 font-semibold">Primary Timezone</label>
+                        <label className="text-zinc-400 font-semibold">Primary Timezone</label>
                         <select
                           value={displayTimezone}
                           onChange={(e) => {
@@ -1135,7 +1305,7 @@ Thank you for scaling with Vivexa!
                             saveSetting('displayTimezone', e.target.value);
                             toast.success("Timezone preference saved");
                           }}
-                          className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-slate-800 bg-slate-950/60 text-slate-200 focus:outline-none focus:border-indigo-500"
+                          className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-zinc-800 bg-[#09090b]/60 text-zinc-200 focus:outline-none focus:border-zinc-700"
                         >
                           <option value="UTC">UTC (Universal Coordinated Time)</option>
                           <option value="Asia/Kolkata">Asia/Kolkata (IST - GMT +5:30)</option>
@@ -1148,11 +1318,11 @@ Thank you for scaling with Vivexa!
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-800">
-                    <p className="text-[11px] text-slate-400">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-zinc-800">
+                    <p className="text-[11px] text-zinc-400">
                       <span className="text-amber-400 font-semibold">*</span> Completing your profile details improves workspace collaboration and identity verification.
                     </p>
-                    <Button onClick={handleSaveProfile} disabled={isSaving} className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs rounded-xl px-5 py-2 flex items-center gap-2 shrink-0">
+                    <Button onClick={handleSaveProfile} disabled={isSaving} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-semibold text-xs rounded-xl px-5 py-2 flex items-center gap-2 shrink-0">
                       {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                       Save Original Profile Details
                     </Button>
@@ -1164,24 +1334,24 @@ Thank you for scaling with Vivexa!
               {activeTab === "workspace" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Building className="h-5 w-5 text-indigo-400" /> Workspace & Team Parameters
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <Building className="h-5 w-5 text-zinc-200" /> Workspace & Team Parameters
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Manage workspace details, deployment clusters, corporate entity name, and team member permissions.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Manage workspace details, deployment clusters, corporate entity name, and team member permissions.</p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-slate-400">Workspace Name</label>
+                      <label className="text-zinc-400">Workspace Name</label>
                       <Input type="text" value={workspaceName} onChange={(e) => {
                         setWorkspaceName(e.target.value);
                         saveSetting('workspaceName', e.target.value);
-                      }} className="bg-slate-950/60 border-slate-800 rounded-xl text-white font-semibold" />
+                      }} className="bg-[#09090b]/60 border-zinc-800 rounded-xl text-zinc-50 font-semibold" />
                     </div>
                     <div className="space-y-1.5 font-mono">
-                      <label className="text-slate-400">Active Deployment Region</label>
+                      <label className="text-zinc-400">Active Deployment Region</label>
                       <select
-                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-slate-800 bg-slate-950/60 text-slate-200 focus:outline-none focus:border-indigo-500 font-sans"
+                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-zinc-800 bg-[#09090b]/60 text-zinc-200 focus:outline-none focus:border-zinc-700 font-sans"
                         value={workspaceRegion}
                         onChange={(e) => {
                           setWorkspaceRegion(e.target.value);
@@ -1196,41 +1366,51 @@ Thank you for scaling with Vivexa!
                     </div>
                   </div>
 
-                  <div className="p-4 bg-slate-950/40 border border-slate-850 rounded-xl space-y-1.5">
-                    <label className="text-slate-400 font-semibold">Corporate Entity Name</label>
-                    <Input value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. Acme Corp" className="bg-slate-950/60 border-slate-800 rounded-xl" />
+                  <div className="p-4 bg-[#09090b]/40 border border-zinc-800 rounded-xl space-y-1.5">
+                    <label className="text-zinc-400 font-semibold">Corporate Entity Name</label>
+                    <Input value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. Acme Corp" className="bg-[#09090b]/60 border-zinc-800 rounded-xl" />
                   </div>
 
                   {/* Registered Directory Members */}
                   <div className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                        <Users className="h-4 w-4 text-indigo-400" /> Team Member Access
+                      <h4 className="text-xs font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="h-4 w-4 text-zinc-200" /> Team Member Access
                       </h4>
-                      <Button onClick={() => toast.success("Invitation link copied to clipboard")} size="sm" className="h-7 text-[10px] bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg px-3">
-                        + Invite Member
+                      <Button
+                        onClick={() => navigate("/workspace/organization")}
+                        size="sm"
+                        className="h-7 text-[10px] bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-lg px-3"
+                      >
+                        Manage Team
                       </Button>
                     </div>
 
                     <div className="space-y-2">
-                      <div className="p-3 bg-slate-950/30 border border-slate-850 rounded-xl flex items-center justify-between">
+                      <div className="p-3 bg-[#09090b]/30 border border-zinc-800 rounded-xl flex items-center justify-between">
                         <div>
-                          <span className="font-bold text-white block">{fullName || user?.email}</span>
-                          <span className="text-slate-500 text-[10px]">{user?.email}</span>
+                          <span className="font-bold text-zinc-50 block">{fullName || user?.email}</span>
+                          <span className="text-zinc-500 text-[10px]">{user?.email}</span>
                         </div>
-                        <span className="px-2.5 py-0.5 bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 rounded font-bold text-[10px]">Owner / Admin</span>
+                        <span className="px-2.5 py-0.5 bg-zinc-900 text-zinc-200 border border-zinc-700 rounded font-bold text-[10px]">
+                          {role || "Member"}
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-800/60">
-                    <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/5 flex items-center justify-between">
+                  <div className="pt-4 border-t border-zinc-800/60">
+                    <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/5 flex items-center justify-between gap-3">
                       <div>
-                        <h4 className="font-bold text-red-400 text-sm">Workspace Danger Zone</h4>
-                        <p className="text-slate-400 mt-0.5 text-xs">Transfer workspace ownership or archive workspace resources.</p>
+                        <h4 className="font-bold text-red-400 text-sm">Organization Governance</h4>
+                        <p className="text-zinc-400 mt-0.5 text-xs">Manage workspace roles, invitations, and membership changes in Team settings.</p>
                       </div>
-                      <Button onClick={() => toast.info("Ownership transfer workflow initiated")} variant="destructive" className="bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs">
-                        Transfer Ownership
+                      <Button
+                        onClick={() => navigate("/workspace/organization")}
+                        variant="outline"
+                        className="border-red-500/30 text-red-300 hover:bg-red-500/10 rounded-xl text-xs shrink-0"
+                      >
+                        Open Team Settings
                       </Button>
                     </div>
                   </div>
@@ -1241,17 +1421,17 @@ Thank you for scaling with Vivexa!
               {activeTab === "security" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Shield className="h-5 w-5 text-indigo-400" /> Security, SSO & Authentication
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <Shield className="h-5 w-5 text-zinc-200" /> Security, SSO & Authentication
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Manage authentication security, single sign-on (SSO), and active sessions.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Manage authentication security, single sign-on (SSO), and active sessions.</p>
                   </div>
 
                   {/* 2FA Toggle */}
-                  <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 flex items-center justify-between">
+                  <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 flex items-center justify-between">
                     <div>
-                      <h4 className="font-bold text-white text-sm">Two-Factor Authentication (2FA)</h4>
-                      <p className="text-slate-400 mt-0.5">Secure your account with TOTP authenticator keys.</p>
+                      <h4 className="font-bold text-zinc-50 text-sm">Two-Factor Authentication (2FA)</h4>
+                      <p className="text-zinc-400 mt-0.5">Secure your account with TOTP authenticator keys.</p>
                     </div>
                     <Button
                       onClick={() => { 
@@ -1260,23 +1440,23 @@ Thank you for scaling with Vivexa!
                         saveSetting('twoFactorEnabled', newVal);
                         toast.success(`2FA successfully ${newVal ? 'Activated' : 'Revoked'}`); 
                       }}
-                      className={twoFactorEnabled ? "bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs" : "bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs"}
+                      className={twoFactorEnabled ? "bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs" : "bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-lg text-xs"}
                     >
                       {twoFactorEnabled ? "2FA Verified Active" : "Setup 2FA Key"}
                     </Button>
                   </div>
 
                   {/* Password Update */}
-                  <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-850 space-y-3">
-                    <h4 className="font-bold text-white text-xs">Update Security Credentials</h4>
+                  <div className="p-4 rounded-xl bg-[#09090b]/40 border border-zinc-800 space-y-3">
+                    <h4 className="font-bold text-zinc-50 text-xs">Update Security Credentials</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input type="password" placeholder="Current Password" value={currPassword} onChange={e => setCurrPassword(e.target.value)} className="h-10 px-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500" />
-                      <input type="password" placeholder="New Strong Password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="h-10 px-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500" />
+                      <input type="password" placeholder="Current Password" value={currPassword} onChange={e => setCurrPassword(e.target.value)} className="h-10 px-3 bg-[#111114] border border-zinc-800 rounded-xl text-zinc-50 text-xs focus:outline-none focus:border-zinc-700" />
+                      <input type="password" placeholder="New Strong Password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="h-10 px-3 bg-[#111114] border border-zinc-800 rounded-xl text-zinc-50 text-xs focus:outline-none focus:border-zinc-700" />
                     </div>
                     <Button 
                       onClick={handleUpdatePassword} 
                       disabled={isSaving}
-                      className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs"
+                      className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs"
                     >
                       {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
                       Update Credentials
@@ -1284,35 +1464,36 @@ Thank you for scaling with Vivexa!
                   </div>
 
                   {/* SSO Provider Configurations */}
-                  <div className="space-y-4 pt-2 border-t border-slate-800">
-                    <h4 className="text-xs font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider">
+                  <div className="space-y-4 pt-2 border-t border-zinc-800">
+                    <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider">
                       <Fingerprint className="h-4 w-4 text-emerald-400" /> Enterprise Single Sign-On (SSO)
                     </h4>
                     
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                       {/* Okta Config */}
-                      <div className={`p-4 rounded-2xl border ${ssoProvider === "okta" ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-950/40 border-slate-850'}`}>
+                      <div className={`p-4 rounded-2xl border ${ssoProvider === "okta" ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-[#09090b]/40 border-zinc-800'}`}>
                         <div className="flex items-start justify-between mb-2">
                           <div>
-                            <h5 className="font-bold text-white text-sm">Okta Enterprise (SAML 2.0)</h5>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Federated Identity Provider</p>
+                            <h5 className="font-bold text-zinc-50 text-sm">Okta Enterprise (SAML 2.0)</h5>
+                            <p className="text-[10px] text-zinc-400 mt-0.5">Federated Identity Provider</p>
                           </div>
                           {ssoProvider === "okta" ? (
                             <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
                               ACTIVE
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold text-slate-500 px-2.5 py-0.5 rounded-full border border-slate-800 bg-slate-900">INACTIVE</span>
+                            <span className="text-[10px] font-bold text-zinc-500 px-2.5 py-0.5 rounded-full border border-zinc-800 bg-[#111114]">INACTIVE</span>
                           )}
                         </div>
                         <Button
                           size="sm"
                           variant="outline"
-                          className="w-full mt-3 h-8 text-xs border-slate-800 hover:bg-slate-800 text-slate-200"
+                          className="w-full mt-3 h-8 text-xs border-zinc-800 hover:bg-zinc-800 text-zinc-200"
                           onClick={() => {
                             const next = ssoProvider === "okta" ? "none" : "okta";
                             setSsoProvider(next);
-                            toast.success(`Okta SSO ${next === "okta" ? "Enabled" : "Disabled"}`);
+                            saveSetting("ssoProvider", next);
+                            toast.success(`Okta SSO preference ${next === "okta" ? "enabled" : "disabled"}.`);
                           }}
                         >
                           {ssoProvider === "okta" ? "Disconnect Provider" : "Enable Okta SSO"}
@@ -1320,28 +1501,29 @@ Thank you for scaling with Vivexa!
                       </div>
 
                       {/* Entra ID Config */}
-                      <div className={`p-4 rounded-2xl border ${ssoProvider === "entra" ? 'bg-blue-500/10 border-blue-500/30' : 'bg-slate-950/40 border-slate-850'}`}>
+                      <div className={`p-4 rounded-2xl border ${ssoProvider === "entra" ? 'bg-blue-500/10 border-blue-500/30' : 'bg-[#09090b]/40 border-zinc-800'}`}>
                         <div className="flex items-start justify-between mb-2">
                           <div>
-                            <h5 className="font-bold text-white text-sm">Microsoft Entra ID (OIDC)</h5>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Azure Active Directory</p>
+                            <h5 className="font-bold text-zinc-50 text-sm">Microsoft Entra ID (OIDC)</h5>
+                            <p className="text-[10px] text-zinc-400 mt-0.5">Azure Active Directory</p>
                           </div>
                           {ssoProvider === "entra" ? (
                             <span className="flex items-center gap-1 text-[10px] font-bold text-blue-400 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20">
                               ACTIVE
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold text-slate-500 px-2.5 py-0.5 rounded-full border border-slate-800 bg-slate-900">INACTIVE</span>
+                            <span className="text-[10px] font-bold text-zinc-500 px-2.5 py-0.5 rounded-full border border-zinc-800 bg-[#111114]">INACTIVE</span>
                           )}
                         </div>
                         <Button
                           size="sm"
                           variant="outline"
-                          className="w-full mt-3 h-8 text-xs border-slate-800 hover:bg-slate-800 text-slate-200"
+                          className="w-full mt-3 h-8 text-xs border-zinc-800 hover:bg-zinc-800 text-zinc-200"
                           onClick={() => {
                             const next = ssoProvider === "entra" ? "none" : "entra";
                             setSsoProvider(next);
-                            toast.success(`Entra ID ${next === "entra" ? "Enabled" : "Disabled"}`);
+                            saveSetting("ssoProvider", next);
+                            toast.success(`Entra ID preference ${next === "entra" ? "enabled" : "disabled"}.`);
                           }}
                         >
                           {ssoProvider === "entra" ? "Disconnect Provider" : "Enable Entra ID"}
@@ -1350,28 +1532,32 @@ Thank you for scaling with Vivexa!
                     </div>
                   </div>
 
-                  {/* Active Authentication Sessions */}
-                  <div className="space-y-3 pt-2 border-t border-slate-800">
-                    <h4 className="text-xs font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider">
-                      <Smartphone className="h-4 w-4 text-indigo-400" /> Active Login Sessions
+                  {/* Active Authentication Session */}
+                  <div className="space-y-3 pt-2 border-t border-zinc-800">
+                    <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider">
+                      <Smartphone className="h-4 w-4 text-zinc-200" /> Current Active Session
                     </h4>
-                    <div className="space-y-2">
-                      {sessions.map((sess) => (
-                        <div key={sess.id} className="p-3 bg-slate-950/40 border border-slate-850 rounded-xl flex items-center justify-between text-xs">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-white">{sess.device}</span>
-                              {sess.current && <span className="px-2 py-0.5 rounded text-[9px] bg-indigo-500/20 text-indigo-300 font-bold">This Device</span>}
-                            </div>
-                            <p className="text-[10px] text-slate-500 mt-0.5">IP: {sess.ip} • {sess.location} • {sess.time}</p>
-                          </div>
-                          {!sess.current && (
-                            <Button onClick={() => handleRevokeSession(sess.id)} size="sm" variant="ghost" className="h-7 text-xs text-rose-400 hover:bg-rose-500/10">
-                              Revoke
-                            </Button>
-                          )}
+                    <div className="p-3.5 bg-[#09090b]/40 border border-zinc-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-zinc-50">{currentBrowserLabel}</span>
+                          <span className="px-2 py-0.5 rounded text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
+                            This Device
+                          </span>
                         </div>
-                      ))}
+                        <p className="text-[10px] text-zinc-500 mt-1">
+                          Provider: {authProviderName}
+                          {user?.last_sign_in_at ? ` • Last sign-in: ${new Date(user.last_sign_in_at).toLocaleString()}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button onClick={handleRefreshSession} size="sm" variant="outline" className="h-7 text-xs border-zinc-700 text-zinc-300 hover:bg-zinc-800">
+                          <RefreshCw className="h-3 w-3 mr-1" /> Verify
+                        </Button>
+                        <Button onClick={handleSignOutCurrent} size="sm" variant="ghost" className="h-7 text-xs text-rose-400 hover:bg-rose-500/10">
+                          <LogOut className="h-3 w-3 mr-1" /> Sign Out
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1381,17 +1567,17 @@ Thank you for scaling with Vivexa!
               {activeTab === "ai_prefs" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Sparkles className="h-5 w-5 text-indigo-400" /> AI Copilot & Model Parameters
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <Sparkles className="h-5 w-5 text-zinc-200" /> AI Copilot & Model Parameters
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Configure model engines, generative temperature, and query verification toggles.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Configure model engines, generative temperature, and query verification toggles.</p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-slate-400 font-semibold">Primary LLM Model Engine</label>
+                      <label className="text-zinc-400 font-semibold">Primary LLM Model Engine</label>
                       <select
-                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-slate-800 bg-slate-950/60 text-slate-200 focus:outline-none focus:border-indigo-500"
+                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-zinc-800 bg-[#09090b]/60 text-zinc-200 focus:outline-none focus:border-zinc-700"
                         value={aiModel}
                         onChange={e => {
                           setAiModel(e.target.value);
@@ -1404,9 +1590,9 @@ Thank you for scaling with Vivexa!
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-slate-400 font-semibold">Generative Temperature (Creativity)</label>
+                      <label className="text-zinc-400 font-semibold">Generative Temperature (Creativity)</label>
                       <select
-                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-slate-800 bg-slate-950/60 text-slate-200 focus:outline-none focus:border-indigo-500"
+                        className="w-full h-10 px-3 py-1.5 text-xs rounded-xl border border-zinc-800 bg-[#09090b]/60 text-zinc-200 focus:outline-none focus:border-zinc-700"
                         value={creativity}
                         onChange={e => {
                           setCreativity(e.target.value);
@@ -1421,10 +1607,10 @@ Thank you for scaling with Vivexa!
                     </div>
                   </div>
 
-                  <div className="p-4 bg-slate-950/40 border border-slate-850 rounded-xl flex items-center justify-between">
+                  <div className="p-4 bg-[#09090b]/40 border border-zinc-800 rounded-xl flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-slate-200 block">Automated SQL Verification</span>
-                      <span className="text-slate-500">Automatically inspect column mappings prior to running SQL queries.</span>
+                      <span className="font-bold text-zinc-200 block">Automated SQL Verification</span>
+                      <span className="text-zinc-500">Automatically inspect column mappings prior to running SQL queries.</span>
                     </div>
                     <button 
                       onClick={() => { 
@@ -1433,7 +1619,7 @@ Thank you for scaling with Vivexa!
                         saveSetting('autoSql', newVal);
                         toast.success(`Automated SQL Verification ${newVal ? 'Enabled' : 'Disabled'}`); 
                       }} 
-                      className={`h-6 w-11 rounded-full p-0.5 transition-colors focus:outline-none ${autoSql ? "bg-indigo-600" : "bg-slate-800"}`}
+                      className={`h-6 w-11 rounded-full p-0.5 transition-colors focus:outline-none ${autoSql ? "bg-zinc-100 text-zinc-950" : "bg-zinc-800"}`}
                     >
                       <div className={`h-5 w-5 rounded-full bg-white transition-transform ${autoSql ? "translate-x-5" : ""}`} />
                     </button>
@@ -1445,72 +1631,114 @@ Thank you for scaling with Vivexa!
               {activeTab === "apikeys" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Key className="h-5 w-5 text-indigo-400" /> API Secret Keys & Integrations
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <Key className="h-5 w-5 text-zinc-200" /> API Secret Keys & Integrations
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Manage access tokens for programmatic API access and connected OAuth accounts.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Manage access tokens for programmatic API access and connected OAuth accounts.</p>
                   </div>
 
                   {/* Create Key Section */}
-                  <div className="p-4 bg-slate-950/40 border border-slate-850 rounded-xl space-y-3">
-                    <h4 className="font-bold text-slate-200">Generate New API Secret Key</h4>
+                  <div className="p-4 bg-[#09090b]/40 border border-zinc-800 rounded-xl space-y-3">
+                    <h4 className="font-bold text-zinc-200">Generate New API Secret Key</h4>
                     <div className="flex gap-2">
                       <Input
                         type="text"
                         placeholder="Key label e.g. Production Pipeline Key"
                         value={newKeyName}
                         onChange={(e) => setNewKeyName(e.target.value)}
-                        className="bg-slate-900 border-slate-800 rounded-xl text-xs placeholder:text-slate-600"
+                        className="bg-[#111114] border-zinc-800 rounded-xl text-xs placeholder:text-zinc-600"
                       />
-                      <Button onClick={handleCreateApiKey} className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shrink-0 text-xs">
+                      <Button onClick={handleCreateApiKey} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl shrink-0 text-xs">
                         Generate Key
                       </Button>
                     </div>
                   </div>
 
+                  {/* Newly Created Key One-Time Copyable Banner */}
+                  {newlyCreatedKey && (
+                    <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-950/20 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-emerald-300 text-xs">
+                          Copy your new API key now — it will not be displayed again
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNewlyCreatedKey(null)}
+                          className="text-zinc-400 hover:text-zinc-200"
+                          aria-label="Dismiss new API key banner"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 px-3 py-2 rounded-lg bg-[#09090b] border border-zinc-800 font-mono text-[11px] text-zinc-100 break-all">
+                          {newlyCreatedKey}
+                        </code>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 shrink-0"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(newlyCreatedKey);
+                              toast.success("API key copied to clipboard.");
+                            } catch {
+                              toast.error("Unable to copy automatically — please select and copy the key.");
+                            }
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5 mr-1" /> Copy
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Active Keys List */}
                   <div className="space-y-2">
-                    <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[10px]">Active Secret Keys</h4>
+                    <h4 className="font-bold text-zinc-300 uppercase tracking-wider text-[10px]">Active Secret Keys</h4>
                     {apiKeys.map((key) => (
-                      <div key={key.id} className="p-3 bg-slate-950/30 border border-slate-850 rounded-xl flex items-center justify-between">
+                      <div key={key.id} className="p-3 bg-[#09090b]/30 border border-zinc-800 rounded-xl flex items-center justify-between">
                         <div>
-                          <span className="font-bold text-white block">{key.name}</span>
-                          <span className="text-[10px] font-mono text-slate-500">Key Prefix: {key.key_prefix || 'vx_live_...'}</span>
+                          <span className="font-bold text-zinc-50 block">{key.name}</span>
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            Prefix: {key.prefix || key.key_prefix || "vx_live_..."} • Status: {key.status || "active"}
+                          </span>
                         </div>
                         <Button onClick={() => handleDeleteApiKey(key.id)} size="sm" variant="ghost" className="h-7 text-xs text-rose-400 hover:bg-rose-500/10">
-                          <Trash2 className="h-3.5 w-3.5 mr-1" /> Revoke
+                          <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
                         </Button>
                       </div>
                     ))}
                     {apiKeys.length === 0 && (
-                      <div className="p-4 text-center text-slate-500 text-xs bg-slate-950/20 rounded-xl border border-slate-850">
+                      <div className="p-4 text-center text-zinc-500 text-xs bg-[#09090b]/20 rounded-xl border border-zinc-800">
                         No active secret keys created yet.
                       </div>
                     )}
                   </div>
 
-                  {/* Connected Accounts */}
-                  <div className="pt-4 border-t border-slate-800 space-y-3">
-                    <h4 className="font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider text-[10px]">
-                      <LinkIcon className="h-3.5 w-3.5 text-indigo-400" /> OAuth Connected Accounts
+                  {/* Verified Linked Auth Identities */}
+                  <div className="pt-4 border-t border-zinc-800 space-y-3">
+                    <h4 className="font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider text-[10px]">
+                      <LinkIcon className="h-3.5 w-3.5 text-zinc-200" /> Linked Authentication Identities
                     </h4>
                     <div className="space-y-2">
-                      {connectedAccounts.map((acc) => (
-                        <div key={acc.id} className="p-3 bg-slate-950/30 border border-slate-850 rounded-xl flex items-center justify-between">
-                          <div>
-                            <span className="font-bold text-white block">{acc.name}</span>
-                            <span className="text-slate-500 text-[10px]">{acc.email || "Not linked"}</span>
-                          </div>
-                          <Button
-                            onClick={() => handleToggleAccount(acc.id)}
-                            size="sm"
-                            variant="outline"
-                            className={`h-7 text-xs rounded-lg ${acc.connected ? "border-emerald-500/30 text-emerald-400 bg-emerald-500/10" : "border-slate-700 text-slate-300"}`}
-                          >
-                            {acc.connected ? "Connected" : "Connect"}
-                          </Button>
+                      {connectedIdentities.length === 0 ? (
+                        <div className="p-4 text-center text-zinc-500 text-xs bg-[#09090b]/20 rounded-xl border border-zinc-800">
+                          No linked authentication providers detected.
                         </div>
-                      ))}
+                      ) : (
+                        connectedIdentities.map((ident) => (
+                          <div key={ident.id} className="p-3 bg-[#09090b]/30 border border-zinc-800 rounded-xl flex items-center justify-between">
+                            <div>
+                              <span className="font-bold text-zinc-50 block">{ident.provider}</span>
+                              <span className="text-zinc-500 text-[10px]">{ident.identifier}</span>
+                            </div>
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold border border-emerald-500/30 text-emerald-400 bg-emerald-500/10">
+                              Verified
+                            </span>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1520,44 +1748,44 @@ Thank you for scaling with Vivexa!
               {activeTab === "usage" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <BarChart2 className="h-5 w-5 text-indigo-400" /> Usage Quotas & Storage Analytics
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <BarChart2 className="h-5 w-5 text-zinc-200" /> Usage Quotas & Storage Analytics
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Monitor AI query consumption and storage allocation across datasets.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Monitor AI query consumption and storage allocation across datasets.</p>
                   </div>
 
                   {/* AI Usage Meter */}
-                  <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/20 space-y-3">
+                  <div className="p-5 rounded-2xl bg-zinc-800/80 border border-zinc-700 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-indigo-300 text-sm">Monthly AI Query Usage</span>
-                      <span className="text-xs font-mono text-indigo-400 font-bold">{aiUsageCount} / {getQuotaLimit()} Executions</span>
+                      <span className="font-bold text-zinc-200 text-sm">Monthly AI Query Usage</span>
+                      <span className="text-xs font-mono text-zinc-200 font-bold">{aiUsageCount} / {getQuotaLimit()} Executions</span>
                     </div>
-                    <div className="h-2.5 bg-slate-900 rounded-full overflow-hidden">
-                      <div className="h-full bg-indigo-500 rounded-full transition-all" style={{ width: `${Math.min(100, (aiUsageCount / getQuotaLimit()) * 100)}%` }} />
+                    <div className="h-2.5 bg-[#111114] rounded-full overflow-hidden">
+                      <div className="h-full bg-zinc-100 text-zinc-950 rounded-full transition-all" style={{ width: `${Math.min(100, (aiUsageCount / getQuotaLimit()) * 100)}%` }} />
                     </div>
                   </div>
 
                   {/* Dataset Storage Breakdown */}
-                  <div className="p-5 rounded-2xl bg-slate-950/40 border border-slate-850 space-y-4">
+                  <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                          <HardDrive className="h-4 w-4 text-indigo-400" /> Live Dataset Storage
+                        <h4 className="font-bold text-zinc-50 text-sm flex items-center gap-2">
+                          <HardDrive className="h-4 w-4 text-zinc-200" /> Live Dataset Storage
                         </h4>
-                        <p className="text-slate-400 mt-0.5">Total size of active CSV and Parquet files stored.</p>
+                        <p className="text-zinc-400 mt-0.5">Total size of active CSV and Parquet files stored.</p>
                       </div>
-                      <Button onClick={handleRecalculateStorage} disabled={isRecalculatingStorage} size="sm" variant="outline" className="border-slate-800 text-xs rounded-xl">
+                      <Button onClick={handleRecalculateStorage} disabled={isRecalculatingStorage} size="sm" variant="outline" className="border-zinc-800 text-xs rounded-xl">
                         <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isRecalculatingStorage ? 'animate-spin' : ''}`} /> Recalculate
                       </Button>
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-800">
-                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Total Datasets</span>
-                        <span className="text-lg font-bold text-white block mt-0.5">{datasetCount} Datasets</span>
+                      <div className="p-3 bg-[#111114] rounded-xl border border-zinc-800">
+                        <span className="text-zinc-500 block text-[10px] uppercase font-bold">Total Datasets</span>
+                        <span className="text-lg font-bold text-zinc-50 block mt-0.5">{datasetCount} Datasets</span>
                       </div>
-                      <div className="p-3 bg-slate-900/60 rounded-xl border border-slate-800">
-                        <span className="text-slate-500 block text-[10px] uppercase font-bold">Storage Volume</span>
+                      <div className="p-3 bg-[#111114] rounded-xl border border-zinc-800">
+                        <span className="text-zinc-500 block text-[10px] uppercase font-bold">Storage Volume</span>
                         <span className="text-lg font-bold text-blue-400 block mt-0.5">{(storageBytes / (1024 * 1024)).toFixed(2)} MB</span>
                       </div>
                     </div>
@@ -1569,50 +1797,91 @@ Thank you for scaling with Vivexa!
               {activeTab === "billing" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Zap className="h-5 w-5 text-indigo-400" /> Subscription & Invoices
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <Zap className="h-5 w-5 text-zinc-200" /> Subscription & Invoices
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Manage subscription tiers, payment profiles, and tax invoices.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Manage subscription tiers, payment profiles, and tax invoices.</p>
                   </div>
 
                   {/* Plan Cards */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-5 rounded-2xl bg-slate-950/40 border border-slate-850 space-y-3">
-                      <span className="text-[10px] uppercase font-bold text-indigo-400 tracking-wider block">Current Tier</span>
-                      <h4 className="text-lg font-bold text-white">{userPlan}</h4>
-                      <p className="text-slate-400 text-xs">Enterprise AI analytics, multi-agent orchestration, and dedicated cloud storage.</p>
-                      <Button onClick={() => handleUpgradePlan("Enterprise Pro")} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs">
-                        Active Tier
-                      </Button>
+                    <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-3">
+                      <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider block">Current Plan</span>
+                      <h4 className="text-lg font-bold text-zinc-50">{userPlan}</h4>
+                      <p className="text-zinc-400 text-xs">Active account tier synced from workspace billing state.</p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {["Pro", "Team", "Enterprise"].map((tier) => (
+                          <Button
+                            key={tier}
+                            size="sm"
+                            variant={userPlan.toLowerCase() === tier.toLowerCase() ? "default" : "outline"}
+                            disabled={isSubmittingUpgrade || userPlan.toLowerCase() === tier.toLowerCase()}
+                            onClick={() => handleUpgradePlan(tier)}
+                            className={
+                              userPlan.toLowerCase() === tier.toLowerCase()
+                                ? "bg-zinc-100 text-zinc-950 rounded-xl text-xs"
+                                : "border-zinc-700 text-zinc-200 hover:bg-zinc-800 rounded-xl text-xs"
+                            }
+                          >
+                            {userPlan.toLowerCase() === tier.toLowerCase() ? `${tier} (Active)` : `Request ${tier}`}
+                          </Button>
+                        ))}
+                      </div>
                     </div>
 
-                    <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-3">
-                      <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">Unlimited Scale</span>
-                      <h4 className="text-lg font-bold text-white">Dedicated Private Cluster</h4>
-                      <p className="text-slate-400 text-xs">Custom SLA, isolated single-tenant database instance, and 24/7 dedicated engineering support.</p>
-                      <Button onClick={() => toast.info("Dedicated cluster request submitted to sales team")} variant="outline" className="w-full border-indigo-500/30 text-indigo-300 hover:bg-indigo-600/10 rounded-xl text-xs">
-                        Request Private Cluster
-                      </Button>
+                    <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-3">
+                      <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">Plan Upgrade Requests</span>
+                      {upgradeRequests.length === 0 ? (
+                        <p className="text-zinc-500 text-xs">No upgrade requests submitted yet. Use the buttons on the left to request a tier change for admin approval.</p>
+                      ) : (
+                        <div className="space-y-2 max-h-36 overflow-y-auto">
+                          {upgradeRequests.map((req) => (
+                            <div key={req.id} className="p-2.5 rounded-lg bg-[#111114] border border-zinc-800 flex items-center justify-between text-xs">
+                              <div>
+                                <span className="font-semibold text-zinc-100">{req.current_plan} → {req.requested_plan}</span>
+                                <span className="block text-[10px] text-zinc-500">
+                                  {req.date || req.created_at ? new Date(req.date || req.created_at).toLocaleDateString() : "—"}
+                                </span>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                req.status === "approved"
+                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                  : req.status === "rejected"
+                                  ? "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                                  : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                              }`}>
+                                {req.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {/* Invoice History */}
                   <div className="space-y-3 pt-2">
-                    <h4 className="text-xs font-bold text-slate-300 flex items-center gap-2 uppercase tracking-wider">
-                      <CreditCard className="h-4 w-4 text-indigo-400" /> Tax Invoices & Receipts
+                    <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider">
+                      <CreditCard className="h-4 w-4 text-zinc-200" /> Invoices & Billing Statements
                     </h4>
                     <div className="space-y-2">
-                      {invoices.map((inv) => (
-                        <div key={inv.id} className="p-3 bg-slate-950/30 border border-slate-850 rounded-xl flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-bold text-white block">{inv.id} — {inv.description}</span>
-                            <span className="text-slate-500 text-[10px]">{inv.date} • {inv.amount}</span>
-                          </div>
-                          <Button onClick={() => handleDownloadInvoice(inv)} size="sm" variant="outline" className="h-7 text-xs border-slate-800 hover:bg-slate-800 text-slate-300">
-                            <Download className="h-3 w-3 mr-1" /> Invoice
-                          </Button>
+                      {invoices.length === 0 ? (
+                        <div className="p-4 text-center text-zinc-500 text-xs bg-[#09090b]/20 rounded-xl border border-zinc-800">
+                          No paid invoices recorded for this account yet.
                         </div>
-                      ))}
+                      ) : (
+                        invoices.map((inv) => (
+                          <div key={inv.id} className="p-3 bg-[#09090b]/30 border border-zinc-800 rounded-xl flex items-center justify-between text-xs">
+                            <div>
+                              <span className="font-bold text-zinc-50 block">{inv.id} — {inv.description || "Subscription"}</span>
+                              <span className="text-zinc-500 text-[10px]">{inv.date || inv.created_at} • {inv.amount}</span>
+                            </div>
+                            <Button onClick={() => handleDownloadInvoice(inv)} size="sm" variant="outline" className="h-7 text-xs border-zinc-800 hover:bg-zinc-800 text-zinc-300">
+                              <Download className="h-3 w-3 mr-1" /> Statement
+                            </Button>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1622,45 +1891,56 @@ Thank you for scaling with Vivexa!
               {activeTab === "privacy_support" && (
                 <div className="space-y-6 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <HelpCircle className="h-5 w-5 text-indigo-400" /> Privacy, Export & Engineering Support
+                    <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                      <HelpCircle className="h-5 w-5 text-zinc-200" /> Privacy, Export & Engineering Support
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">Control data privacy policies, download workspace archives, or open priority tickets.</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Control data privacy policies, download workspace archives, or open priority tickets.</p>
                   </div>
 
                   {/* Privacy Toggles */}
-                  <div className="p-4 bg-slate-950/40 border border-slate-850 rounded-xl flex items-center justify-between">
+                  <div className="p-4 bg-[#09090b]/40 border border-zinc-800 rounded-xl flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-slate-200 block">Diagnostic Telemetry & Performance Logs</span>
-                      <span className="text-slate-500">Allow anonymous error stack trace logging to improve platform reliability.</span>
+                      <span className="font-bold text-zinc-200 block">Diagnostic Telemetry & Error Logs</span>
+                      <span className="text-zinc-500">Record anonymous diagnostic error logs to help troubleshoot workspace issues.</span>
                     </div>
-                    <button onClick={() => toast.success("Telemetry preference saved")} className="h-6 w-11 rounded-full p-0.5 bg-indigo-600 focus:outline-none"><div className="h-5 w-5 rounded-full bg-white translate-x-5" /></button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !diagTelemetry;
+                        setDiagTelemetry(next);
+                        saveSetting("diagTelemetry", next);
+                        toast.success(`Diagnostic telemetry ${next ? "enabled" : "disabled"}.`);
+                      }}
+                      className={`h-6 w-11 rounded-full p-0.5 transition-colors focus:outline-none ${diagTelemetry ? "bg-zinc-100" : "bg-zinc-800"}`}
+                    >
+                      <div className={`h-5 w-5 rounded-full bg-zinc-950 transition-transform ${diagTelemetry ? "translate-x-5" : "translate-x-0 bg-zinc-400"}`} />
+                    </button>
                   </div>
 
                   {/* Export & Backup */}
-                  <div className="p-5 rounded-2xl bg-slate-950/40 border border-slate-850 text-center space-y-3">
-                    <Database className="h-6 w-6 text-indigo-400 mx-auto" />
+                  <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 text-center space-y-3">
+                    <Database className="h-6 w-6 text-zinc-200 mx-auto" />
                     <div>
-                      <h4 className="font-bold text-white text-sm">Download Workspace Archive</h4>
-                      <p className="text-slate-400 mt-0.5 text-xs">Export a complete JSON snapshot of your settings, metadata, and dataset keys.</p>
+                      <h4 className="font-bold text-zinc-50 text-sm">Download Workspace Archive</h4>
+                      <p className="text-zinc-400 mt-0.5 text-xs">Export a complete JSON snapshot of your settings, metadata, and dataset keys.</p>
                     </div>
-                    <Button onClick={handleBackupWorkspace} className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs">
+                    <Button onClick={handleBackupWorkspace} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs">
                       <Download className="h-3.5 w-3.5 mr-1.5" /> Download JSON Backup
                     </Button>
                   </div>
 
                   {/* Priority Support Ticket Form */}
-                  <div className="p-5 rounded-2xl bg-slate-950/40 border border-slate-850 space-y-4">
-                    <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                      <MessageSquare className="h-4 w-4 text-indigo-400" /> Submit Priority Engineering Ticket
+                  <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-4">
+                    <h4 className="font-bold text-zinc-50 text-sm flex items-center gap-2">
+                      <MessageSquare className="h-4 w-4 text-zinc-200" /> Submit Priority Engineering Ticket
                     </h4>
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <label className="text-slate-400 font-semibold">Issue Category</label>
+                        <label className="text-zinc-400 font-semibold">Issue Category</label>
                         <select 
                           value={ticketCategory}
                           onChange={(e) => setTicketCategory(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                          className="w-full bg-[#111114] border border-zinc-800 rounded-xl px-3 py-2 text-zinc-50 text-xs focus:ring-1 focus:ring-zinc-500/20 outline-none"
                         >
                           <option value="Technical Issue / Bug">Technical Issue / Bug</option>
                           <option value="Account & Billing">Account & Billing</option>
@@ -1669,19 +1949,19 @@ Thank you for scaling with Vivexa!
                         </select>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-slate-400 font-semibold">Detailed Request / Message</label>
+                        <label className="text-zinc-400 font-semibold">Detailed Request / Message</label>
                         <textarea
                           rows={3}
                           placeholder="Describe your issue or request..."
                           value={ticketMessage}
                           onChange={(e) => setTicketMessage(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-white text-xs focus:ring-1 focus:ring-indigo-500 outline-none placeholder:text-slate-600"
+                          className="w-full bg-[#111114] border border-zinc-800 rounded-xl p-3 text-zinc-50 text-xs focus:ring-1 focus:ring-zinc-500/20 outline-none placeholder:text-zinc-600"
                         />
                       </div>
                       <Button 
                         onClick={handleSubmitTicket} 
                         disabled={submittingTicket}
-                        className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold px-5"
+                        className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-semibold px-5"
                       >
                         {submittingTicket ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
                         Dispatch Support Ticket
@@ -1694,15 +1974,15 @@ Thank you for scaling with Vivexa!
             </div>
 
             {/* Panel Footer */}
-            <div className="pt-6 mt-6 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
+            <div className="pt-6 mt-6 border-t border-zinc-800/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-zinc-500">
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Vivexa Platform Engine v3.2.0 • Secured with Enterprise RLS</span>
+                <span>Vivexa Workspace Settings • Server-Synced Preferences</span>
               </div>
               <div className="flex items-center gap-4">
-                <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-slate-300 transition-colors">Terms</a>
-                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-slate-300 transition-colors">Privacy</a>
-                <a href="/docs" target="_blank" rel="noopener noreferrer" className="hover:text-slate-300 transition-colors">API Docs</a>
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">Terms</a>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">Privacy</a>
+                <a href="/docs" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-300 transition-colors">API Docs</a>
               </div>
             </div>
 

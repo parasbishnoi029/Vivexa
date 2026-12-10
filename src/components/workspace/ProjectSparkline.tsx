@@ -119,8 +119,8 @@ const ProjectSparklineComponent: React.FC<ProjectSparklineProps> = ({
           stroke: "#a855f7",
           fillGradStart: "rgba(168, 85, 247, 0.35)",
           fillGradStop: "rgba(168, 85, 247, 0.0)",
-          text: "text-purple-400",
-          pillBg: "bg-purple-500/10 text-purple-400 border-purple-500/20"
+          text: "text-zinc-300",
+          pillBg: "bg-zinc-800/80 text-zinc-300 border-zinc-700"
         };
       case "rose":
         return {
@@ -144,8 +144,8 @@ const ProjectSparklineComponent: React.FC<ProjectSparklineProps> = ({
           stroke: "#6366f1",
           fillGradStart: "rgba(99, 102, 241, 0.35)",
           fillGradStop: "rgba(99, 102, 241, 0.0)",
-          text: "text-indigo-400",
-          pillBg: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20"
+          text: "text-zinc-300",
+          pillBg: "bg-zinc-800/80 text-zinc-300 border-zinc-700"
         };
     }
   }, [color]);
@@ -196,12 +196,12 @@ const ProjectSparklineComponent: React.FC<ProjectSparklineProps> = ({
         <div className="flex items-center justify-between text-[10px] font-mono">
           <div className="flex items-center gap-1.5 truncate">
             {kpiLabel && (
-              <span className="text-slate-400 truncate uppercase font-bold text-[9px] tracking-wider">
+              <span className="text-zinc-400 truncate uppercase font-bold text-[9px] tracking-wider">
                 {kpiLabel}
               </span>
             )}
             {currentValue !== undefined && (
-              <span className="text-white font-bold tracking-tight">
+              <span className="text-zinc-50 font-bold tracking-tight">
                 {currentValue}
               </span>
             )}
@@ -209,13 +209,13 @@ const ProjectSparklineComponent: React.FC<ProjectSparklineProps> = ({
 
           <div className="flex items-center gap-1 shrink-0">
             {showDaysLabel && (
-              <span className="text-[9px] text-slate-500 font-mono">30D</span>
+              <span className="text-[9px] text-zinc-500 font-mono">30D</span>
             )}
             {showTrend && (
               <span
                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold border ${
                   isNeutral
-                    ? "bg-slate-800 text-slate-400 border-slate-700"
+                    ? "bg-zinc-800 text-zinc-400 border-zinc-700"
                     : isPositive
                     ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                     : "bg-rose-500/10 text-rose-400 border-rose-500/20"

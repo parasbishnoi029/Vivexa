@@ -156,28 +156,28 @@ const ProjectAnomalyBadgeComponent: React.FC<ProjectAnomalyBadgeProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 2, scale: 0.96 }}
             transition={{ duration: 0.15 }}
-            className="absolute left-0 top-full mt-2 w-64 p-3 rounded-xl bg-slate-950/95 border border-slate-800 text-slate-200 text-xs shadow-2xl backdrop-blur-2xl z-50 pointer-events-none space-y-2"
+            className="absolute left-0 top-full mt-2 w-64 p-3 rounded-xl bg-[#09090b]/95 border border-zinc-800 text-zinc-200 text-xs shadow-2xl z-50 pointer-events-none space-y-2"
           >
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-1.5">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-1.5">
               <span className={`font-bold flex items-center gap-1.5 ${config.textColor}`}>
                 <IconComponent className="h-3.5 w-3.5" />
                 {resolvedSeverity === "healthy" ? "Pipeline Status" : "Real-time Anomaly Signal"}
               </span>
-              <span className="text-[9px] font-mono text-slate-500 uppercase">Live Sensor</span>
+              <span className="text-[9px] font-mono text-zinc-500 uppercase">Live Sensor</span>
             </div>
 
-            <p className="text-[11px] text-slate-300 leading-snug">
+            <p className="text-[11px] text-zinc-300 leading-snug">
               {message || config.defaultMsg}
             </p>
 
             {issues.length > 0 && (
               <div className="pt-1 space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+                <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider block">
                   Detected Anomalies:
                 </span>
                 <ul className="space-y-1">
                   {issues.map((issue, idx) => (
-                    <li key={idx} className="text-[10px] text-slate-400 flex items-start gap-1">
+                    <li key={idx} className="text-[10px] text-zinc-400 flex items-start gap-1">
                       <span className="text-amber-400">•</span>
                       <span>{issue}</span>
                     </li>
@@ -187,8 +187,8 @@ const ProjectAnomalyBadgeComponent: React.FC<ProjectAnomalyBadgeProps> = ({
             )}
 
             {qualityScore !== undefined && (
-              <div className="pt-1.5 border-t border-slate-800/60 flex items-center justify-between text-[10px] font-mono">
-                <span className="text-slate-400">Data Quality Score (DQI):</span>
+              <div className="pt-1.5 border-t border-zinc-800/60 flex items-center justify-between text-[10px] font-mono">
+                <span className="text-zinc-400">Data Quality Score (DQI):</span>
                 <span className={`font-bold ${qualityScore >= 90 ? 'text-emerald-400' : qualityScore >= 75 ? 'text-amber-400' : 'text-rose-400'}`}>
                   {qualityScore}%
                 </span>
