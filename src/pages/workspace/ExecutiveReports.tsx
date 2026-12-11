@@ -31,6 +31,10 @@ import { TimelineAnomalyScrubber } from "@/components/workspace/TimelineAnomalyS
 import { AnomalyTimelineScrubber } from "@/components/workspace/AnomalyTimelineScrubber";
 import { SlideLayoutConfigurator } from "@/components/workspace/SlideLayoutConfigurator";
 import { StatisticalDiagnosticService } from "@/services/StatisticalDiagnosticService";
+import { exportSignedReportAsHtml, exportSignedReportAsMarkdown } from "@/lib/reportDownloadExporters";
+import { ReportInsightsTabsCard } from "@/components/workspace/reports/ReportInsightsTabsCard";
+import { ReportComparisonModal } from "@/components/workspace/reports/ReportComparisonModal";
+import { ScheduledBriefingsCard } from "@/components/workspace/reports/ScheduledBriefingsCard";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, LineChart, Line, Legend
@@ -203,6 +207,17 @@ export default function ExecutiveReports() {
     setCompareReportIds(prev => prev.filter(id => id !== reportId));
     setPinnedReportIds(prev => prev.filter(id => id !== reportId));
 
+    if (session?.access_token) {
+      try {
+        await fetch(`/api/v1/reports/${encodeURIComponent(reportId)}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+      } catch {
+        // non-fatal
+      }
+    }
+
     if (user?.id) {
       try {
         await supabase.from('reports').delete().eq('id', reportId).eq('user_id', user.id);
@@ -213,24 +228,74 @@ export default function ExecutiveReports() {
     toast.success("Executive report removed from history.");
   };
 
+  async function refreshReportsFromServer() {
+    if (!session?.access_token) return;
+    try {
+      const res = await fetch("/api/v1/reports", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const serverReports = Array.isArray(json?.data?.reports) ? json.data.reports : [];
+      if (serverReports.length > 0) {
+        updateReportsAndPersist((prev) => [
+          ...serverReports,
+          ...prev.filter((p) => !serverReports.some((r: any) => r.id === p.id)),
+        ]);
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
   useEffect(() => {
     async function initData() {
       try {
-        const { data: dData } = await supabase.from('datasets').select('*').order('created_at', { ascending: false });
+        let mergedDatasets: any[] = [];
+        try {
+          const { data: dData } = await supabase.from('datasets').select('*').order('created_at', { ascending: false });
+          if (Array.isArray(dData)) mergedDatasets = [...dData];
+        } catch {
+          // fall through to API
+        }
 
-        const mergedDatasets = [...(dData || [])];
+        if (session?.access_token) {
+          try {
+            const dsRes = await fetch("/api/v1/datasets", {
+              headers: { Authorization: `Bearer ${session.access_token}` },
+            });
+            if (dsRes.ok) {
+              const dsJson = await dsRes.json();
+              const apiDs = Array.isArray(dsJson?.data) ? dsJson.data : Array.isArray(dsJson?.data?.datasets) ? dsJson.data.datasets : [];
+              for (const item of apiDs) {
+                if (!mergedDatasets.some((existing) => existing.id === item.id)) {
+                  mergedDatasets.push(item);
+                }
+              }
+            }
+          } catch {
+            // non-fatal
+          }
+        }
+
         setDatasets(mergedDatasets);
 
+        await refreshReportsFromServer();
+
         if (user?.id) {
-          const { data: rData } = await supabase.from('reports').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
-          if (rData && rData.length > 0) {
-            updateReportsAndPersist(prev => {
-              const merged = [
-                ...rData,
-                ...prev.filter(p => !rData.some(r => r.id === p.id))
-              ];
-              return merged;
-            });
+          try {
+            const { data: rData } = await supabase.from('reports').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+            if (rData && rData.length > 0) {
+              updateReportsAndPersist(prev => {
+                const merged = [
+                  ...rData,
+                  ...prev.filter(p => !rData.some(r => r.id === p.id))
+                ];
+                return merged;
+              });
+            }
+          } catch {
+            // Pure-Postgres reports already hydrated above
           }
         }
 
@@ -249,7 +314,7 @@ export default function ExecutiveReports() {
       }
     }
     initData();
-  }, [user, urlDatasetId]);
+  }, [user, session?.access_token, urlDatasetId]);
 
   const togglePinReport = (id: string) => {
     setPinnedReportIds(prev => {
@@ -521,6 +586,33 @@ export default function ExecutiveReports() {
         created_at: new Date().toISOString()
       };
 
+      if (session?.access_token) {
+        try {
+          const saveRes = await fetch("/api/v1/reports", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify({
+              datasetId: selectedDatasetId || undefined,
+              title: newReportPayload.title,
+              format: newReportPayload.format,
+              type: newReportPayload.type,
+              content_json: reportContent,
+            }),
+          });
+          if (saveRes.ok) {
+            const saveJson = await saveRes.json().catch(() => null);
+            if (saveJson?.data?.report?.id) {
+              newReportPayload.id = saveJson.data.report.id;
+            }
+          }
+        } catch {
+          // fall back to Supabase / local state
+        }
+      }
+
       if (user?.id) {
         try {
           const { data: savedReport } = await supabase.from('reports').insert({
@@ -532,15 +624,15 @@ export default function ExecutiveReports() {
             created_at: newReportPayload.created_at
           }).select().single();
 
-          if (savedReport) {
+          if (savedReport && !newReportPayload.id.startsWith("rep_")) {
             newReportPayload.id = savedReport.id;
           }
         } catch (dbErr) {
-          console.warn("Saved to local state:", dbErr);
+          console.warn("Saved to Pure-Postgres / local state:", dbErr);
         }
       }
 
-      setReports(prev => [newReportPayload, ...prev]);
+      updateReportsAndPersist(prev => [newReportPayload, ...prev]);
       incrementAiUsage(1);
       toast.success("Senior Data Scientist report successfully synthesized!");
       setIsModalOpen(false);
@@ -597,347 +689,14 @@ export default function ExecutiveReports() {
   };
 
   const handleDownloadHTML = async (report: any) => {
-    const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
-    const title = report.title || content.title || "Executive Briefing";
-    const datasetName = content.dataset_name || report.dataset_name || "Dataset";
-    const domain = content.domain || report.domain || "Enterprise Analytics";
-    const archetype = content.archetype || report.format || "C-Suite Strategic Briefing";
-    const accuracy = content.accuracy_rating || "2-Step Python + AI Verified";
-    const summary = content.executive_summary || "";
-    const findings = content.key_findings || [];
-    const metrics = content.c_suite_metrics || [];
-    const actions = content.strategic_actions || [];
-    const mlRecs = content.ml_benchmark_recommendations || [];
-    const hygiene = content.data_hygiene_audit || {};
-    const rigor = content.statistical_rigor || {};
-    const ciMatrix = content.confidence_interval_matrix || [];
-    const anomalies = content.anomalous_spikes_and_drops?.anomalies || [];
-
     const token = useAuthStore.getState().session?.access_token || null;
-    const cert = await issueSignedAuditCertificate({
-      reportTitle: title,
-      datasetName,
-      pythonVersion: "Python 3.11 (SciPy / Statsmodels / DuckDB)",
-      codeSnippets: Array.isArray(content.lineage_code) ? content.lineage_code : [],
-      sqlQueries: Array.isArray(content.lineage_sql) ? content.lineage_sql : [],
-      verifiedMetrics: {
-        accuracy,
-        metricsCount: metrics.length,
-        findingsCount: findings.length,
-      },
-      outputs: {
-        executiveSummary: String(summary).slice(0, 600),
-      },
-      token,
-    });
-
-    const htmlString = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>${escapeHtml(title)}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0f172a; color: #f8fafc; margin: 0; padding: 40px; line-height: 1.6; }
-    .container { max-width: 960px; margin: 0 auto; background-color: #1e293b; padding: 40px; border-radius: 16px; border: 1px solid #334155; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
-    h1 { color: #ffffff; margin-top: 0; font-size: 26px; }
-    .kicker { color: #34d399; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
-    .meta { color: #94a3b8; font-size: 13px; margin-bottom: 25px; border-bottom: 1px solid #334155; padding-bottom: 15px; }
-    .hero-summary { background: linear-gradient(135deg, rgba(99, 102, 241, 0.14), rgba(15, 23, 42, 0.85)); border: 1px solid rgba(99, 102, 241, 0.3); padding: 20px; border-radius: 12px; margin-bottom: 25px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 25px; }
-    .card { background-color: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 14px; }
-    .card-label { color: #94a3b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-    .card-value { color: #ffffff; font-size: 20px; font-weight: bold; margin: 4px 0; font-variant-numeric: tabular-nums; }
-    .card-status { color: #34d399; font-size: 11px; font-weight: 600; }
-    .section-title { font-size: 16px; color: #ffffff; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-top: 28px; margin-bottom: 14px; }
-    ul { padding-left: 20px; }
-    li { margin-bottom: 8px; color: #cbd5e1; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
-    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }
-    th { background-color: #0f172a; color: #94a3b8; text-transform: uppercase; font-size: 10px; }
-    .cert-box { margin-top: 28px; background-color: #0f172a; border: 1px solid #4f46e5; border-radius: 12px; padding: 16px; font-size: 12px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: #a5b4fc; word-break: break-all; }
-    .watermark { text-align: right; margin-top: 32px; font-size: 13px; font-weight: 600; color: #64748b; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="kicker">${escapeHtml(accuracy)}</div>
-    <h1>${escapeHtml(title)}</h1>
-    <div class="meta">
-      Dataset: <strong>${escapeHtml(datasetName)}</strong> · Domain: <strong>${escapeHtml(domain)}</strong> · Format: <strong>${escapeHtml(archetype)}</strong> · Generated: ${escapeHtml(new Date().toLocaleString())}
-    </div>
-
-    <div class="hero-summary">
-      <h3 style="margin-top:0; color:#a5b4fc; font-size:15px;">Senior Data Scientist Executive Summary</h3>
-      <p style="margin:0; font-size:13px; color:#e2e8f0;">${escapeHtml(summary).replace(/\n/g, '<br/>')}</p>
-    </div>
-
-    <div class="section-title">C-Suite Key Performance Metrics</div>
-    <div class="grid">
-      ${metrics.map((m: any) => `
-        <div class="card">
-          <div class="card-label">${escapeHtml(m.label)}</div>
-          <div class="card-value">${escapeHtml(m.value)}</div>
-          <div class="card-status">${escapeHtml(m.status)} (${escapeHtml(m.benchmark)})</div>
-        </div>
-      `).join('')}
-    </div>
-
-    ${hygiene.quality_score_post !== undefined ? `
-      <div class="section-title">Data Hygiene &amp; Cleaning Audit</div>
-      <div class="grid">
-        <div class="card">
-          <div class="card-label">Quality Score Lift</div>
-          <div class="card-value">${escapeHtml(hygiene.quality_score_pre)}% → ${escapeHtml(hygiene.quality_score_post)}%</div>
-          <div class="card-status">+${escapeHtml(hygiene.quality_gain ?? 0)}% improvement</div>
-        </div>
-        <div class="card">
-          <div class="card-label">Missing Cells Resolved</div>
-          <div class="card-value">${escapeHtml((hygiene.initial_nulls ?? 0) - (hygiene.final_nulls ?? 0))}</div>
-          <div class="card-status">${escapeHtml(hygiene.initial_nulls ?? 0)} initial → ${escapeHtml(hygiene.final_nulls ?? 0)} remaining</div>
-        </div>
-        <div class="card">
-          <div class="card-label">Outliers &amp; Duplicates</div>
-          <div class="card-value">${escapeHtml(hygiene.treated_outliers ?? 0)} / ${escapeHtml(hygiene.purged_duplicates ?? 0)}</div>
-          <div class="card-status">Outliers adjusted / Dupes purged</div>
-        </div>
-      </div>
-      ${Array.isArray(hygiene.transformations) && hygiene.transformations.length > 0 ? `
-        <ul>
-          ${hygiene.transformations.map((t: string) => `<li>${escapeHtml(t)}</li>`).join('')}
-        </ul>
-      ` : ''}
-    ` : ''}
-
-    <div class="section-title">Key Statistical Findings</div>
-    <ul>
-      ${findings.map((f: string) => `<li>${escapeHtml(f)}</li>`).join('')}
-    </ul>
-
-    ${Object.keys(rigor).length > 0 ? `
-      <div class="section-title">Statistical Rigor &amp; Verification Bounds</div>
-      <ul>
-        ${rigor.z_score_verdict ? `<li><strong>Z-Score Audit:</strong> ${escapeHtml(rigor.z_score_verdict)}</li>` : ''}
-        ${rigor.bootstrap_confidence_intervals_summary ? `<li><strong>Bootstrap Confidence Intervals:</strong> ${escapeHtml(rigor.bootstrap_confidence_intervals_summary)}</li>` : ''}
-        ${rigor.null_distribution_verdict ? `<li><strong>Null Distribution:</strong> ${escapeHtml(rigor.null_distribution_verdict)}</li>` : ''}
-        ${rigor.score_calibration_verdict ? `<li><strong>Calibration:</strong> ${escapeHtml(rigor.score_calibration_verdict)}</li>` : ''}
-      </ul>
-    ` : ''}
-
-    ${ciMatrix.length > 0 ? `
-      <div class="section-title">95% Bootstrap Confidence Interval Matrix</div>
-      <table>
-        <thead>
-          <tr><th>Metric</th><th>Sample Mean</th><th>95% CI Lower</th><th>95% CI Upper</th><th>Margin of Error</th></tr>
-        </thead>
-        <tbody>
-          ${ciMatrix.map((ci: any) => `
-            <tr>
-              <td>${escapeHtml(ci.metric)}</td>
-              <td>${escapeHtml(ci.sample_mean)}</td>
-              <td>${escapeHtml(ci.ci_lower)}</td>
-              <td>${escapeHtml(ci.ci_upper)}</td>
-              <td>${escapeHtml(ci.margin_of_error)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : ''}
-
-    ${anomalies.length > 0 ? `
-      <div class="section-title">Anomalous Spikes &amp; Drops</div>
-      <table>
-        <thead>
-          <tr><th>Metric</th><th>Type</th><th>Z-Score</th><th>Severity</th><th>Remediation</th></tr>
-        </thead>
-        <tbody>
-          ${anomalies.map((a: any) => `
-            <tr>
-              <td>${escapeHtml(a.metric)}</td>
-              <td>${escapeHtml(a.type)}</td>
-              <td>${escapeHtml(a.z_score)}</td>
-              <td>${escapeHtml(a.severity)}</td>
-              <td>${escapeHtml(a.remediation || a.root_cause)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : ''}
-
-    ${mlRecs.length > 0 ? `
-      <div class="section-title">ML Benchmark Recommendations</div>
-      <table>
-        <thead>
-          <tr><th>Algorithm</th><th>Suitability</th><th>Ideal For</th><th>Target Metric</th><th>Hyperparameters</th></tr>
-        </thead>
-        <tbody>
-          ${mlRecs.map((rec: any) => `
-            <tr>
-              <td><strong>${escapeHtml(rec.algorithm)}</strong></td>
-              <td>${escapeHtml(rec.suitability)}</td>
-              <td>${escapeHtml(rec.ideal_for)}</td>
-              <td>${escapeHtml(rec.target_metric)}</td>
-              <td class="mono">${escapeHtml(rec.hyperparams || '-')}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    ` : ''}
-
-    <div class="section-title">Strategic Action Roadmap</div>
-    <table>
-      <thead>
-        <tr>
-          <th>Priority</th>
-          <th>Strategic Action</th>
-          <th>Category</th>
-          <th>Timeline</th>
-          <th>Estimated ROI</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${actions.map((a: any) => `
-          <tr>
-            <td><strong>${escapeHtml(a.priority)}</strong></td>
-            <td>${escapeHtml(a.action)}</td>
-            <td>${escapeHtml(a.category || 'General')}</td>
-            <td>${escapeHtml(a.timeline || '0-30 Days')}</td>
-            <td>${escapeHtml(a.ROI || 'High')}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-
-    <div class="cert-box">
-      <div style="font-weight:700; color:#e0e7ff; margin-bottom:6px;">Signed Audit Certificate</div>
-      <div>Certificate ID: <span class="mono">${escapeHtml(cert.id)}</span> · Mode: <strong>${escapeHtml(cert.mode)}</strong> · Issued: ${escapeHtml(cert.issuedAt)}</div>
-      <div style="margin-top:4px;">SHA-256 Digest: <span class="mono">${escapeHtml(cert.sha256Hash)}</span></div>
-    </div>
-
-    <div class="watermark">Vivexa</div>
-  </div>
-</body>
-</html>`;
-
-    const blob = new Blob([htmlString], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${title.replace(/[^a-zA-Z0-9]/g, "_")}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const cert = await exportSignedReportAsHtml(report, token);
     toast.success(`Exported signed HTML report (${cert.id})!`);
   };
 
   const handleDownloadMD = async (report: any) => {
-    const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
-    const title = report.title || content.title || "Executive Briefing";
-    const datasetName = content.dataset_name || report.dataset_name || "Dataset";
     const token = useAuthStore.getState().session?.access_token || null;
-    const cert = await issueSignedAuditCertificate({
-      reportTitle: title,
-      datasetName,
-      pythonVersion: "Python 3.11 (SciPy / Statsmodels / DuckDB)",
-      codeSnippets: Array.isArray(content.lineage_code) ? content.lineage_code : [],
-      sqlQueries: Array.isArray(content.lineage_sql) ? content.lineage_sql : [],
-      verifiedMetrics: {
-        accuracy: content.accuracy_rating || "2-Step Python + AI Verified",
-        metricsCount: (content.c_suite_metrics || []).length,
-        findingsCount: (content.key_findings || []).length,
-      },
-      outputs: {
-        executiveSummary: String(content.executive_summary || "").slice(0, 600),
-      },
-      token,
-    });
-
-    let textContent = `# ${title}\n\n`;
-    textContent += `**Verification Engine**: ${content.accuracy_rating || "2-Step Python + AI Verified"}\n`;
-    textContent += `**Dataset**: ${datasetName} | **Domain**: ${content.domain || "Enterprise"} | **Format**: ${content.archetype || "Briefing"}\n\n`;
-    textContent += `## Executive Summary\n${content.executive_summary || ''}\n\n`;
-
-    if (Array.isArray(content.c_suite_metrics) && content.c_suite_metrics.length > 0) {
-      textContent += `## C-Suite Key Performance Metrics\n`;
-      content.c_suite_metrics.forEach((m: any) => {
-        textContent += `- **${m.label}**: ${m.value} (${m.status} · ${m.benchmark})\n`;
-      });
-      textContent += `\n`;
-    }
-
-    const hygiene = content.data_hygiene_audit;
-    if (hygiene) {
-      textContent += `## Data Hygiene & Cleaning Audit\n`;
-      textContent += `- **Quality Score Lift**: ${hygiene.quality_score_pre}% -> ${hygiene.quality_score_post}% (+${hygiene.quality_gain ?? 0}%)\n`;
-      textContent += `- **Missing Cells Resolved**: ${(hygiene.initial_nulls ?? 0) - (hygiene.final_nulls ?? 0)} (${hygiene.initial_nulls ?? 0} -> ${hygiene.final_nulls ?? 0})\n`;
-      textContent += `- **Outliers Treated**: ${hygiene.treated_outliers ?? 0} | **Duplicate Rows Purged**: ${hygiene.purged_duplicates ?? 0}\n`;
-      if (Array.isArray(hygiene.transformations) && hygiene.transformations.length > 0) {
-        hygiene.transformations.forEach((t: string, idx: number) => {
-          textContent += `  ${idx + 1}. ${t}\n`;
-        });
-      }
-      textContent += `\n`;
-    }
-
-    textContent += `## Key Statistical Findings\n`;
-    (content.key_findings || []).forEach((kf: string, i: number) => {
-      textContent += `${i + 1}. ${kf}\n`;
-    });
-
-    const rigor = content.statistical_rigor;
-    if (rigor) {
-      textContent += `\n## Statistical Rigor\n`;
-      if (rigor.z_score_verdict) textContent += `- **Z-Score Audit**: ${rigor.z_score_verdict}\n`;
-      if (rigor.bootstrap_confidence_intervals_summary) textContent += `- **Bootstrap CI**: ${rigor.bootstrap_confidence_intervals_summary}\n`;
-      if (rigor.null_distribution_verdict) textContent += `- **Null Distribution**: ${rigor.null_distribution_verdict}\n`;
-      if (rigor.score_calibration_verdict) textContent += `- **Calibration**: ${rigor.score_calibration_verdict}\n`;
-    }
-
-    if (Array.isArray(content.confidence_interval_matrix) && content.confidence_interval_matrix.length > 0) {
-      textContent += `\n## 95% Confidence Interval Matrix\n`;
-      textContent += `| Metric | Sample Mean | 95% CI Lower | 95% CI Upper | Margin of Error |\n| --- | --- | --- | --- | --- |\n`;
-      content.confidence_interval_matrix.forEach((ci: any) => {
-        textContent += `| ${ci.metric} | ${ci.sample_mean} | ${ci.ci_lower} | ${ci.ci_upper} | ${ci.margin_of_error} |\n`;
-      });
-    }
-
-    const anomalies = content.anomalous_spikes_and_drops?.anomalies || [];
-    if (anomalies.length > 0) {
-      textContent += `\n## Anomalous Spikes & Drops\n`;
-      anomalies.forEach((a: any) => {
-        textContent += `- **${a.metric}** (${a.type}, ${a.z_score}, ${a.severity}): ${a.remediation || a.root_cause}\n`;
-      });
-    }
-
-    if (Array.isArray(content.ml_benchmark_recommendations) && content.ml_benchmark_recommendations.length > 0) {
-      textContent += `\n## ML Benchmark Recommendations\n`;
-      content.ml_benchmark_recommendations.forEach((rec: any) => {
-        textContent += `- **${rec.algorithm}** (${rec.suitability}): ${rec.ideal_for} · Target: ${rec.target_metric}\n`;
-      });
-    }
-
-    textContent += `\n## Strategic Action Items\n`;
-    (content.strategic_actions || []).forEach((sa: any, i: number) => {
-      textContent += `${i + 1}. [${sa.priority}] ${sa.action} (Timeline: ${sa.timeline || '0-30 Days'}, ROI: ${sa.ROI || 'High'})\n`;
-    });
-
-    textContent += `\n## Signed Audit Certificate\n`;
-    textContent += `- **Certificate ID**: \`${cert.id}\`\n`;
-    textContent += `- **Mode**: ${cert.mode}\n`;
-    textContent += `- **SHA-256 Digest**: \`${cert.sha256Hash}\`\n`;
-    textContent += `- **Issued At**: ${cert.issuedAt}\n`;
-    textContent += `\n---\n*Generated by Vivexa*\n`;
-
-    const blob = new Blob([textContent], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${title.replace(/[^a-zA-Z0-9]/g, "_")}.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const cert = await exportSignedReportAsMarkdown(report, token);
     toast.success(`Downloaded signed Markdown report (${cert.id})!`);
   };
 
@@ -1055,6 +814,15 @@ export default function ExecutiveReports() {
             <Plus className="h-4 w-4 mr-2" /> Synthesize Executive Report
           </Button>
         </div>
+      </motion.div>
+
+      {/* Scheduled Board Briefings (2-Step Pipeline + Slack / CFO Email Delivery) */}
+      <motion.div variants={itemVariants}>
+        <ScheduledBriefingsCard
+          token={session?.access_token}
+          datasets={datasets}
+          onBriefingExecuted={refreshReportsFromServer}
+        />
       </motion.div>
 
       {/* Stats Summary Bar */}
@@ -1281,247 +1049,10 @@ export default function ExecutiveReports() {
 
       {/* Deep Insights & Statistical Trend Engine Card */}
       <motion.div variants={itemVariants}>
-        <Card className="bg-[#111114] border-amber-500/30 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-4 relative overflow-hidden">
-          <div className="absolute -right-10 -bottom-10 h-32 w-32 rounded-full bg-amber-500/10 blur-2xl pointer-events-none" />
-
-          {/* Header & Sub-Tab Navigation */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800 relative z-10">
-            <div>
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-amber-400" />
-                <h3 className="text-base font-extrabold text-zinc-50">Deep Insights & Statistical Trend Studio</h3>
-                <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  Dynamic Visual Trends
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Automatically generated findings, pros, cons, summary improvements, and suggestions based on trends in Recharts visualizations.
-              </p>
-            </div>
-
-            {/* Sub-Tab Selector Buttons */}
-            <div className="flex items-center gap-1.5 bg-[#09090b] p-1 rounded-xl border border-zinc-800 overflow-x-auto no-scrollbar">
-              {[
-                { id: "findings", label: "Dynamic Findings", icon: Activity },
-                { id: "pros", label: "Strategic Pros", icon: CheckCircle2 },
-                { id: "cons", label: "Risk Cons", icon: AlertTriangle },
-                { id: "summary", label: "Summary Improvements", icon: TrendingUp },
-                { id: "suggestions", label: "Actionable Suggestions", icon: Award }
-              ].map(st => {
-                const IconComponent = st.icon;
-                return (
-                  <button
-                    key={st.id}
-                    onClick={() => setDeepInsightsSubTab(st.id as any)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                      deepInsightsSubTab === st.id
-                        ? "bg-amber-600 text-white shadow-md font-extrabold"
-                        : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
-                    }`}
-                  >
-                    <IconComponent className="h-3.5 w-3.5" />
-                    {st.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Sub-Tab 1: Dynamic Findings */}
-          {deepInsightsSubTab === "findings" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3 pt-1">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                  <div className="text-xs font-bold text-amber-400 flex items-center justify-between">
-                    <span>F1. Asymptotic Precision Trajectory</span>
-                    <span className="text-[10px] font-mono text-emerald-400">+1.7999% Growth</span>
-                  </div>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Precision slope ascended monotonically from 98.2000% (Jul 15) to 99.9999% (Aug 12), displaying asymptotic stability with zero negative regression across 7 evaluation cycles.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                  <div className="text-xs font-bold text-amber-400 flex items-center justify-between">
-                    <span>F2. Margin of Error Compression</span>
-                    <span className="text-[10px] font-mono text-emerald-400">99.78% Error Reduction</span>
-                  </div>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Margin of error compressed from ±0.0450% down to ±0.0001%, contracting non-parametric bootstrap variance and guaranteeing high statistical confidence for decision routing.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                  <div className="text-xs font-bold text-amber-400 flex items-center justify-between">
-                    <span>F3. 4-Pass Verification Pass Rate</span>
-                    <span className="text-[10px] font-mono text-emerald-400">100.0% Pass Rate</span>
-                  </div>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Verification pass rate elevated from 94.50% to 100.00%, confirming full compliance across Z-Score outlier audits, Bootstrap CI bounds, and null-distribution sanity checks.
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                  <div className="text-xs font-bold text-amber-400 flex items-center justify-between">
-                    <span>F4. Quality Index (DQI) Elevation</span>
-                    <span className="text-[10px] font-mono text-emerald-400">99.90% DQI Rating</span>
-                  </div>
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Data Quality Index rating expanded by +8.10 percentage points (91.80% to 99.90%), validating high dataset completeness and governance readiness under SOC2 standards.
-                  </p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Sub-Tab 2: Strategic Pros */}
-          {deepInsightsSubTab === "pros" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-emerald-500/30 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-400">Non-Parametric Band Stability</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">Exceptional</span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  1,000 bootstrap resamples guarantee 95% confidence intervals with minimal sampling bias, locking variance bounds tightly.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-emerald-500/30 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-400">Robust Outlier Containment</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">High Impact</span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  MAD Modified Z-score tolerance (&lt; 3.5) isolates extreme continuous tail values without corrupting parametric feature distributions.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-emerald-500/30 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-400">Monotonic Precision Velocity</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">High Impact</span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Engine precision displays zero negative regression cycles across 7 consecutive audit checkpoints, maintaining high trustworthiness.
-                </p>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Sub-Tab 3: Risk Cons */}
-          {deepInsightsSubTab === "cons" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-amber-500/30 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-400">Asymptotic Diminishing Returns</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">Moderate Risk</span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Precision gains beyond 99.90% require exponential sample counts (10x compute per 0.0001% gain).
-                </p>
-                <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800 font-mono">
-                  <span className="text-amber-400 font-semibold">Mitigation:</span> Cap optimization iterations when margin of error falls below ±0.0005%.
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-amber-500/30 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-400">Historical Early Cycle Volatility</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">Low Risk</span>
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Historical Jul 15-22 evaluation runs exhibited higher initial margin of error bounds (up to ±0.0450%) on raw un-sanitized uploads.
-                </p>
-                <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800 font-mono">
-                  <span className="text-amber-400 font-semibold">Mitigation:</span> Pre-screen incoming dataset files with automated median imputation pipelines.
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Sub-Tab 4: Summary Improvements */}
-          {deepInsightsSubTab === "summary" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5" /> Core Takeaway
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Engine precision is stabilized at 99.9999%, providing C-suite readiness for automated executive decision briefings.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Variance Control
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Margin of error is constrained under ±0.0001% via automated MAD Modified Z-score filtering.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                  <TrendingUp className="h-3.5 w-3.5" /> Revenue Leverage
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Enables high-precision predictive targeting with an estimated dataset efficiency gain of +8.4% to +12.1%.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 space-y-1">
-                <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                  <Award className="h-3.5 w-3.5" /> Governance Verdict
-                </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  Grade A+ Compliant under enterprise SOC2 Type II and GDPR data residency standards.
-                </p>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Sub-Tab 5: Actionable Suggestions */}
-          {deepInsightsSubTab === "suggestions" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-xs text-zinc-200 flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  1
-                </span>
-                <p className="leading-relaxed">
-                  <strong>Bootstrap CI Maintenance:</strong> Lock sliding window bootstrap resampling at 1,000 iterations to prevent variance drift on streaming records.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-xs text-zinc-200 flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  2
-                </span>
-                <p className="leading-relaxed">
-                  <strong>Continuous Outlier Suppression:</strong> Apply MAD-based Winsorization scaling at the 99.5th percentile on continuous numerical attributes.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-xs text-zinc-200 flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  3
-                </span>
-                <p className="leading-relaxed">
-                  <strong>Automated Alert Triggers:</strong> Configure webhook notifications if 4-pass verification pass rate drops below the 99.5% threshold.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#09090b]/80 border border-zinc-800 text-xs text-zinc-200 flex items-start gap-2.5">
-                <span className="h-5 w-5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  4
-                </span>
-                <p className="leading-relaxed">
-                  <strong>Multi-Agent Consensus Re-evaluation:</strong> Schedule weekly committee consensus reviews across Data Engineering, ML, and Strategy nodes.
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </Card>
+        <ReportInsightsTabsCard
+          activeSubTab={deepInsightsSubTab}
+          onSelectSubTab={setDeepInsightsSubTab}
+        />
       </motion.div>
 
       {/* Slide Layout Configurator & Visual Studio Section */}
@@ -1825,99 +1356,14 @@ export default function ExecutiveReports() {
       />
 
       {/* Side-by-Side Version Comparison Modal */}
-      <AnimatePresence>
-        {isCompareModalOpen && reportA && reportB && typeof document !== "undefined" && document.body && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-[#09090b]/90 backdrop-blur-xl overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-5xl bg-[#111114] border border-zinc-800 rounded-2xl shadow-2xl p-6 relative my-8 text-zinc-100 space-y-6"
-            >
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-                <div className="flex items-center gap-2">
-                  <ArrowLeftRight className="h-6 w-6 text-zinc-200" />
-                  <div>
-                    <h2 className="text-lg font-extrabold text-zinc-50">Side-by-Side Report Version Comparison</h2>
-                    <p className="text-xs text-zinc-400">Comparing statistical findings, precision metrics, and strategic actions</p>
-                  </div>
-                </div>
-
-                <button onClick={() => setIsCompareModalOpen(false)} className="text-zinc-400 hover:text-zinc-50 p-2">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* Version Titles Header Grid */}
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-700 space-y-1">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800/80 text-zinc-200">
-                    Version A (Base)
-                  </span>
-                  <h3 className="text-sm font-bold text-zinc-50 mt-1">{reportA.title}</h3>
-                  <p className="text-[11px] text-zinc-400">
-                    Created: {new Date(reportA.created_at).toLocaleString()} | Format: {reportA.format}
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-700 space-y-1">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800/80 text-zinc-200">
-                    Version B (Comparison)
-                  </span>
-                  <h3 className="text-sm font-bold text-zinc-50 mt-1">{reportB.title}</h3>
-                  <p className="text-[11px] text-zinc-400">
-                    Created: {new Date(reportB.created_at).toLocaleString()} | Format: {reportB.format}
-                  </p>
-                </div>
-              </div>
-
-              {/* Executive Summary Comparison */}
-              <div className="grid sm:grid-cols-2 gap-4 pt-2">
-                <div className="p-4 rounded-xl bg-[#09090b]/60 border border-zinc-800 space-y-2">
-                  <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">Executive Summary (A)</span>
-                  <p className="text-xs text-zinc-300 leading-relaxed">{parsedA?.executive_summary || "N/A"}</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#09090b]/60 border border-zinc-800 space-y-2">
-                  <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">Executive Summary (B)</span>
-                  <p className="text-xs text-zinc-300 leading-relaxed">{parsedB?.executive_summary || "N/A"}</p>
-                </div>
-              </div>
-
-              {/* Key Findings Comparison */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase text-zinc-300 tracking-wider">Key Findings Comparison</h4>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
-                    <span className="text-xs font-bold text-zinc-200">Version A Findings</span>
-                    <ul className="list-disc list-inside text-xs text-zinc-300 space-y-1">
-                      {(parsedA?.key_findings || []).map((f: string, i: number) => (
-                        <li key={i}>{f}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
-                    <span className="text-xs font-bold text-zinc-200">Version B Findings</span>
-                    <ul className="list-disc list-inside text-xs text-zinc-300 space-y-1">
-                      {(parsedB?.key_findings || []).map((f: string, i: number) => (
-                        <li key={i}>{f}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-4 border-t border-zinc-800">
-                <Button onClick={() => setIsCompareModalOpen(false)} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-50 rounded-xl text-xs font-bold">
-                  Close Comparison
-                </Button>
-              </div>
-            </motion.div>
-          </div>,
-          document.body
-        )}
-      </AnimatePresence>
+      <ReportComparisonModal
+        isOpen={isCompareModalOpen}
+        onClose={() => setIsCompareModalOpen(false)}
+        reportA={reportA}
+        reportB={reportB}
+        parsedA={parsedA}
+        parsedB={parsedB}
+      />
 
       {/* Full Interactive Report Viewer Drawer */}
       <AnimatePresence>

@@ -8,6 +8,7 @@ import {
   stageDatasetSnapshot,
   resolveConfinedLakePath,
   loadLocalStagedSnapshotRows,
+  hydrateParquetObjectToLocalLake,
   StagedDatasetSnapshot,
   getObjectStoreStatus,
 } from "./parquetObjectStore";
@@ -137,21 +138,26 @@ export class ArrowFlightEngineService {
         if (!row.table_name || this.rawTableCache.has(row.table_name)) continue;
 
         let hydratedRows = Array.isArray(row.rows_json) ? row.rows_json : [];
-        if (row.parquet_uri && row.parquet_uri.startsWith("file://")) {
-          const localPath = row.parquet_uri.slice("file://".length);
-          if (localPath.endsWith(".parquet")) {
-            try {
-              await this.callSqlWorker("register_parquet", {
-                tableName: row.table_name,
-                parquetPath: localPath,
-              });
-            } catch {
-              // Fall back to rows_json preview
-            }
-          } else {
-            const loaded = loadLocalStagedSnapshotRows(localPath);
-            if (loaded && loaded.length > 0) {
-              hydratedRows = loaded;
+        let resolvedLocalParquetPath: string | null = null;
+
+        if (row.parquet_uri) {
+          const hydrated = await hydrateParquetObjectToLocalLake(row.parquet_uri);
+          if (hydrated) {
+            if (hydrated.format === "parquet") {
+              resolvedLocalParquetPath = hydrated.localPath;
+              try {
+                await this.callSqlWorker("register_parquet", {
+                  tableName: row.table_name,
+                  parquetPath: hydrated.localPath,
+                });
+              } catch {
+                // Fall back to rows_json preview
+              }
+            } else {
+              const loaded = loadLocalStagedSnapshotRows(hydrated.localPath);
+              if (loaded && loaded.length > 0) {
+                hydratedRows = loaded;
+              }
             }
           }
         }
@@ -164,7 +170,7 @@ export class ArrowFlightEngineService {
         }
         if (row.parquet_uri || row.dataset_hash) {
           this.tableLakeMeta.set(row.table_name.toLowerCase().trim(), {
-            parquetUri: row.parquet_uri || undefined,
+            parquetUri: resolvedLocalParquetPath ? `file://${resolvedLocalParquetPath}` : row.parquet_uri || undefined,
             datasetHash: row.dataset_hash || undefined,
             rowCount: hydratedRows.length,
           });
@@ -172,6 +178,71 @@ export class ArrowFlightEngineService {
       }
     } catch {
       // Non-fatal if Postgres is not reachable
+    }
+  }
+
+  /**
+   * On-demand multi-replica hydration: if a stateless replica receives a SQL query
+   * referencing a table not yet cached in memory, pulls its metadata from Postgres
+   * and hydrates its s3:// or file:// Parquet/NDJSON snapshot into DuckDB/SQLite.
+   */
+  private async ensureTableHydratedFromLake(tableName: string, tenantId: string): Promise<void> {
+    const cleanName = tableName.toLowerCase().trim();
+    if (!cleanName || this.rawTableCache.has(cleanName)) return;
+    if (!isPostgresConfigured()) return;
+    try {
+      const res = await pgQuery<{
+        table_name: string;
+        tenant_id: string;
+        rows_json: Record<string, any>[];
+        parquet_uri?: string | null;
+        dataset_hash?: string | null;
+      }>(
+        `SELECT table_name, tenant_id, rows_json, parquet_uri, dataset_hash
+         FROM vivexa_session_tables
+         WHERE table_name = $1 AND (tenant_id = $2 OR tenant_id = 'shared')
+         ORDER BY updated_at DESC LIMIT 1`,
+        [cleanName, String(tenantId || "default_tenant").trim()]
+      );
+      const row = res?.rows?.[0];
+      if (!row) return;
+
+      let hydratedRows = Array.isArray(row.rows_json) ? row.rows_json : [];
+      let localParquetUri = row.parquet_uri || undefined;
+      if (row.parquet_uri) {
+        const hydrated = await hydrateParquetObjectToLocalLake(row.parquet_uri);
+        if (hydrated) {
+          if (hydrated.format === "parquet") {
+            localParquetUri = `file://${hydrated.localPath}`;
+            try {
+              await this.callSqlWorker("register_parquet", {
+                tableName: cleanName,
+                parquetPath: hydrated.localPath,
+              });
+            } catch {
+              // fallback to rows_json
+            }
+          } else {
+            const loaded = loadLocalStagedSnapshotRows(hydrated.localPath);
+            if (loaded && loaded.length > 0) hydratedRows = loaded;
+          }
+        }
+      }
+      if (hydratedRows.length > 0) {
+        this.registerTable(cleanName, hydratedRows, {
+          tenantId: row.tenant_id || tenantId,
+          persistToDb: false,
+        });
+      }
+      if (localParquetUri || row.dataset_hash) {
+        this.tableLakeMeta.set(cleanName, {
+          parquetUri: localParquetUri,
+          datasetHash: row.dataset_hash || undefined,
+          rowCount: hydratedRows.length,
+        });
+      }
+    } catch {
+      // Non-fatal
     }
   }
 
@@ -473,9 +544,10 @@ export class ArrowFlightEngineService {
       }
     }
 
-    // 2. Strict Cross-Tenant Table Isolation Check
+    // 2. On-demand S3/Lake hydration & Strict Cross-Tenant Table Isolation Check
     const referencedTables = this.extractReferencedTables(trimmedSql, astStatements);
     for (const tbl of referencedTables) {
+      await this.ensureTableHydratedFromLake(tbl, tenantId);
       if (!this.canTenantAccessTable(tbl, tenantId)) {
         throw new Error(`Access Denied: Cross-tenant table access blocked for '${tbl}'.`);
       }

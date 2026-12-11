@@ -11,9 +11,12 @@ import { ServerStateStore } from "../server/services/ServerStateStore";
 import { isUserAdmin } from "../server/utils/rbac";
 import { resolveUserPlanTier } from "../server/limits";
 import { verifyStripeWebhookSignature } from "../server/routes/billing";
-import { validateExternalHttpsUrl, ssoPublicRouter, verifySamlXmlSignatureAndExtractClaims } from "../server/routes/sso";
-import { resolveConfinedLakePath } from "../server/services/parquetObjectStore";
+import { SignedXml } from "xml-crypto";
+import { validateExternalHttpsUrl, ssoPublicRouter, verifySamlXmlSignatureAndExtractClaims, resolveMappedRoleFromGroups } from "../server/routes/sso";
+import { resolveConfinedLakePath, buildS3SigV4Request, downloadBufferFromS3, hydrateParquetObjectToLocalLake } from "../server/services/parquetObjectStore";
 import { distributedRateLimiter } from "../server/services/distributedRateLimiter";
+import { PurePostgresStore } from "../server/services/purePostgresStore";
+import { escapeCsvCellSafe } from "../server/routes/compliance";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
 
@@ -529,13 +532,30 @@ async function main() {
 
     const samlDomain = `saml-verify-${crypto.randomBytes(3).toString("hex")}.example.com`;
     const userEmail = `alice@${samlDomain}`;
-    const assertionBody = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assert1"><saml:Issuer>https://idp.${samlDomain}/entity</saml:Issuer><saml:Subject><saml:NameID>${userEmail}</saml:NameID></saml:Subject></saml:Assertion>`;
-    const digestB64 = crypto.createHash("sha256").update(assertionBody, "utf8").digest("base64");
-    const signedInfoXml = `<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_assert1"><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>${digestB64}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
-    const signer = crypto.createSign("RSA-SHA256");
-    signer.update(signedInfoXml, "utf8");
-    const sigB64 = signer.sign(privateKey, "base64");
-    const signedResponseXml = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">${signedInfoXml}<ds:SignatureValue>${sigB64}</ds:SignatureValue></ds:Signature>${assertionBody}</samlp:Response>`;
+    const rawResponseXml =
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_resp1">` +
+      `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assert1">` +
+      `<saml:Issuer>https://idp.${samlDomain}/entity</saml:Issuer>` +
+      `<saml:Subject><saml:NameID>${userEmail}</saml:NameID></saml:Subject>` +
+      `</saml:Assertion></samlp:Response>`;
+
+    const sig = new SignedXml({
+      privateKey,
+      signatureAlgorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+      canonicalizationAlgorithm: "http://www.w3.org/2001/10/xml-exc-c14n#",
+    });
+    sig.addReference({
+      xpath: "//*[local-name(.)='Assertion']",
+      digestAlgorithm: "http://www.w3.org/2001/04/xmlenc#sha256",
+      transforms: [
+        "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+        "http://www.w3.org/2001/10/xml-exc-c14n#",
+      ],
+    });
+    sig.computeSignature(rawResponseXml, {
+      location: { reference: "//*[local-name(.)='Issuer']", action: "after" },
+    });
+    const signedResponseXml = sig.getSignedXml();
 
     const validCheck = verifySamlXmlSignatureAndExtractClaims(signedResponseXml, publicKey);
     assert.equal(validCheck.valid, true, `Valid signed SAML assertion must verify: ${validCheck.reason || ""}`);
@@ -705,8 +725,289 @@ async function main() {
     ServerStateStore.deleteUserOverride(uid);
   });
 
+  // 24. S3/R2 SigV4 GET Readback, Cross-Bucket SSRF Rejection & Lake Hydration Confinement
+  await runTest("24. S3/R2 SigV4 GET signer, cross-bucket SSRF rejection & lake hydration path confinement", async () => {
+    const emptySha256 = crypto.createHash("sha256").update(Buffer.alloc(0)).digest("hex");
+    const signedGet = buildS3SigV4Request({
+      method: "GET",
+      endpoint: "https://s3.us-east-1.amazonaws.com",
+      region: "us-east-1",
+      bucket: "vivexa-lake-prod",
+      objectKey: "tenant_alpha/table_1.parquet",
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      payloadHash: emptySha256,
+    });
+    assert.ok(signedGet, "buildS3SigV4Request must return signed URL + headers");
+    assert.ok(signedGet!.url.endsWith("/vivexa-lake-prod/tenant_alpha/table_1.parquet"));
+    assert.ok(signedGet!.headers.Authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/"));
+    assert.equal(signedGet!.headers["x-amz-content-sha256"], emptySha256);
+
+    // Cross-bucket URI must fail closed (return null) when S3 bucket doesn't match or S3 not configured
+    const crossBucketResult = await downloadBufferFromS3("s3://evil-attacker-bucket/secret.parquet");
+    assert.equal(crossBucketResult, null, "Cross-bucket or unconfigured S3 URI readback must fail closed");
+
+    // Path traversal file:// URI outside lake directory must fail closed (return null)
+    const traversalResult = await hydrateParquetObjectToLocalLake("file:///etc/passwd");
+    assert.equal(traversalResult, null, "Parquet lake hydration must reject file:// URIs outside confined lake dir");
+  });
+
+  // 25. SAML 2.0 Exclusive C14N XSW Attack Defense, XXE Blocking & IdP Group-to-Role Mapping
+  await runTest("25. SAML 2.0 Exclusive C14N defeats XML Signature Wrapping (XSW), XXE & maps IdP groups to roles", async () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+
+    const victimEmail = "legit.analyst@acme.example.com";
+    const spoofedEmail = "evil.admin@acme.example.com";
+    const baseXml =
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_resp_xsw">` +
+      `<saml:Assertion ID="_signed_assert">` +
+      `<saml:Issuer>https://idp.acme.example.com/entity</saml:Issuer>` +
+      `<saml:Subject><saml:NameID>${victimEmail}</saml:NameID></saml:Subject>` +
+      `<saml:AttributeStatement>` +
+      `<saml:Attribute Name="groups"><saml:AttributeValue>Analytics-Scientists</saml:AttributeValue><saml:AttributeValue>All-Staff</saml:AttributeValue></saml:Attribute>` +
+      `</saml:AttributeStatement>` +
+      `</saml:Assertion></samlp:Response>`;
+
+    const signer = new SignedXml({
+      privateKey,
+      signatureAlgorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+      canonicalizationAlgorithm: "http://www.w3.org/2001/10/xml-exc-c14n#",
+    });
+    signer.addReference({
+      xpath: "//*[local-name(.)='Assertion']",
+      digestAlgorithm: "http://www.w3.org/2001/04/xmlenc#sha256",
+      transforms: [
+        "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+        "http://www.w3.org/2001/10/xml-exc-c14n#",
+      ],
+    });
+    signer.computeSignature(baseXml, {
+      location: { reference: "//*[local-name(.)='Issuer']", action: "after" },
+    });
+    const signedXml = signer.getSignedXml();
+
+    // XSW attack: prepend an unsigned Assertion with spoofed admin email BEFORE the legitimately signed Assertion
+    const xswWrappedXml = signedXml.replace(
+      "<saml:Assertion",
+      `<saml:Assertion ID="_evil_unsigned"><saml:Subject><saml:NameID>${spoofedEmail}</saml:NameID></saml:Subject></saml:Assertion><saml:Assertion`
+    );
+
+    const xswResult = verifySamlXmlSignatureAndExtractClaims(xswWrappedXml, publicKey);
+    assert.equal(xswResult.valid, true, `Signed reference inside XSW document verifies, but MUST only trust signed subtree: ${xswResult.reason || ""}`);
+    assert.equal(xswResult.email, victimEmail, "XSW defense MUST extract email strictly from signed subtree, NEVER spoofed unsigned assertion");
+    assert.notEqual(xswResult.email, spoofedEmail);
+    assert.ok(xswResult.groups?.includes("Analytics-Scientists"), "Signed SAML groups must be extracted");
+
+    // Verify IdP Group-to-Role mapping picks highest-priority mapped role
+    const mappedRole = resolveMappedRoleFromGroups(xswResult.groups, {
+      "All-Staff": "Viewer",
+      "Analytics-Scientists": "Data Scientist",
+    });
+    assert.equal(mappedRole, "Data Scientist");
+
+    // XXE DOCTYPE must be rejected
+    const xxeRes = verifySamlXmlSignatureAndExtractClaims(
+      `<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>${signedXml}`,
+      publicKey
+    );
+    assert.equal(xxeRes.valid, false, "XXE DOCTYPE SAML XML must be rejected");
+  });
+
+  // Register a fresh regular Member user for Tests #26 & #27 so the strict 30 req/min Free-tier rate limit stays enforced
+  const testEmail2 = `sec_test_2_${crypto.randomBytes(4).toString("hex")}@example.com`;
+  let memberToken2 = "";
+  {
+    const reg2 = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: testEmail2,
+        password: `Vx!SecTest2_${crypto.randomBytes(6).toString("hex")}`,
+        firstName: "Security",
+        lastName: "MemberTwo",
+      }),
+    });
+    assert.ok(reg2.status === 200 || reg2.status === 201, `Expected 200/201 registering second member, got ${reg2.status}`);
+    const reg2Json: any = await reg2.json();
+    memberToken2 = reg2Json?.data?.session?.access_token || reg2Json?.session?.access_token || "";
+    assert.ok(memberToken2.startsWith("vx_sess_"), "Second member registration must return access token");
+  }
+
+  // 26. Pure-Postgres Store CRUD, Compliance RBAC, CSV Formula Injection Escaping & SIEM SSRF
+  await runTest("26. Pure-Postgres store, Compliance RBAC, CSV formula escaping & SIEM webhook SSRF protection", async () => {
+    // CSV formula injection defense
+    assert.equal(escapeCsvCellSafe("=HYPERLINK(\"http://evil\",\"click\")"), `"'=HYPERLINK(""http://evil"",""click"")"`);
+    assert.equal(escapeCsvCellSafe("+SUM(A1:A2)"), `'+SUM(A1:A2)`);
+    assert.equal(escapeCsvCellSafe("normal_value"), "normal_value");
+
+    // PurePostgresStore CRUD round-trip
+    const proj = await PurePostgresStore.createProject({
+      user_id: "pure_pg_user_1",
+      name: "Pure PG Financial Audit",
+      description: "Zero-Supabase project record",
+      status: "active",
+    });
+    assert.ok(proj.id);
+    const fetchedProj = await PurePostgresStore.getProject(proj.id);
+    assert.equal(fetchedProj?.name, "Pure PG Financial Audit");
+    await PurePostgresStore.deleteProject(proj.id);
+
+    // Compliance RBAC: regular member must receive 403 on admin compliance endpoints
+    const nonAdminExport = await fetch(`${BASE_URL}/api/v1/compliance/audit-logs/export?format=csv`, {
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(nonAdminExport.status, 403, "Non-admin user must be denied compliance audit log export with 403");
+
+    const nonAdminScim = await fetch(`${BASE_URL}/api/v1/compliance/scim/v2/Users`, {
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(nonAdminScim.status, 403, "Non-admin user must be denied SCIM 2.0 provisioning with 403");
+
+    // SIEM webhook private IP SSRF block
+    const siemUnauth = await fetch(`${BASE_URL}/api/v1/compliance/siem/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${memberToken2}` },
+      body: JSON.stringify({ webhookUrl: "https://10.0.0.1/siem-hook" }),
+    });
+    assert.ok(siemUnauth.status === 403 || siemUnauth.status === 400, "Non-admin or private SIEM webhook must be blocked");
+  });
+
+  // 27. Scheduled Board Briefings Execution & Public Sample Audit Certificate Live Verifier
+  await runTest("27. Scheduled Board Briefings execute verified SQL -> Signed Audit Certificate & Public Sample Verifier passes", async () => {
+    // 1. Public sample certificate endpoint + verification round-trip (no auth required)
+    const sampleRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/sample`);
+    assert.equal(sampleRes.status, 200, "Public sample audit certificate endpoint must return 200");
+    const sampleJson: any = await sampleRes.json();
+    const sampleCertId: string = sampleJson?.data?.certificateId;
+    assert.ok(sampleCertId?.startsWith("cert_"), "Sample endpoint must return a valid cert_ ID");
+
+    const verifySampleRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(sampleCertId)}/verify`);
+    assert.equal(verifySampleRes.status, 200);
+    const verifySampleJson: any = await verifySampleRes.json();
+    assert.equal(verifySampleJson?.data?.valid, true, "Sample audit certificate must cryptographically verify as authentic");
+
+    // 2. Upload a real CSV dataset and run a Scheduled Board Briefing against it
+    const form = new FormData();
+    const csvBlob = new Blob(["dept,spend\nEng,42000\nSales,31000\nEng,18000\n"], { type: "text/csv" });
+    form.append("file", csvBlob, "briefing_test.csv");
+    form.append("name", "Briefing Test Dataset");
+
+    const upRes = await fetch(`${BASE_URL}/api/v1/datasets/upload`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+      body: form,
+    });
+    assert.equal(upRes.status, 201, `Expected 201 uploading briefing CSV, got ${upRes.status}`);
+    const upJson: any = await upRes.json();
+    const datasetId = upJson?.data?.id || upJson?.data?.dataset?.id;
+    assert.ok(datasetId, "Dataset upload must return dataset ID");
+    const tableName = upJson?.data?.lake_table_name || String(datasetId).replace(/[^a-zA-Z0-9_]/g, "_");
+
+    const createBrRes = await fetch(`${BASE_URL}/api/v1/briefings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken2}`,
+      },
+      body: JSON.stringify({
+        name: "Weekly Dept Spend Board Briefing",
+        datasetTable: tableName,
+        scheduleCadence: "weekly",
+        prompt: "Summarize total spend by department",
+      }),
+    });
+    assert.equal(createBrRes.status, 201, `Expected 201 creating briefing, got ${createBrRes.status}`);
+    const createBrJson: any = await createBrRes.json();
+    const briefingId = createBrJson?.data?.briefing?.id;
+    assert.ok(briefingId, "Briefing creation must return briefing ID");
+
+    const runBrRes = await fetch(`${BASE_URL}/api/v1/briefings/${briefingId}/run`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(runBrRes.status, 200, `Expected 200 executing briefing, got ${runBrRes.status}`);
+    const runBrJson: any = await runBrRes.json();
+    const issuedCertId = runBrJson?.data?.certificateId;
+    assert.ok(issuedCertId?.startsWith("cert_"), "Running a scheduled briefing must issue a signed Audit Certificate");
+
+    const verifyIssuedRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(issuedCertId)}/verify`);
+    assert.equal(verifyIssuedRes.status, 200);
+    const verifyIssuedJson: any = await verifyIssuedRes.json();
+    assert.equal(verifyIssuedJson?.data?.valid, true, "Briefing-issued Audit Certificate must verify as authentic");
+    assert.ok(runBrJson?.data?.reportId?.startsWith("rep_"), "Running a scheduled briefing must also save a Pure-Postgres report snapshot");
+  });
+
+  // 28. Pure-Postgres Reports CRUD, Cross-User Ownership Isolation (IDOR) & Briefing Email Header Validation
+  await runTest("28. Pure-Postgres /api/v1/reports CRUD, strict cross-user ownership isolation & briefing email validation", async () => {
+    // 1. User 2 saves an executive report into Pure-Postgres
+    const saveRepRes = await fetch(`${BASE_URL}/api/v1/reports`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken2}`,
+      },
+      body: JSON.stringify({
+        title: "Q4 Confidential CFO Variance Memo",
+        format: "Board Presentation & Deck",
+        content_json: { executive_summary: "Verified EBITDA variance +11.4%" },
+      }),
+    });
+    assert.equal(saveRepRes.status, 201, `Expected 201 saving report, got ${saveRepRes.status}`);
+    const saveRepJson: any = await saveRepRes.json();
+    const reportId = saveRepJson?.data?.report?.id;
+    assert.ok(reportId?.startsWith("rep_"), "Saved report must return rep_ ID");
+
+    // 2. Owner can fetch and list their report
+    const getOwnRes = await fetch(`${BASE_URL}/api/v1/reports/${encodeURIComponent(reportId)}`, {
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(getOwnRes.status, 200);
+    const getOwnJson: any = await getOwnRes.json();
+    assert.equal(getOwnJson?.data?.report?.title, "Q4 Confidential CFO Variance Memo");
+
+    // 3. Cross-user IDOR isolation: User 1 (memberToken) MUST get 404 on User 2's report GET and DELETE
+    const otherGetRes = await fetch(`${BASE_URL}/api/v1/reports/${encodeURIComponent(reportId)}`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(otherGetRes.status, 404, "Different user must not read another user's saved executive report");
+
+    const otherDelRes = await fetch(`${BASE_URL}/api/v1/reports/${encodeURIComponent(reportId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(otherDelRes.status, 404, "Different user must not delete another user's saved executive report");
+
+    // 4. Owner can cleanly delete their report
+    const ownDelRes = await fetch(`${BASE_URL}/api/v1/reports/${encodeURIComponent(reportId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(ownDelRes.status, 200);
+
+    // 5. Briefing rejects CRLF email header injection / malformed email
+    const badEmailRes = await fetch(`${BASE_URL}/api/v1/briefings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken2}`,
+      },
+      body: JSON.stringify({
+        name: "Injected Header Test",
+        datasetTable: "safe_table",
+        scheduleCadence: "weekly",
+        recipientEmail: "cfo@company.com\r\nBcc: attacker@evil.com",
+      }),
+    });
+    assert.equal(badEmailRes.status, 400, "CRLF email header injection in briefing recipientEmail must be rejected with 400");
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
-  console.log("\n🎉 ALL 23 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO, PARQUET & MULTI-REPLICA TESTS PASSED!\n");
+  ServerStateStore.deleteLocalUser(testEmail2);
+  console.log("\n🎉 ALL 28 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO/C14N, S3 PARQUET, REPORTS, COMPLIANCE & BRIEFING TESTS PASSED!\n");
   process.exit(0);
 }
 

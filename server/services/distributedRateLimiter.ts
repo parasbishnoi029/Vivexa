@@ -207,6 +207,45 @@ class DistributedRateLimiterImpl {
       await redis.del(fullKey).catch(() => {});
     }
   }
+
+  public async setTempJson<T>(
+    namespace: string,
+    key: string,
+    value: T,
+    ttlSeconds: number
+  ): Promise<boolean> {
+    const fullKey = `vivexa:tmp:${namespace}:${key}`;
+    const safeTtl = Math.max(5, Math.min(3600, Math.floor(ttlSeconds)));
+    const redis = this.ensureRedis();
+    if (redis && this.redisReady) {
+      try {
+        await redis.set(fullKey, JSON.stringify(value), "EX", safeTtl);
+        return true;
+      } catch {
+        this.redisReady = false;
+      }
+    }
+    return false;
+  }
+
+  public async consumeTempJson<T>(namespace: string, key: string): Promise<T | null> {
+    const fullKey = `vivexa:tmp:${namespace}:${key}`;
+    const redis = this.ensureRedis();
+    if (redis && this.redisReady) {
+      try {
+        const raw = (await redis.eval(
+          `local v = redis.call("GET", KEYS[1]); if v then redis.call("DEL", KEYS[1]) end; return v`,
+          1,
+          fullKey
+        )) as string | null;
+        if (!raw) return null;
+        return JSON.parse(raw) as T;
+      } catch {
+        this.redisReady = false;
+      }
+    }
+    return null;
+  }
 }
 
 export const distributedRateLimiter = new DistributedRateLimiterImpl();

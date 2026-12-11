@@ -2,7 +2,11 @@ import express from "express";
 import crypto from "crypto";
 import dns from "dns/promises";
 import net from "net";
+import { DOMParser, type Document as XmlDocument, type Element as XmlElement } from "@xmldom/xmldom";
+import { SignedXml } from "xml-crypto";
 import { ServerStateStore } from "../services/ServerStateStore";
+import { distributedRateLimiter } from "../services/distributedRateLimiter";
+import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
 import { isUserAdmin } from "../utils/rbac";
 import { encryptConnectorSecret, decryptConnectorSecret } from "../utils/secretVault";
 import { issueEnterpriseSsoSession } from "./localAuth";
@@ -163,21 +167,137 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-// Single-use short-lived handoff codes for SAML ACS redirects (keeps vx_sess_ out of URLs)
-const oneTimeSsoCodes = new Map<string, { payload: any; expiresAt: number }>();
+// Single-use short-lived handoff codes for SAML ACS redirects (keeps vx_sess_ out of URLs).
+// Shared across replicas via Redis (60s TTL) -> PostgreSQL (`vivexa_sso_codes`) -> local memory fallback.
+const localSsoCodesFallback = new Map<string, { payload: any; expiresAt: number }>();
+const SSO_CODE_TTL_SECONDS = 60;
 
-function issueOneTimeSsoCode(sessionPayload: any): string {
-  const now = Date.now();
-  for (const [k, v] of oneTimeSsoCodes.entries()) {
-    if (v.expiresAt < now) oneTimeSsoCodes.delete(k);
-  }
+export async function issueOneTimeSsoCode(sessionPayload: any): Promise<string> {
   const code = `vx_sso_${crypto.randomBytes(24).toString("base64url")}`;
-  oneTimeSsoCodes.set(code, { payload: sessionPayload, expiresAt: now + 60_000 });
+
+  // 1. Prefer Redis atomic temporary key (fastest multi-replica path)
+  const storedInRedis = await distributedRateLimiter.setTempJson(
+    "sso_code",
+    code,
+    sessionPayload,
+    SSO_CODE_TTL_SECONDS
+  );
+  if (storedInRedis) {
+    return code;
+  }
+
+  // 2. Fallback to PostgreSQL shared table if DATABASE_URL is configured
+  if (isPostgresConfigured()) {
+    try {
+      const expiresAt = new Date(Date.now() + SSO_CODE_TTL_SECONDS * 1000).toISOString();
+      await pgQuery(
+        `INSERT INTO vivexa_sso_codes (code, payload, expires_at) VALUES ($1, $2::jsonb, $3::timestamptz)`,
+        [code, JSON.stringify(sessionPayload), expiresAt]
+      );
+      // Opportunistic expired row cleanup
+      pgQuery(`DELETE FROM vivexa_sso_codes WHERE expires_at < NOW()`).catch(() => {});
+      return code;
+    } catch {
+      // Fall through to local memory cache on transient DB failure
+    }
+  }
+
+  // 3. Single-node local dev fallback
+  const now = Date.now();
+  for (const [k, v] of localSsoCodesFallback.entries()) {
+    if (v.expiresAt < now) localSsoCodesFallback.delete(k);
+  }
+  localSsoCodesFallback.set(code, { payload: sessionPayload, expiresAt: now + SSO_CODE_TTL_SECONDS * 1000 });
   return code;
 }
 
-function stripXmlWhitespaceAroundTags(xml: string): string {
-  return xml.replace(/>\s+</g, "><").trim();
+export async function consumeOneTimeSsoCode(ssoCode: string): Promise<any | null> {
+  const clean = String(ssoCode || "").trim();
+  if (!clean) return null;
+
+  // 1. Atomic Redis GET+DEL
+  const fromRedis = await distributedRateLimiter.consumeTempJson<any>("sso_code", clean);
+  if (fromRedis) {
+    return fromRedis;
+  }
+
+  // 2. Atomic PostgreSQL DELETE ... RETURNING
+  if (isPostgresConfigured()) {
+    try {
+      const res = await pgQuery<{ payload: any }>(
+        `DELETE FROM vivexa_sso_codes WHERE code = $1 AND expires_at > NOW() RETURNING payload`,
+        [clean]
+      );
+      if (res?.rows?.[0]?.payload) {
+        return res.rows[0].payload;
+      }
+    } catch {
+      // Fall through to local map
+    }
+  }
+
+  // 3. Local dev fallback
+  const entry = localSsoCodesFallback.get(clean);
+  localSsoCodesFallback.delete(clean);
+  if (!entry || entry.expiresAt < Date.now()) {
+    return null;
+  }
+  return entry.payload;
+}
+
+const ALLOWED_MAPPED_ROLES = new Set([
+  "Admin",
+  "Manager",
+  "Data Scientist",
+  "Analyst",
+  "Member",
+  "Viewer",
+  "Guest",
+]);
+
+export function sanitizeGroupRoleMap(input: unknown): Record<string, string> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const out: Record<string, string> = {};
+  for (const [rawGroup, rawRole] of Object.entries(input as Record<string, unknown>)) {
+    const group = String(rawGroup || "").trim().slice(0, 120);
+    const role = String(rawRole || "").trim();
+    if (group && ALLOWED_MAPPED_ROLES.has(role)) {
+      out[group] = role;
+    }
+  }
+  return out;
+}
+
+export function resolveMappedRoleFromGroups(
+  groups: string[] | undefined,
+  groupRoleMap: Record<string, string> | undefined
+): string | undefined {
+  if (!groups || groups.length === 0 || !groupRoleMap) return undefined;
+  const rolePriority: Record<string, number> = {
+    Admin: 6,
+    Manager: 5,
+    "Data Scientist": 4,
+    Analyst: 3,
+    Member: 2,
+    Viewer: 1,
+    Guest: 0,
+  };
+  const normalizedMap = new Map<string, string>();
+  for (const [g, r] of Object.entries(groupRoleMap)) {
+    if (ALLOWED_MAPPED_ROLES.has(r)) {
+      normalizedMap.set(g.trim().toLowerCase(), r);
+    }
+  }
+  let bestRole: string | undefined;
+  let bestScore = -1;
+  for (const group of groups) {
+    const matched = normalizedMap.get(String(group || "").trim().toLowerCase());
+    if (matched && (rolePriority[matched] ?? -1) > bestScore) {
+      bestScore = rolePriority[matched] ?? -1;
+      bestRole = matched;
+    }
+  }
+  return bestRole;
 }
 
 function normalizePemCertificate(rawPem: string): string {
@@ -194,6 +314,39 @@ function normalizePemCertificate(rawPem: string): string {
   return `-----BEGIN CERTIFICATE-----\n${wrapped}\n-----END CERTIFICATE-----`;
 }
 
+function findElementsByLocalName(root: XmlDocument | XmlElement, localName: string): XmlElement[] {
+  const result: XmlElement[] = [];
+  const all = root.getElementsByTagName("*");
+  const target = localName.toLowerCase();
+  for (let i = 0; i < all.length; i++) {
+    const el = all.item(i);
+    if (!el) continue;
+    const ln = (el.localName || el.nodeName.split(":").pop() || "").toLowerCase();
+    if (ln === target) {
+      result.push(el);
+    }
+  }
+  return result;
+}
+
+function parseXmlSafely(xml: string): XmlDocument | null {
+  let parseError = false;
+  const parser = new DOMParser({
+    onError: (level: string) => {
+      if (level === "error" || level === "fatalError") {
+        parseError = true;
+      }
+    },
+  });
+  try {
+    const doc = parser.parseFromString(xml, "text/xml");
+    if (parseError || !doc || !doc.documentElement) return null;
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
 export function verifySamlXmlSignatureAndExtractClaims(
   xml: string,
   certificatePem: string
@@ -204,162 +357,153 @@ export function verifySamlXmlSignatureAndExtractClaims(
   firstName?: string;
   lastName?: string;
   issuer?: string;
+  groups?: string[];
 } {
   if (/<!DOCTYPE\b|<!ENTITY\b/i.test(xml)) {
     return { valid: false, reason: "XML DOCTYPE/ENTITY declarations are rejected for XXE protection." };
   }
 
-  const sigMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?Signature\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?Signature>/);
-  const signedInfoMatch = xml.match(
-    /<(?:[a-zA-Z0-9_-]+:)?SignedInfo\b([^>]*)>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?SignedInfo>/
-  );
-  const sigValueMatch = xml.match(
-    /<(?:[a-zA-Z0-9_-]+:)?SignatureValue\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?SignatureValue>/
-  );
+  const doc = parseXmlSafely(xml);
+  if (!doc) {
+    return { valid: false, reason: "Malformed SAML XML payload." };
+  }
 
-  if (!sigMatch || !signedInfoMatch || !sigValueMatch) {
+  const signatureNodes = findElementsByLocalName(doc, "Signature").filter((node) => {
+    const ns = node.namespaceURI || "";
+    return !ns || ns === "http://www.w3.org/2000/09/xmldsig#";
+  });
+  if (signatureNodes.length === 0) {
     return { valid: false, reason: "SAML Response is missing required XML Digital Signature (<ds:Signature>)." };
   }
 
-  const sigMethodMatch = signedInfoMatch[0].match(/SignatureMethod[^>]*Algorithm=["']([^"']+)["']/i);
-  const sigAlgUri = sigMethodMatch?.[1] || "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
-  const nodeVerifyAlg = sigAlgUri.toLowerCase().includes("sha1")
-    ? "RSA-SHA1"
-    : sigAlgUri.toLowerCase().includes("sha512")
-    ? "RSA-SHA512"
-    : sigAlgUri.toLowerCase().includes("sha384")
-    ? "RSA-SHA384"
-    : "RSA-SHA256";
-
-  const digestMethodMatch = signedInfoMatch[0].match(/DigestMethod[^>]*Algorithm=["']([^"']+)["']/i);
-  const digestAlgUri = digestMethodMatch?.[1] || "http://www.w3.org/2001/04/xmlenc#sha256";
-  const nodeDigestAlg = digestAlgUri.toLowerCase().includes("sha1")
-    ? "sha1"
-    : digestAlgUri.toLowerCase().includes("sha512")
-    ? "sha512"
-    : digestAlgUri.toLowerCase().includes("sha384")
-    ? "sha384"
-    : "sha256";
-
-  const digestValueMatch = signedInfoMatch[0].match(
-    /<(?:[a-zA-Z0-9_-]+:)?DigestValue\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?DigestValue>/
-  );
-  const refUriMatch = signedInfoMatch[0].match(/Reference[^>]*URI=["']#?([^"']*)["']/i);
-
   const pem = normalizePemCertificate(certificatePem);
-  const signatureBytes = Buffer.from(sigValueMatch[1].replace(/\s+/g, ""), "base64");
-
-  // Candidate canonicalizations for SignedInfo (exact as sent, with inherited ds/saml ns, or whitespace-normalized)
-  const signedInfoRaw = signedInfoMatch[0];
-  const signedInfoWithNs = signedInfoRaw.includes("xmlns:ds=")
-    ? signedInfoRaw
-    : signedInfoRaw.replace(
-        /^<([a-zA-Z0-9_-]+:)?SignedInfo/,
-        (m) => `${m} xmlns:ds="http://www.w3.org/2000/09/xmldsig#"`
-      );
-  const signedInfoCandidates = Array.from(
-    new Set([
-      signedInfoRaw,
-      signedInfoWithNs,
-      stripXmlWhitespaceAroundTags(signedInfoRaw),
-      stripXmlWhitespaceAroundTags(signedInfoWithNs),
-    ])
-  );
-
+  let verifiedSignedRefs: string[] = [];
   let signatureVerified = false;
-  for (const candidate of signedInfoCandidates) {
+  let lastErrorMessage = "SAML XML signature verification failed against configured IdP certificate.";
+
+  for (const sigNode of signatureNodes) {
     try {
-      const verifier = crypto.createVerify(nodeVerifyAlg);
-      verifier.update(candidate, "utf8");
-      if (verifier.verify(pem, signatureBytes)) {
-        signatureVerified = true;
-        break;
+      const verifier = new SignedXml({
+        publicCert: pem,
+        // Strictly ignore attacker-controlled <KeyInfo><X509Certificate> inside the incoming SAML XML
+        getCertFromKeyInfo: () => null,
+        canonicalizationAlgorithm: "http://www.w3.org/2001/10/xml-exc-c14n#",
+        implicitTransforms: ["http://www.w3.org/2001/10/xml-exc-c14n#"],
+      });
+      verifier.loadSignature(sigNode as unknown as Node);
+      if (verifier.checkSignature(xml)) {
+        const refs = verifier.getSignedReferences();
+        if (refs && refs.length > 0) {
+          verifiedSignedRefs = refs;
+          signatureVerified = true;
+          break;
+        }
       }
-    } catch {
-      // try next canonical candidate
-    }
-  }
-
-  if (!signatureVerified) {
-    return { valid: false, reason: "SAML XML signature verification failed against configured IdP certificate." };
-  }
-
-  // Verify DigestValue if present against referenced element (or Response/Assertion without Signature node)
-  if (digestValueMatch) {
-    const expectedDigestB64 = digestValueMatch[1].replace(/\s+/g, "");
-    const refId = (refUriMatch?.[1] || "").trim();
-    const xmlWithoutSig = xml.replace(sigMatch[0], "");
-
-    const digestTargets: string[] = [];
-    if (refId) {
-      const escapedId = refId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const targetMatch = xmlWithoutSig.match(
-        new RegExp(
-          `<((?:[a-zA-Z0-9_-]+:)?(?:Assertion|Response))\\b[^>]*\\bID=["']${escapedId}["'][^>]*>[\\s\\S]*<\\/\\1>`
-        )
-      );
-      if (targetMatch) {
-        digestTargets.push(targetMatch[0], stripXmlWhitespaceAroundTags(targetMatch[0]));
+    } catch (err: any) {
+      if (err?.message) {
+        lastErrorMessage = `SAML XML-DSig verification error: ${err.message}`;
       }
-    } else {
-      digestTargets.push(xmlWithoutSig, stripXmlWhitespaceAroundTags(xmlWithoutSig));
-    }
-
-    const assertionMatch = xmlWithoutSig.match(
-      /<((?:[a-zA-Z0-9_-]+:)?Assertion)\b[^>]*>[\s\S]*<\/\1>/
-    );
-    if (assertionMatch) {
-      digestTargets.push(assertionMatch[0], stripXmlWhitespaceAroundTags(assertionMatch[0]));
-    }
-
-    const digestMatched = digestTargets.some((target) => {
-      const computed = crypto.createHash(nodeDigestAlg).update(target, "utf8").digest("base64");
-      return computed === expectedDigestB64;
-    });
-
-    if (!digestMatched) {
-      return { valid: false, reason: "SAML XML DigestValue mismatch (tampered assertion detected)." };
     }
   }
 
-  // Validate assertion time window Conditions if present
-  const condMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?Conditions\b([^>]*)>/i);
-  if (condMatch) {
-    const notBefore = condMatch[1].match(/NotBefore=["']([^"']+)["']/i)?.[1];
-    const notOnOrAfter = condMatch[1].match(/NotOnOrAfter=["']([^"']+)["']/i)?.[1];
-    const now = Date.now();
-    const skewMs = 5 * 60 * 1000;
-    if (notBefore && Number.isFinite(Date.parse(notBefore)) && now + skewMs < Date.parse(notBefore)) {
-      return { valid: false, reason: "SAML assertion is not yet valid (NotBefore condition)." };
+  if (!signatureVerified || verifiedSignedRefs.length === 0) {
+    return { valid: false, reason: lastErrorMessage };
+  }
+
+  // Extract claims ONLY from cryptographically signed reference XML subtrees (prevents XSW / XML Signature Wrapping attacks)
+  let email = "";
+  let firstName: string | undefined;
+  let lastName: string | undefined;
+  let issuer: string | undefined;
+  const groupsSet = new Set<string>();
+
+  for (const signedRefXml of verifiedSignedRefs) {
+    const signedDoc = parseXmlSafely(signedRefXml);
+    if (!signedDoc) continue;
+
+    // Validate Conditions time window on the signed subtree
+    const conditionNodes = findElementsByLocalName(signedDoc, "Conditions");
+    for (const cond of conditionNodes) {
+      const notBefore = cond.getAttribute("NotBefore");
+      const notOnOrAfter = cond.getAttribute("NotOnOrAfter");
+      const now = Date.now();
+      const skewMs = 5 * 60 * 1000;
+      if (notBefore && Number.isFinite(Date.parse(notBefore)) && now + skewMs < Date.parse(notBefore)) {
+        return { valid: false, reason: "SAML assertion is not yet valid (NotBefore condition)." };
+      }
+      if (notOnOrAfter && Number.isFinite(Date.parse(notOnOrAfter)) && now - skewMs >= Date.parse(notOnOrAfter)) {
+        return { valid: false, reason: "SAML assertion has expired (NotOnOrAfter condition)." };
+      }
     }
-    if (notOnOrAfter && Number.isFinite(Date.parse(notOnOrAfter)) && now - skewMs >= Date.parse(notOnOrAfter)) {
-      return { valid: false, reason: "SAML assertion has expired (NotOnOrAfter condition)." };
+
+    if (!issuer) {
+      const issuerNode = findElementsByLocalName(signedDoc, "Issuer")[0];
+      if (issuerNode?.textContent?.trim()) {
+        issuer = issuerNode.textContent.trim();
+      }
+    }
+
+    const nameIdNode = findElementsByLocalName(signedDoc, "NameID")[0];
+    const nameIdVal = nameIdNode?.textContent?.trim().toLowerCase() || "";
+
+    const attrNodes = findElementsByLocalName(signedDoc, "Attribute");
+    let emailFromAttr = "";
+    for (const attr of attrNodes) {
+      const attrName = (attr.getAttribute("Name") || attr.getAttribute("FriendlyName") || "").trim().toLowerCase();
+      const valNodes = findElementsByLocalName(attr, "AttributeValue");
+      const values = valNodes
+        .map((v) => (v.textContent || "").trim())
+        .filter(Boolean);
+      if (values.length === 0) continue;
+
+      if (
+        attrName === "email" ||
+        attrName === "mail" ||
+        attrName === "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+      ) {
+        emailFromAttr = values[0].toLowerCase();
+      } else if (
+        attrName === "firstname" ||
+        attrName === "givenname" ||
+        attrName === "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname"
+      ) {
+        firstName = values[0];
+      } else if (
+        attrName === "lastname" ||
+        attrName === "sn" ||
+        attrName === "surname" ||
+        attrName === "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname"
+      ) {
+        lastName = values[0];
+      } else if (
+        attrName === "groups" ||
+        attrName === "group" ||
+        attrName === "memberof" ||
+        attrName === "role" ||
+        attrName === "roles" ||
+        attrName === "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups" ||
+        attrName === "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+      ) {
+        for (const v of values) groupsSet.add(v);
+      }
+    }
+
+    if (!email) {
+      email = emailFromAttr || nameIdVal;
     }
   }
 
-  const issuerMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?Issuer\b[^>]*>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?Issuer>/i);
-  const nameIdMatch = xml.match(/<(?:[a-zA-Z0-9_-]+:)?NameID\b[^>]*>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?NameID>/i);
-  const emailAttrMatch = xml.match(
-    /<(?:[a-zA-Z0-9_-]+:)?Attribute\b[^>]*Name=["'](?:email|mail|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/emailaddress)["'][^>]*>[\s\S]*?<(?:[a-zA-Z0-9_-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?AttributeValue>/i
-  );
-  const firstNameMatch = xml.match(
-    /<(?:[a-zA-Z0-9_-]+:)?Attribute\b[^>]*Name=["'](?:firstName|givenName|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/givenname)["'][^>]*>[\s\S]*?<(?:[a-zA-Z0-9_-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?AttributeValue>/i
-  );
-  const lastNameMatch = xml.match(
-    /<(?:[a-zA-Z0-9_-]+:)?Attribute\b[^>]*Name=["'](?:lastName|sn|surname|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/surname)["'][^>]*>[\s\S]*?<(?:[a-zA-Z0-9_-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[a-zA-Z0-9_-]+:)?AttributeValue>/i
-  );
-
-  const email = (emailAttrMatch?.[1] || nameIdMatch?.[1] || "").trim().toLowerCase();
   if (!email || !email.includes("@")) {
-    return { valid: false, reason: "Verified SAML assertion did not contain an email NameID or email attribute." };
+    return { valid: false, reason: "Verified signed SAML assertion did not contain an email NameID or email attribute." };
   }
 
   return {
     valid: true,
     email,
-    firstName: firstNameMatch?.[1]?.trim(),
-    lastName: lastNameMatch?.[1]?.trim(),
-    issuer: issuerMatch?.[1]?.trim(),
+    firstName,
+    lastName,
+    issuer,
+    groups: Array.from(groupsSet),
   };
 }
 
@@ -532,12 +676,20 @@ ssoPublicRouter.post("/oidc/callback", async (req, res) => {
       });
     }
 
+    const oidcGroups = Array.isArray(uiJson.groups)
+      ? uiJson.groups.map((g: unknown) => String(g))
+      : Array.isArray(uiJson.roles)
+      ? uiJson.roles.map((g: unknown) => String(g))
+      : [];
+    const mappedRole = resolveMappedRoleFromGroups(oidcGroups, cfg.group_role_map);
+
     const sessionData = await issueEnterpriseSsoSession({
       email,
       firstName: typeof uiJson.given_name === "string" ? uiJson.given_name : undefined,
       lastName: typeof uiJson.family_name === "string" ? uiJson.family_name : undefined,
       company: cfg.display_name,
       provider: "oidc",
+      mappedRole,
     });
 
     return res.json({ success: true, data: sessionData });
@@ -626,19 +778,21 @@ ssoPublicRouter.post("/saml/acs", async (req, res) => {
       });
     }
 
+    const mappedRole = resolveMappedRoleFromGroups(verified.groups, cfg.group_role_map);
     const sessionData = await issueEnterpriseSsoSession({
       email: verified.email,
       firstName: verified.firstName,
       lastName: verified.lastName,
       company: cfg.display_name,
       provider: "saml",
+      mappedRole,
     });
 
     if (req.query.mode === "json" || req.headers.accept?.includes("application/json")) {
       return res.json({ success: true, data: sessionData });
     }
 
-    const ssoCode = issueOneTimeSsoCode(sessionData);
+    const ssoCode = await issueOneTimeSsoCode(sessionData);
     return res.redirect(302, `${getAppBaseUrl()}/auth/callback?sso_code=${encodeURIComponent(ssoCode)}`);
   } catch (err: any) {
     return res.status(400).json({
@@ -649,17 +803,16 @@ ssoPublicRouter.post("/saml/acs", async (req, res) => {
 });
 
 // 7. Public: POST /api/v1/sso/exchange — Exchanges single-use 60s SAML handoff code for vx_sess_ session
-ssoPublicRouter.post("/exchange", (req, res) => {
+ssoPublicRouter.post("/exchange", async (req, res) => {
   const ssoCode = typeof req.body?.ssoCode === "string" ? req.body.ssoCode.trim() : "";
   if (!ssoCode) {
     return res.status(400).json({ success: false, error: "ssoCode is required." });
   }
-  const entry = oneTimeSsoCodes.get(ssoCode);
-  oneTimeSsoCodes.delete(ssoCode);
-  if (!entry || entry.expiresAt < Date.now()) {
+  const payload = await consumeOneTimeSsoCode(ssoCode);
+  if (!payload) {
     return res.status(401).json({ success: false, error: "Invalid or expired SSO exchange code." });
   }
-  return res.json({ success: true, data: entry.payload });
+  return res.json({ success: true, data: payload });
 });
 
 // 8. Protected Admin: GET /api/v1/sso/config — List configured corporate SSO domains (sanitized)
@@ -735,6 +888,7 @@ ssoAdminRouter.put("/config", async (req, res) => {
     encryptedClientSecret = encryptConnectorSecret({ clientSecret: body.clientSecret.trim() });
   }
 
+  const groupRoleMap = sanitizeGroupRoleMap(body.groupRoleMap);
   const saved = ServerStateStore.upsertSsoConfig({
     domain,
     organization_id: String(user?.organization_id || "default_org"),
@@ -747,6 +901,7 @@ ssoAdminRouter.put("/config", async (req, res) => {
     entity_id: providerType === "saml" && body.entityId ? String(body.entityId).trim().slice(0, 300) : null,
     certificate_pem:
       providerType === "saml" && body.certificatePem ? String(body.certificatePem).trim().slice(0, 8000) : null,
+    group_role_map: groupRoleMap,
     enabled,
     updated_at: new Date().toISOString(),
   });

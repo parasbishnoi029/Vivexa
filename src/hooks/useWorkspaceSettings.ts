@@ -60,6 +60,7 @@ export function useWorkspaceSettings() {
   const [ssoClientId, setSsoClientId] = useState("");
   const [ssoClientSecret, setSsoClientSecret] = useState("");
   const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoGroupRoleMapText, setSsoGroupRoleMapText] = useState("");
   const [ssoEndpoints, setSsoEndpoints] = useState<{
     spMetadataUrl?: string;
     samlAcsUrl?: string;
@@ -263,6 +264,10 @@ export function useWorkspaceSettings() {
             setSsoHasCertificate(Boolean(cfg.hasCertificate));
             setSsoClientId(cfg.client_id || "");
             setSsoEnabled(Boolean(cfg.enabled));
+            if (cfg.group_role_map && typeof cfg.group_role_map === "object") {
+              const lines = Object.entries(cfg.group_role_map).map(([grp, r]) => `${grp}=${r}`);
+              setSsoGroupRoleMapText(lines.join("\n"));
+            }
           }
         }
       }
@@ -537,6 +542,18 @@ export function useWorkspaceSettings() {
     }
     setIsSavingSso(true);
     try {
+      const parsedGroupRoleMap: Record<string, string> = {};
+      for (const line of ssoGroupRoleMapText.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.includes("=")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        const groupKey = trimmed.slice(0, eqIdx).trim();
+        const roleVal = trimmed.slice(eqIdx + 1).trim();
+        if (groupKey && roleVal) {
+          parsedGroupRoleMap[groupKey] = roleVal;
+        }
+      }
+
       const res = await fetch("/api/v1/sso/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -549,6 +566,7 @@ export function useWorkspaceSettings() {
           certificatePem: ssoType === "saml" ? ssoCertificatePem.trim() || undefined : undefined,
           clientId: ssoType === "oidc" ? ssoClientId.trim() || undefined : undefined,
           clientSecret: ssoType === "oidc" ? ssoClientSecret.trim() || undefined : undefined,
+          groupRoleMap: parsedGroupRoleMap,
           enabled: ssoEnabled,
         }),
       });
@@ -921,6 +939,8 @@ export function useWorkspaceSettings() {
     setSsoClientSecret,
     ssoEnabled,
     setSsoEnabled,
+    ssoGroupRoleMapText,
+    setSsoGroupRoleMapText,
     ssoEndpoints,
     isSavingSso,
     verifyCertId,

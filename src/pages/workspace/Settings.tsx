@@ -205,6 +205,8 @@ export default function WorkspaceSettings() {
                   setSsoClientId={s.setSsoClientId}
                   ssoClientSecret={s.ssoClientSecret}
                   setSsoClientSecret={s.setSsoClientSecret}
+                  ssoGroupRoleMapText={s.ssoGroupRoleMapText}
+                  setSsoGroupRoleMapText={s.setSsoGroupRoleMapText}
                   ssoEndpoints={s.ssoEndpoints}
                   isSavingSso={s.isSavingSso}
                   handleSaveSsoConfig={s.handleSaveSsoConfig}

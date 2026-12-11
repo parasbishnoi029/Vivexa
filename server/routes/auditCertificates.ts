@@ -69,6 +69,56 @@ auditCertificatesRouter.get("/", async (req, res) => {
   return res.json({ success: true, data: { certificates: list } });
 });
 
+let cachedPublicSampleCertId: string | null = null;
+
+function ensurePublicSampleCertificate() {
+  if (cachedPublicSampleCertId) {
+    const existing = ServerStateStore.getAuditCertificate(cachedPublicSampleCertId);
+    if (existing) return existing;
+  }
+  const cert = createAuditCertificate({
+    userId: "public_demo_verifier",
+    datasetName: "SaaS_Q4_Cohort_Audit_Sample.csv",
+    rowCount: 1200,
+    columnCount: 8,
+    pythonVersion: "Python 3.11 (SciPy 1.13 / Statsmodels 0.14)",
+    verifiedMetrics: [
+      { label: "Total Verified Revenue", value: 4825140.5, unit: "USD" },
+      { label: "Gross Margin Mean", value: 74.28, unit: "%" },
+      { label: "Enterprise vs SMB Welch t-test p-value", value: 0.000412 },
+      { label: "OLS Regression R²", value: 0.8942 },
+    ],
+    formulas: [
+      { label: "Welch's two-sample t-test", formula: "scipy.stats.ttest_ind(equal_var=False)" },
+      { label: "Ordinary Least Squares", formula: "statsmodels.api.OLS" },
+      { label: "IQR Outlier Fence", formula: "Q1 - 1.5*IQR to Q3 + 1.5*IQR" },
+    ],
+    sqlQueries: [
+      "SELECT segment, COUNT(*) AS accounts, SUM(mrr) AS total_mrr FROM saas_q4_sample GROUP BY segment",
+    ],
+    reportTitle: "Q4 Verified SaaS Cohort & Margin Audit (Public Sample)",
+  });
+  cachedPublicSampleCertId = cert.id;
+  return cert;
+}
+
+// Public: Fetch a real server-signed sample Audit Certificate ID for instant homepage verification
+publicAuditVerifyRouter.get("/sample", (_req, res) => {
+  const cert = ensurePublicSampleCertificate();
+  return res.json({
+    success: true,
+    data: {
+      certificateId: cert.id,
+      datasetName: cert.dataset_name,
+      datasetHash: cert.dataset_hash,
+      pythonVersion: cert.python_version,
+      sha256Hash: cert.sha256_hash,
+      createdAt: cert.created_at,
+      verifyPath: `/api/v1/audit/certificates/${cert.id}/verify`,
+    },
+  });
+});
+
 // Public: Verify a Signed Audit Certificate ID (and optional ?sha256=... digest) embedded in an exported PDF/PPTX
 publicAuditVerifyRouter.get("/:id/verify", async (req, res) => {
   const expectedSha = typeof req.query.sha256 === "string" ? req.query.sha256 : undefined;

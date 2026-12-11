@@ -48,7 +48,7 @@ export async function loadNormalizedStateFromPostgres(): Promise<{
       "SELECT id, user_id, dataset_name, dataset_hash, python_version, sha256_hash, signature, payload, created_at FROM vivexa_audit_certificates ORDER BY created_at DESC LIMIT 500"
     ),
     pgQuery<any>(
-      "SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, enabled, updated_at FROM vivexa_sso_configs"
+      "SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, group_role_map, enabled, updated_at FROM vivexa_sso_configs"
     ),
     pgQuery<any>(
       "SELECT user_id, user_email, stripe_customer_id, stripe_subscription_id, plan, seats, status, current_period_end, updated_at FROM vivexa_billing_subscriptions"
@@ -160,6 +160,7 @@ export async function loadNormalizedStateFromPostgres(): Promise<{
       sso_url: row.sso_url,
       entity_id: row.entity_id,
       certificate_pem: row.certificate_pem,
+      group_role_map: row.group_role_map && typeof row.group_role_map === "object" ? row.group_role_map : {},
       enabled: Boolean(row.enabled),
       updated_at: new Date(row.updated_at).toISOString(),
     };
@@ -325,7 +326,7 @@ export async function pgGetAuditCertificate(id: string): Promise<StoredAuditCert
 export async function pgGetSsoConfigByDomain(domain: string): Promise<StoredSsoConfig | null> {
   if (!isPostgresConfigured()) return null;
   const res = await pgQuery<any>(
-    `SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, enabled, updated_at
+    `SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, group_role_map, enabled, updated_at
      FROM vivexa_sso_configs WHERE domain = $1 LIMIT 1`,
     [domain.trim().toLowerCase()]
   );
@@ -342,6 +343,7 @@ export async function pgGetSsoConfigByDomain(domain: string): Promise<StoredSsoC
     sso_url: row.sso_url,
     entity_id: row.entity_id,
     certificate_pem: row.certificate_pem,
+    group_role_map: row.group_role_map && typeof row.group_role_map === "object" ? row.group_role_map : {},
     enabled: Boolean(row.enabled),
     updated_at: new Date(row.updated_at).toISOString(),
   };
@@ -501,7 +503,7 @@ export async function pgGetBillingSubscriptionByCustomer(
 export async function pgListSsoConfigs(): Promise<StoredSsoConfig[] | null> {
   if (!isPostgresConfigured()) return null;
   const res = await pgQuery<any>(
-    `SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, enabled, updated_at
+    `SELECT domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, group_role_map, enabled, updated_at
      FROM vivexa_sso_configs`
   );
   return (res?.rows || []).map((row) => ({
@@ -515,6 +517,7 @@ export async function pgListSsoConfigs(): Promise<StoredSsoConfig[] | null> {
     sso_url: row.sso_url,
     entity_id: row.entity_id,
     certificate_pem: row.certificate_pem,
+    group_role_map: row.group_role_map && typeof row.group_role_map === "object" ? row.group_role_map : {},
     enabled: Boolean(row.enabled),
     updated_at: new Date(row.updated_at).toISOString(),
   }));
@@ -718,8 +721,8 @@ export function pgUpsertSsoConfig(merged: StoredSsoConfig): void {
   if (!isPostgresConfigured()) return;
   pgQuery(
     `INSERT INTO vivexa_sso_configs
-     (domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, enabled, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz)
+     (domain, organization_id, provider_type, display_name, issuer_url, client_id, encrypted_client_secret, sso_url, entity_id, certificate_pem, group_role_map, enabled, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13::timestamptz)
      ON CONFLICT (domain) DO UPDATE SET
        organization_id = EXCLUDED.organization_id,
        provider_type = EXCLUDED.provider_type,
@@ -730,6 +733,7 @@ export function pgUpsertSsoConfig(merged: StoredSsoConfig): void {
        sso_url = EXCLUDED.sso_url,
        entity_id = EXCLUDED.entity_id,
        certificate_pem = EXCLUDED.certificate_pem,
+       group_role_map = EXCLUDED.group_role_map,
        enabled = EXCLUDED.enabled,
        updated_at = EXCLUDED.updated_at`,
     [
@@ -743,6 +747,7 @@ export function pgUpsertSsoConfig(merged: StoredSsoConfig): void {
       merged.sso_url || null,
       merged.entity_id || null,
       merged.certificate_pem || null,
+      JSON.stringify(merged.group_role_map || {}),
       merged.enabled,
       merged.updated_at,
     ]

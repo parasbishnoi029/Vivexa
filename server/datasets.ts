@@ -4,8 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import ExcelJS from "exceljs";
 import { checkDatasetUploadLimit } from "./limits";
-import { loadLocalStagedSnapshotRows } from "./services/parquetObjectStore";
+import { hydrateParquetObjectToLocalLake, loadLocalStagedSnapshotRows } from "./services/parquetObjectStore";
 import { arrowFlightEngine } from "./services/arrowFlightEngine";
+import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
 
 const upload = multer({ limits: { fileSize: 100 * 1024 * 1024 } });
 export const datasetsRouter = express.Router({ mergeParams: true });
@@ -88,14 +89,24 @@ async function loadDatasetRows(
   userClient: any,
   dataset: any
 ): Promise<{ rows: Record<string, any>[]; columns: string[] }> {
-  const storagePath = String(dataset?.storage_path || "");
-  if (storagePath.startsWith("file://")) {
-    const localRows = loadLocalStagedSnapshotRows(storagePath.slice("file://".length));
+  const storagePath = String(dataset?.parquet_uri || dataset?.storage_path || "");
+  if (storagePath.startsWith("file://") || storagePath.startsWith("s3://")) {
+    const hydrated = await hydrateParquetObjectToLocalLake(storagePath).catch(() => null);
+    const localRows = loadLocalStagedSnapshotRows(
+      hydrated?.localPath || (storagePath.startsWith("file://") ? storagePath.slice("file://".length) : "")
+    );
     if (localRows && localRows.length > 0) {
       return { rows: localRows, columns: Object.keys(localRows[0] || {}) };
     }
   }
-  if (!storagePath) {
+  if (Array.isArray(dataset?.sample_rows_json) && dataset.sample_rows_json.length > 0) {
+    const cols =
+      Array.isArray(dataset.columns_json) && dataset.columns_json.length > 0
+        ? dataset.columns_json
+        : Object.keys(dataset.sample_rows_json[0] || {});
+    return { rows: dataset.sample_rows_json, columns: cols };
+  }
+  if (!storagePath || shouldUsePurePostgresMode(dataset?.user_id)) {
     return { rows: [], columns: [] };
   }
   const { data: blob, error } = await userClient.storage.from("datasets").download(storagePath);
@@ -147,6 +158,11 @@ datasetsRouter.get("/", async (req, res) => {
     return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
   }
 
+  if (shouldUsePurePostgresMode(user.id)) {
+    const rows = await PurePostgresStore.listDatasets(user.id);
+    return res.json(successResponse(rows));
+  }
+
   const { data, error } = await supabase
     .from("datasets")
     .select("*")
@@ -166,6 +182,12 @@ datasetsRouter.get("/:id", async (req, res) => {
   const { id } = req.params;
   if (!user?.id) {
     return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
+  }
+
+  if (shouldUsePurePostgresMode(user.id)) {
+    const ds = await PurePostgresStore.getDataset(id, user.id);
+    if (!ds) return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+    return res.json(successResponse(ds));
   }
 
   const { data, error } = await supabase
@@ -204,6 +226,65 @@ datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
   }
 
   try {
+    if (shouldUsePurePostgresMode(user.id)) {
+      const fileExt = req.file.originalname.split(".").pop()?.toLowerCase() || "csv";
+      const parsed = await parseUploadedBuffer(req.file.buffer, req.file.originalname);
+      const qualityScore =
+        parsed.rows.length > 0 && parsed.columns.length > 0
+          ? computeCompletenessQuality(parsed.rows, parsed.columns)
+          : 100;
+
+      const created = await PurePostgresStore.createDataset({
+        user_id: user.id,
+        project_id: typeof req.body?.project_id === "string" ? req.body.project_id : null,
+        name: req.file.originalname,
+        file_name: req.file.originalname,
+        file_type: fileExt,
+        row_count: parsed.rows.length,
+        column_count: parsed.columns.length,
+        file_size_bytes: req.file.size,
+        quality: qualityScore,
+        columns_json: parsed.columns,
+        sample_rows_json: parsed.rows.slice(0, 200),
+      });
+
+      const lakeTableName = `ds_${created.id.toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
+      const lakeSnapshot =
+        parsed.rows.length > 0
+          ? await arrowFlightEngine
+              .registerTableWithLakeSnapshot(lakeTableName, parsed.rows, { tenantId: user.id })
+              .catch(() => null)
+          : null;
+
+      const finalDataset = lakeSnapshot
+        ? (await PurePostgresStore.updateDataset(created.id, {
+            parquet_uri: lakeSnapshot.objectUri,
+            dataset_hash: lakeSnapshot.datasetHash,
+          })) || created
+        : created;
+
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: "DATASET_UPLOADED",
+        resource_type: "DATASET",
+        resource_id: finalDataset.id,
+        metadata: {
+          name: finalDataset.name,
+          rows: parsed.rows.length,
+          cols: parsed.columns.length,
+          parquetUri: lakeSnapshot?.objectUri || null,
+        },
+      });
+
+      return res.status(201).json(
+        successResponse({
+          ...finalDataset,
+          lake_table_name: lakeTableName,
+        })
+      );
+    }
+
     const { data: buckets } = await supabase.storage.listBuckets();
     if (!buckets?.find((b) => b.name === "datasets")) {
       await supabase.storage.createBucket("datasets", { public: false, fileSizeLimit: 104857600 });
@@ -301,13 +382,19 @@ datasetsRouter.post("/:id/cleanse", async (req, res) => {
         })
       : supabase;
 
-    const { data: dataset, error: dErr } = await userClient
-      .from("datasets")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    let dataset: any = null;
+    if (shouldUsePurePostgresMode(user.id)) {
+      dataset = await PurePostgresStore.getDataset(id, user?.id);
+    } else {
+      const { data, error: dErr } = await userClient
+        .from("datasets")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+      if (!dErr) dataset = data;
+    }
 
-    if (dErr || !dataset) {
+    if (!dataset) {
       return res.status(404).json({ success: false, error: "Dataset not found", data: null });
     }
 
@@ -420,52 +507,81 @@ datasetsRouter.post("/:id/cleanse", async (req, res) => {
     const postQuality = computeCompletenessQuality(workingRows, columns);
 
     const cleanedCsv = serializeRowsToCsv(workingRows, columns);
-    if (dataset.storage_path && !String(dataset.storage_path).startsWith("file://")) {
-      await userClient.storage.from("datasets").upload(dataset.storage_path, cleanedCsv, {
-        contentType: "text/csv",
-        upsert: true,
-      });
-    }
-
-    const { data: updatedDataset } = await userClient
-      .from("datasets")
-      .update({
-        rows: cleanedRowCount,
-        cols: columns.length,
-        quality: postQuality,
-        size_bytes: cleanedCsv.length,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .select()
-      .single();
-
-    if (user?.id) {
-      try {
-        await userClient.from("audit_logs").insert({
-          user_id: user.id,
-          action: "DATASET_CLEANSED",
-          resource_type: "DATASET",
-          resource_id: id,
-          payload: {
-            strategy,
-            original_rows: origRows,
-            cleaned_rows: cleanedRowCount,
-            cells_modified: cellsModified,
-            quality_gain: Number((postQuality - priorQuality).toFixed(2)),
-          },
-        });
-      } catch {
-        // Non-fatal
-      }
-    }
-
     const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
     const lakeSnapshot = await arrowFlightEngine
       .registerTableWithLakeSnapshot(lakeTableName, workingRows, {
         tenantId: user?.id || dataset.user_id || "default_tenant",
       })
       .catch(() => null);
+
+    let updatedDataset: any = null;
+    if (shouldUsePurePostgresMode(user.id)) {
+      updatedDataset = await PurePostgresStore.updateDataset(id, {
+        row_count: cleanedRowCount,
+        column_count: columns.length,
+        file_size_bytes: cleanedCsv.length,
+        quality: postQuality,
+        columns_json: columns,
+        sample_rows_json: workingRows.slice(0, 200),
+        parquet_uri: lakeSnapshot?.objectUri || dataset.parquet_uri || null,
+        dataset_hash: lakeSnapshot?.datasetHash || dataset.dataset_hash || null,
+      });
+      await PurePostgresStore.appendAuditLog({
+        user_id: user?.id || dataset.user_id || "system",
+        user_email: user?.email,
+        action: "DATASET_CLEANSED",
+        resource_type: "DATASET",
+        resource_id: id,
+        metadata: {
+          strategy,
+          original_rows: origRows,
+          cleaned_rows: cleanedRowCount,
+          cells_modified: cellsModified,
+          quality_gain: Number((postQuality - priorQuality).toFixed(2)),
+        },
+      });
+    } else {
+      if (dataset.storage_path && !String(dataset.storage_path).startsWith("file://")) {
+        await userClient.storage.from("datasets").upload(dataset.storage_path, cleanedCsv, {
+          contentType: "text/csv",
+          upsert: true,
+        });
+      }
+
+      const { data: sbUpdated } = await userClient
+        .from("datasets")
+        .update({
+          rows: cleanedRowCount,
+          cols: columns.length,
+          quality: postQuality,
+          size_bytes: cleanedCsv.length,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .select()
+        .single();
+      updatedDataset = sbUpdated;
+
+      if (user?.id) {
+        try {
+          await userClient.from("audit_logs").insert({
+            user_id: user.id,
+            action: "DATASET_CLEANSED",
+            resource_type: "DATASET",
+            resource_id: id,
+            payload: {
+              strategy,
+              original_rows: origRows,
+              cleaned_rows: cleanedRowCount,
+              cells_modified: cellsModified,
+              quality_gain: Number((postQuality - priorQuality).toFixed(2)),
+            },
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
 
     const logs = [
       `Loaded ${origRows.toLocaleString()} actual rows across ${columns.length} columns from ${dataset.name}.`,
@@ -510,6 +626,59 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
 
     if (!cleanedRows || !Array.isArray(cleanedRows) || cleanedRows.length === 0) {
       return res.status(400).json({ success: false, error: "Invalid or empty cleaned dataset rows", data: null });
+    }
+
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existing = await PurePostgresStore.getDataset(id, user?.id);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: "Dataset not found", data: null });
+      }
+      const colsList = columns && columns.length > 0 ? columns : Object.keys(cleanedRows[0] || {});
+      const buffer = serializeRowsToCsv(cleanedRows, colsList);
+      const updatedQuality =
+        typeof qualityScore === "number"
+          ? Math.min(100, Math.max(0, qualityScore))
+          : computeCompletenessQuality(cleanedRows, colsList);
+      const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
+      const lakeSnapshot = await arrowFlightEngine
+        .registerTableWithLakeSnapshot(lakeTableName, cleanedRows, {
+          tenantId: user?.id || existing.user_id || "default_tenant",
+        })
+        .catch(() => null);
+      const updatedDataset = await PurePostgresStore.updateDataset(id, {
+        row_count: cleanedRows.length,
+        column_count: colsList.length,
+        file_size_bytes: buffer.length,
+        quality: updatedQuality,
+        columns_json: colsList,
+        sample_rows_json: cleanedRows.slice(0, 200),
+        parquet_uri: lakeSnapshot?.objectUri || existing.parquet_uri || null,
+        dataset_hash: lakeSnapshot?.datasetHash || existing.dataset_hash || null,
+      });
+      await PurePostgresStore.appendAuditLog({
+        user_id: user?.id || existing.user_id || "system",
+        user_email: user?.email,
+        action: "DATASET_CLEANED_SAVED",
+        resource_type: "DATASET",
+        resource_id: id,
+        metadata: {
+          rows: cleanedRows.length,
+          cols: colsList.length,
+          quality: updatedQuality,
+          transformations: transformationsApplied || [],
+        },
+      });
+      return res.json({
+        success: true,
+        error: null,
+        data: {
+          dataset: updatedDataset || existing,
+          rows: cleanedRows.length,
+          cols: colsList.length,
+          quality: updatedQuality,
+          message: "Cleaned dataset successfully committed to database and storage!",
+        },
+      });
     }
 
     const authHeader = req.headers.authorization;
@@ -657,17 +826,23 @@ datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
         })
       : supabase;
 
-    const { data: dataset, error: dErr } = await userClient
-      .from("datasets")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    const user = (req as any).user;
+    let dataset: any = null;
+    if (shouldUsePurePostgresMode(user.id)) {
+      dataset = await PurePostgresStore.getDataset(id, user?.id);
+    } else {
+      const { data, error: dErr } = await userClient
+        .from("datasets")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+      if (!dErr) dataset = data;
+    }
 
-    if (dErr || !dataset) {
+    if (!dataset) {
       return res.status(404).json({ success: false, error: "Dataset not found" });
     }
 
-    const user = (req as any).user;
     const tenantId = String(user?.id || dataset.user_id || "default_tenant");
     const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
     const quoteIdent = (col: string) => `"${col.replace(/"/g, '""')}"`;

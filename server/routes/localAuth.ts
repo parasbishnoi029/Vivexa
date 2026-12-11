@@ -180,6 +180,7 @@ export async function issueEnterpriseSsoSession(params: {
   lastName?: string;
   company?: string;
   provider?: "oidc" | "saml";
+  mappedRole?: string;
 }) {
   const emailRaw = String(params.email || "").trim().toLowerCase();
   if (!emailRaw || !emailRaw.includes("@")) {
@@ -189,11 +190,13 @@ export async function issueEnterpriseSsoSession(params: {
   let record = await findLocalUserByEmail(emailRaw);
   const existingOverride = ServerStateStore.getEffectiveUserOverride(record?.id, emailRaw);
   const defaultName = emailRaw.split("@")[0];
+  const resolvedRole =
+    (isConfiguredAdminEmail(emailRaw) ? "Super Admin" : undefined) ||
+    params.mappedRole ||
+    existingOverride?.role ||
+    "Member";
 
   if (!record) {
-    const assignedRole =
-      existingOverride?.role ||
-      (isConfiguredAdminEmail(emailRaw) ? "Super Admin" : "Member");
     record = {
       id: `sso-${crypto.randomUUID()}`,
       email: emailRaw,
@@ -202,12 +205,12 @@ export async function issueEnterpriseSsoSession(params: {
       firstName: (params.firstName || defaultName).slice(0, 80),
       lastName: (params.lastName || "").slice(0, 80),
       company: (params.company || `${defaultName}'s Enterprise Workspace`).slice(0, 120),
-      role: assignedRole,
+      role: resolvedRole,
       createdAt: new Date().toISOString(),
     };
     persistLocalUser(record);
-  } else if (existingOverride?.role && existingOverride.role !== record.role) {
-    record = { ...record, role: existingOverride.role };
+  } else if (resolvedRole && resolvedRole !== record.role && (params.mappedRole || existingOverride?.role)) {
+    record = { ...record, role: resolvedRole };
     persistLocalUser(record);
   }
 

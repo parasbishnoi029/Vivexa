@@ -35,6 +35,9 @@ import { vulnerabilityRouter } from "./server/routes/vulnerability";
 import { connectorsRouter } from "./server/routes/connectors";
 import { billingRouter, stripeWebhookHandler } from "./server/routes/billing";
 import { ssoPublicRouter, ssoAdminRouter } from "./server/routes/sso";
+import { complianceRouter } from "./server/routes/compliance";
+import { briefingsRouter } from "./server/routes/briefings";
+import { reportsRouter } from "./server/routes/reports";
 import { auditCertificatesRouter, publicAuditVerifyRouter } from "./server/routes/auditCertificates";
 import { telemetryRouter } from "./server/routes/telemetry";
 import { userAccountRouter } from "./server/routes/userAccount";
@@ -145,7 +148,6 @@ async function startServer() {
   const apiRouter = express.Router();
   apiRouter.use(express.json());
   apiRouter.use(globalApiRateLimiter);
-  apiRouter.use(rateLimiterMiddleware);
 
   // Rate limits for auth credentials, public endpoints, and compute
   apiRouter.use("/auth/login", authRateLimiter);
@@ -167,6 +169,8 @@ async function startServer() {
 
   // Protected API Boundary
   apiRouter.use(requireAuth);
+  // Plan-tier per-user sliding window limiter MUST run after requireAuth so req.user & plan tier are resolved
+  apiRouter.use(rateLimiterMiddleware);
   apiRouter.use(protectedCommsRouter);
 
   apiRouter.use("/sharing", sharingRouter);
@@ -176,6 +180,9 @@ async function startServer() {
   apiRouter.use("/user", userAccountRouter);
   apiRouter.use("/billing", billingRouter);
   apiRouter.use("/sso", ssoAdminRouter);
+  apiRouter.use("/compliance", complianceRouter);
+  apiRouter.use("/briefings", briefingsRouter);
+  apiRouter.use("/reports", reportsRouter);
   apiRouter.use("/audit/certificates", auditCertificatesRouter);
   apiRouter.use("/keys", apiKeysRouter);
   apiRouter.use("/gemini", aiAnalystRouter);
@@ -248,6 +255,10 @@ async function startServer() {
       console.error("[Vivexa Server Error]", err);
     }
   });
+
+  // Cloud Run / GCP Load Balancer idle timeout is 60s; keeping Node's keepAliveTimeout above 60s prevents 502 socket resets.
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Vivexa Enterprise Server running on http://0.0.0.0:${PORT}`);

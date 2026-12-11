@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { EnterpriseComplianceCard } from "@/components/workspace/settings/EnterpriseComplianceCard";
 
 interface SecuritySsoAuditTabProps {
   user: any;
@@ -42,6 +43,8 @@ interface SecuritySsoAuditTabProps {
   setSsoClientId: (v: string) => void;
   ssoClientSecret: string;
   setSsoClientSecret: (v: string) => void;
+  ssoGroupRoleMapText: string;
+  setSsoGroupRoleMapText: (v: string) => void;
   ssoEndpoints: { spMetadataUrl?: string; samlAcsUrl?: string; oidcRedirectUri?: string };
   isSavingSso: boolean;
   handleSaveSsoConfig: () => void;
@@ -88,6 +91,8 @@ export function SecuritySsoAuditTab({
   setSsoClientId,
   ssoClientSecret,
   setSsoClientSecret,
+  ssoGroupRoleMapText,
+  setSsoGroupRoleMapText,
   ssoEndpoints,
   isSavingSso,
   handleSaveSsoConfig,
@@ -261,6 +266,19 @@ export function SecuritySsoAuditTab({
             </div>
           )}
 
+          <div className="space-y-1">
+            <label className="text-[11px] text-zinc-400">
+              IdP Group-to-Role Mapping (one per line: <span className="font-mono text-zinc-300">IdP-Group=Vivexa Role</span> — e.g. Admin, Manager, Data Scientist, Analyst, Viewer)
+            </label>
+            <textarea
+              rows={2}
+              placeholder={"Analytics-Scientists=Data Scientist\nFinance-Leadership=Admin\nAll-Staff=Viewer"}
+              value={ssoGroupRoleMapText}
+              onChange={(e) => setSsoGroupRoleMapText(e.target.value)}
+              className="w-full p-2.5 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-[11px] font-mono focus:outline-none focus:border-zinc-600"
+            />
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-[11px] font-mono text-zinc-500 truncate max-w-md">
               Callback:{" "}
@@ -323,6 +341,8 @@ export function SecuritySsoAuditTab({
           </div>
         )}
       </div>
+
+      <EnterpriseComplianceCard />
 
       <div className="space-y-3 pt-2 border-t border-zinc-800">
         <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider">

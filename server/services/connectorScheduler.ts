@@ -101,6 +101,9 @@ export function startConnectorScheduler(intervalMs: number = 5 * 60 * 1000): voi
   schedulerInterval = setInterval(() => {
     try {
       runDueConnectorSyncs();
+      import("./scheduledBriefingService")
+        .then((mod) => mod.runDueScheduledBriefings())
+        .catch(() => {});
     } catch (err: any) {
       console.warn("[ConnectorScheduler] Sweep warning:", err?.message || err);
     }

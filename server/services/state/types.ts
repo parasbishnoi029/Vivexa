@@ -103,6 +103,7 @@ export interface StoredSsoConfig {
   sso_url?: string | null;
   entity_id?: string | null;
   certificate_pem?: string | null;
+  group_role_map?: Record<string, string>;
   enabled: boolean;
   updated_at: string;
 }

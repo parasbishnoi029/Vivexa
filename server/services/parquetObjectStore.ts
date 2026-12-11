@@ -75,24 +75,29 @@ function hmacSha256(key: Buffer | string, data: string): Buffer {
   return crypto.createHmac("sha256", key).update(data).digest();
 }
 
+const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
 /**
- * Lightweight AWS Signature Version 4 PUT uploader compatible with AWS S3,
- * Cloudflare R2, MinIO, and GCS S3-interop without heavy external SDK bloat.
+ * Builds AWS Signature Version 4 headers for PUT or GET against AWS S3,
+ * Cloudflare R2, MinIO, or GCS S3-interop without heavy SDK dependencies.
  */
-async function uploadBufferToS3(
-  objectKey: string,
-  body: Buffer,
-  contentType: string
-): Promise<string | null> {
-  if (!isS3Configured()) return null;
+export function buildS3SigV4Request(params: {
+  method: "PUT" | "GET";
+  bucket: string;
+  objectKey: string;
+  region?: string;
+  endpoint?: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  payloadHash: string;
+  contentType?: string;
+  now?: Date;
+}): { url: string; headers: Record<string, string> } | null {
+  const bucket = params.bucket.trim();
+  const region = (params.region || "auto").trim();
+  const cleanKey = params.objectKey.replace(/^\/+/, "");
+  const rawEndpoint = (params.endpoint || "").trim().replace(/\/+$/, "");
 
-  const bucket = (process.env.S3_BUCKET || "").trim();
-  const region = (process.env.S3_REGION || "auto").trim();
-  const accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
-  const secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
-  const rawEndpoint = (process.env.S3_ENDPOINT || "").trim().replace(/\/+$/, "");
-
-  const cleanKey = objectKey.replace(/^\/+/, "");
   const endpointUrl = rawEndpoint
     ? `${rawEndpoint}/${bucket}/${cleanKey}`
     : `https://${bucket}.s3.${region}.amazonaws.com/${cleanKey}`;
@@ -108,30 +113,32 @@ async function uploadBufferToS3(
     return null;
   }
 
-  const now = new Date();
+  const now = params.now || new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = sha256Hex(body);
   const host = parsed.host;
   const canonicalUri = parsed.pathname
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
 
-  const canonicalHeaders =
-    `content-type:${contentType}\n` +
-    `host:${host}\n` +
-    `x-amz-content-sha256:${payloadHash}\n` +
-    `x-amz-date:${amzDate}\n`;
-  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+  const headerPairs: Array<[string, string]> = [];
+  if (params.contentType) headerPairs.push(["content-type", params.contentType]);
+  headerPairs.push(["host", host]);
+  headerPairs.push(["x-amz-content-sha256", params.payloadHash]);
+  headerPairs.push(["x-amz-date", amzDate]);
+  headerPairs.sort((a, b) => a[0].localeCompare(b[0]));
+
+  const canonicalHeaders = headerPairs.map(([k, v]) => `${k}:${v}\n`).join("");
+  const signedHeaders = headerPairs.map(([k]) => k).join(";");
 
   const canonicalRequest = [
-    "PUT",
+    params.method,
     canonicalUri,
     "",
     canonicalHeaders,
     signedHeaders,
-    payloadHash,
+    params.payloadHash,
   ].join("\n");
 
   const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
@@ -142,36 +149,148 @@ async function uploadBufferToS3(
     sha256Hex(canonicalRequest),
   ].join("\n");
 
-  const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
+  const kDate = hmacSha256(`AWS4${params.secretAccessKey}`, dateStamp);
   const kRegion = hmacSha256(kDate, region);
   const kService = hmacSha256(kRegion, "s3");
   const kSigning = hmacSha256(kService, "aws4_request");
   const signature = crypto.createHmac("sha256", kSigning).update(stringToSign).digest("hex");
 
   const authorization =
-    `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, ` +
+    `AWS4-HMAC-SHA256 Credential=${params.accessKeyId}/${credentialScope}, ` +
     `SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
+  const headers: Record<string, string> = {
+    "x-amz-content-sha256": params.payloadHash,
+    "x-amz-date": amzDate,
+    Authorization: authorization,
+  };
+  if (params.contentType) {
+    headers["Content-Type"] = params.contentType;
+  }
+
+  return { url: endpointUrl, headers };
+}
+
+async function uploadBufferToS3(
+  objectKey: string,
+  body: Buffer,
+  contentType: string
+): Promise<string | null> {
+  if (!isS3Configured()) return null;
+
+  const bucket = (process.env.S3_BUCKET || "").trim();
+  const signed = buildS3SigV4Request({
+    method: "PUT",
+    bucket,
+    objectKey,
+    region: process.env.S3_REGION || "auto",
+    endpoint: process.env.S3_ENDPOINT || "",
+    accessKeyId: (process.env.S3_ACCESS_KEY_ID || "").trim(),
+    secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || "").trim(),
+    payloadHash: sha256Hex(body),
+    contentType,
+  });
+  if (!signed) return null;
+
   try {
-    const resp = await fetch(endpointUrl, {
+    const resp = await fetch(signed.url, {
       method: "PUT",
-      headers: {
-        "Content-Type": contentType,
-        "x-amz-content-sha256": payloadHash,
-        "x-amz-date": amzDate,
-        Authorization: authorization,
-      },
+      headers: signed.headers,
       body: new Uint8Array(body),
       signal: AbortSignal.timeout(15_000),
     });
 
     if (resp.ok) {
-      return `s3://${bucket}/${cleanKey}`;
+      return `s3://${bucket}/${objectKey.replace(/^\/+/, "")}`;
     }
     return null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Downloads a dataset snapshot from the configured S3 / R2 bucket using AWS SigV4 GET.
+ * Strictly validates that the URI bucket matches S3_BUCKET to prevent cross-bucket SSRF.
+ */
+export async function downloadBufferFromS3(s3Uri: string): Promise<Buffer | null> {
+  if (!isS3Configured()) return null;
+  if (!s3Uri.startsWith("s3://")) return null;
+
+  const rest = s3Uri.slice("s3://".length);
+  const slashIdx = rest.indexOf("/");
+  if (slashIdx <= 0) return null;
+
+  const uriBucket = rest.slice(0, slashIdx).trim();
+  const objectKey = rest.slice(slashIdx + 1).trim();
+  const configuredBucket = (process.env.S3_BUCKET || "").trim();
+  if (!objectKey || uriBucket !== configuredBucket) {
+    return null;
+  }
+
+  const signed = buildS3SigV4Request({
+    method: "GET",
+    bucket: configuredBucket,
+    objectKey,
+    region: process.env.S3_REGION || "auto",
+    endpoint: process.env.S3_ENDPOINT || "",
+    accessKeyId: (process.env.S3_ACCESS_KEY_ID || "").trim(),
+    secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || "").trim(),
+    payloadHash: EMPTY_SHA256,
+  });
+  if (!signed) return null;
+
+  try {
+    const resp = await fetch(signed.url, {
+      method: "GET",
+      headers: signed.headers,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!resp.ok) return null;
+    const arr = await resp.arrayBuffer();
+    return Buffer.from(arr);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hydrates a file:// or s3:// Parquet / NDJSON snapshot into the confined local lake directory
+ * so stateless Cloud Run or multi-replica Docker workers can query any tenant table on demand.
+ */
+export async function hydrateParquetObjectToLocalLake(
+  objectUri: string
+): Promise<{ localPath: string; format: "parquet" | "ndjson.gz" } | null> {
+  const uri = String(objectUri || "").trim();
+  if (!uri) return null;
+
+  if (uri.startsWith("file://")) {
+    const rawPath = uri.slice("file://".length);
+    const expectedPrefix = PARQUET_LAKE_DIR.endsWith(path.sep)
+      ? PARQUET_LAKE_DIR
+      : PARQUET_LAKE_DIR + path.sep;
+    const resolved = path.resolve(rawPath);
+    if (!resolved.startsWith(expectedPrefix) || !fs.existsSync(resolved)) {
+      return null;
+    }
+    const format: "parquet" | "ndjson.gz" = resolved.endsWith(".parquet") ? "parquet" : "ndjson.gz";
+    return { localPath: resolved, format };
+  }
+
+  if (uri.startsWith("s3://")) {
+    const format: "parquet" | "ndjson.gz" = uri.endsWith(".parquet") ? "parquet" : "ndjson.gz";
+    const cacheName = `s3cache__${sha256Hex(uri).slice(0, 24)}.${format}`;
+    const localPath = resolveConfinedLakePath(cacheName);
+    if (fs.existsSync(localPath)) {
+      return { localPath, format };
+    }
+    const buf = await downloadBufferFromS3(uri);
+    if (!buf || buf.length === 0) return null;
+    fs.writeFileSync(localPath, buf, { mode: 0o600 });
+    return { localPath, format };
+  }
+
+  return null;
 }
 
 export function computeDatasetRowsHash(rows: Record<string, any>[]): string {

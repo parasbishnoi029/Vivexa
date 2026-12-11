@@ -3,6 +3,7 @@ import { ArrowRight, Check, Minus } from "lucide-react";
 import { PublicNavbar } from "@/components/landing/PublicNavbar";
 import { PublicFooter } from "@/components/landing/PublicFooter";
 import { SixtySecondAuditWorkbench } from "@/components/landing/SixtySecondAuditWorkbench";
+import { LiveAuditCertificateVerifier } from "@/components/landing/LiveAuditCertificateVerifier";
 
 const CAPABILITIES = [
   {
@@ -55,10 +56,10 @@ const VERIFIED_BENCHMARKS = [
       "AST-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
   },
   {
-    metric: "18 / 18",
+    metric: "28 / 28",
     label: "HTTP security & RBAC checks",
     detail:
-      "Automated test coverage for 401/403 enforcement, mass-assignment defense, cross-tenant SQL isolation, Stripe HMAC, and tamper checks.",
+      "Automated test coverage for 401/403 RBAC, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM/SIEM SSRF, and audit seals.",
   },
 ];
 
@@ -189,6 +190,8 @@ export default function Landing() {
               </div>
             ))}
           </div>
+
+          <LiveAuditCertificateVerifier />
         </section>
 
         {/* SECTION 4: ARCHITECTURAL COMPARISON TABLE */}

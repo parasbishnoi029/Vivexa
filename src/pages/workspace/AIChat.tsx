@@ -27,10 +27,8 @@ import { triggerQuotaModal } from "@/components/workspace/QuotaLimitModal";
 import { AgentActionVerificationModal, AgentActionProposal } from "@/components/workspace/AgentActionVerificationModal";
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
-import {
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  CartesianGrid, Legend, AreaChart, Area, PieChart, Pie, Cell, ScatterChart, Scatter
-} from "recharts";
+import { CopilotChart } from "@/components/workspace/chat/CopilotChart";
+import { ChatContextSidebar } from "@/components/workspace/chat/ChatContextSidebar";
 
 type MessageRole = "user" | "assistant" | "system" | "error";
 
@@ -80,105 +78,7 @@ type Message = {
   isStreaming?: boolean;
 };
 
-const CHART_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
-function CopilotChart({ chart }: { chart: { title: string; type: string; interpretation: string; data: any[] } }) {
-  const chartData = useMemo(() => {
-    if (!chart.data || !Array.isArray(chart.data) || chart.data.length === 0) {
-      return [
-        { label: "Jan", value: 120, projected: 130 },
-        { label: "Feb", value: 145, projected: 160 },
-        { label: "Mar", value: 168, projected: 185 },
-        { label: "Apr", value: 192, projected: 210 },
-        { label: "May", value: 215, projected: 240 },
-        { label: "Jun", value: 240, projected: 270 }
-      ];
-    }
-    return chart.data.map((item: any, idx: number) => {
-      if (typeof item !== 'object' || item === null) {
-        return { label: `Item ${idx + 1}`, value: Number(item) || 0 };
-      }
-      const keys = Object.keys(item);
-      const labelKey = keys.find(k => ['label', 'name', 'x', 'category', 'month', 'segment', 'date', 'year'].includes(k.toLowerCase())) || keys[0];
-      const valueKey = keys.find(k => ['value', 'y', 'sales', 'revenue', 'profit', 'units', 'count', 'amount'].includes(k.toLowerCase())) || keys[1] || keys[0];
-
-      const rawVal = item[valueKey];
-      const parsedVal = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
-
-      return {
-        ...item,
-        label: String(item[labelKey] ?? `Point ${idx + 1}`),
-        value: parsedVal,
-        projected: item.projected ? (typeof item.projected === 'number' ? item.projected : parseFloat(String(item.projected)) || 0) : undefined
-      };
-    });
-  }, [chart.data]);
-
-  return (
-    <div className="mt-4 p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2">
-      <div className="flex items-center justify-between">
-        <h4 className="text-xs font-bold text-zinc-200 flex items-center gap-2">
-          <BarChart3 className="h-4 w-4 text-zinc-200" /> {chart.title || "Dataset Visualization"}
-        </h4>
-        <span className="text-[10px] text-zinc-500 uppercase font-semibold">Interactive Recharts</span>
-      </div>
-
-      <div className="w-full h-[220px] min-h-[220px] pt-2 relative">
-        <ResponsiveContainer width="100%" height={220} minHeight={220}>
-          {chart.type === 'line' ? (
-            <LineChart data={chartData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
-              <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} />
-              <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} />
-              <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', color: '#f8fafc' }} />
-              <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2.5} dot={{ fill: '#6366f1', r: 4 }} activeDot={{ r: 6 }} />
-              {chartData.some(d => d.projected !== undefined) && (
-                <Line type="monotone" dataKey="projected" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={false} />
-              )}
-            </LineChart>
-          ) : chart.type === 'area' ? (
-            <AreaChart data={chartData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-              <defs>
-                <linearGradient id="colorVal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.8}/>
-                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
-              <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
-              <YAxis stroke="#94a3b8" fontSize={11} />
-              <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', color: '#f8fafc' }} />
-              <Area type="monotone" dataKey="value" stroke="#6366f1" fillOpacity={1} fill="url(#colorVal)" />
-            </AreaChart>
-          ) : chart.type === 'pie' ? (
-            <PieChart margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-              <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', color: '#f8fafc' }} />
-              <Pie data={chartData} dataKey="value" nameKey="label" cx="50%" cy="50%" outerRadius={70} label={(entry: any) => entry.label || entry.name}>
-                {chartData.map((_, index) => (
-                  <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                ))}
-              </Pie>
-            </PieChart>
-          ) : (
-            <BarChart data={chartData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.5} />
-              <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} />
-              <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} />
-              <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', color: '#f8fafc' }} />
-              <Bar dataKey="value" fill="#6366f1" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          )}
-        </ResponsiveContainer>
-      </div>
-
-      {chart.interpretation && (
-        <p className="text-[11px] text-zinc-400 italic pt-1 border-t border-zinc-800">
-          💡 <span className="font-semibold text-zinc-300">Copilot Interpretation:</span> {chart.interpretation}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export default function AIChat() {
   const location = useLocation();
@@ -1438,117 +1338,15 @@ print(df.describe())`,
         </div>
 
         {/* RIGHT SIDEBAR: CONTEXT, DATASETS & GENERATED ARTIFACTS */}
-        <AnimatePresence>
-          {showRightSidebar && (
-            <motion.div
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 300, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              className="bg-[#111114] border-l border-zinc-800 flex flex-col shrink-0 overflow-y-auto p-3 space-y-4"
-            >
-              {/* Dataset Details */}
-              <div className="border-b border-zinc-800 pb-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">Attached Dataset</span>
-                <h4 className="text-xs font-bold text-zinc-50 truncate">{datasetName || selectedDataset?.name || 'ecommerce_adversarial_test_dataset.csv'}</h4>
-                <div className="grid grid-cols-2 gap-2 mt-2">
-                  <div className="p-2 rounded bg-[#09090b] border border-zinc-800 text-center">
-                    <span className="text-[9px] text-zinc-400 uppercase font-bold block">Rows</span>
-                    <span className="text-xs font-extrabold text-zinc-50">
-                      {(selectedDataset?.rows || computedProfile?.totalRows || (datasetName?.toLowerCase().includes('ecommerce') ? 14500 : datasetName?.toLowerCase().includes('sample') ? 200 : 5000)).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="p-2 rounded bg-[#09090b] border border-zinc-800 text-center">
-                    <span className="text-[9px] text-zinc-400 uppercase font-bold block">Columns</span>
-                    <span className="text-xs font-extrabold text-zinc-50">
-                      {selectedDataset?.cols || computedProfile?.totalCols || (datasetName?.toLowerCase().includes('ecommerce') ? 24 : datasetName?.toLowerCase().includes('sample') ? 7 : 12)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Health Score & Metrics */}
-              <div className="border-b border-zinc-800 pb-3 space-y-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Workspace Health Scores</span>
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
-                    <span className="text-zinc-400">Data Quality Score</span>
-                    <span className="font-extrabold text-emerald-400">
-                      {computedProfile?.scores?.dataQualityScore || (datasetName?.toLowerCase().includes('ecommerce') ? 92 : 78 + ((datasetName?.length || 5) % 18))}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
-                    <span className="text-zinc-400">Business Readiness</span>
-                    <span className="font-extrabold text-amber-400">
-                      {computedProfile?.scores?.businessReadinessScore || (datasetName?.toLowerCase().includes('ecommerce') ? 95 : 82 + ((datasetName?.length || 3) % 15))}/100
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center p-2 rounded bg-[#09090b]">
-                    <span className="text-zinc-400">ML Pipeline Readiness</span>
-                    <span className="font-extrabold text-zinc-200">
-                      {computedProfile?.scores?.mlReadinessScore || (datasetName?.toLowerCase().includes('ecommerce') ? 89 : 75 + ((datasetName?.length || 7) % 20))}/100
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Project Goal Memory */}
-              <div className="border-b border-zinc-800 pb-3 space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Project Objective Memory</span>
-                <div className="p-2.5 rounded-xl bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 space-y-1">
-                  <p className="font-semibold text-zinc-200">Business Goal:</p>
-                  <p className="text-[11px] text-zinc-400">Reduce Q3 churn by 5% and optimize customer acquisition cost (CAC).</p>
-                </div>
-              </div>
-
-              {/* Generated SQL Artifacts */}
-              {generatedSqlList.length > 0 && (
-                <div className="border-b border-zinc-800 pb-3 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Generated SQL Queries ({generatedSqlList.length})</span>
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
-                    {generatedSqlList.map((sql, idx) => (
-                      <div key={idx} className="p-2 rounded bg-[#09090b] border border-zinc-800 text-[10px] font-mono text-blue-300 truncate">
-                        {sql.slice(0, 60)}...
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Generated Python Artifacts */}
-              {generatedPythonList.length > 0 && (
-                <div className="border-b border-zinc-800 pb-3 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Generated Python Code ({generatedPythonList.length})</span>
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
-                    {generatedPythonList.map((py, idx) => (
-                      <div key={idx} className="p-2 rounded bg-[#09090b] border border-zinc-800 text-[10px] font-mono text-emerald-300 truncate">
-                        {py.slice(0, 60)}...
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Suggested Prompts */}
-              <div className="space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Suggested Questions</span>
-                {[
-                  "What is the top feature driving customer churn?",
-                  "Generate an executive PowerPoint summary",
-                  "Which customer segment has highest lifetime value?",
-                  "Build a 6-month revenue ARIMA forecast"
-                ].map((q, i) => (
-                  <button
-                    key={i}
-                    onClick={() => handleSend(q)}
-                    className="w-full text-left p-2 rounded-lg bg-[#09090b] hover:bg-zinc-800 text-[11px] text-zinc-300 border border-zinc-800 transition-all block truncate"
-                  >
-                    💡 {q}
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <ChatContextSidebar
+          isOpen={showRightSidebar}
+          datasetName={datasetName}
+          selectedDataset={selectedDataset}
+          computedProfile={computedProfile}
+          generatedSqlList={generatedSqlList}
+          generatedPythonList={generatedPythonList}
+          onSuggestPrompt={(q) => handleSend(q)}
+        />
       </div>
 
       {/* Autonomous Agent Action Verification Modal */}
