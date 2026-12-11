@@ -87,7 +87,10 @@ export default function DatasetDetail() {
         sortBy: sort || '',
         sortDir: dir
       });
-      const res = await fetch(`/api/v1/datasets/${id}/virtual-rows?${params.toString()}`);
+      const token = session?.access_token || "";
+      const res = await fetch(`/api/v1/datasets/${id}/virtual-rows?${params.toString()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       const json = await res.json();
       if (json.success && json.data) {
         setVirtualRows(json.data.rows || []);

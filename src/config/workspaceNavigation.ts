@@ -9,6 +9,7 @@ import {
   Activity,
   MessageSquare,
   TerminalSquare,
+  Sparkles,
 } from "lucide-react";
 
 export interface UnifiedCommandItem {
@@ -45,34 +46,51 @@ export interface NavSection {
 export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
   {
     id: "core",
-    title: "60s Auditable Loop",
+    title: "Auditable Analyst Loop",
     accentColor: "text-zinc-300",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
       {
         to: "/workspace/datasets",
-        label: "1. Upload / Connect Data",
+        label: "1. Connect & Upload",
         icon: Database,
-        description: "Upload CSV/Excel or connect Postgres, Sheets, Snowflake & BigQuery",
+        description: "Upload CSV/Excel/Parquet or connect Postgres, Sheets, Snowflake & BigQuery",
+      },
+      {
+        to: "/workspace/data-studio",
+        label: "2. Clean & Validate",
+        icon: Sparkles,
+        description: "Deterministic deduplication, type coercion, outlier handling & Parquet staging",
       },
       {
         to: "/workspace/ai",
-        label: "2. Verified Audit",
+        label: "3. Auditable Stats & Code",
         icon: Bot,
         description: "2-Step Python statistical verification with clickable Python & SQL lineage",
       },
       {
         to: "/workspace/reports",
-        label: "3. Signed Board Memo",
+        label: "4. Signed Board Memo",
         icon: FileText,
         description: "Export SHA-256 signed PDF/PPTX executive memos with audit certificates",
       },
     ],
   },
   {
-    id: "ai_ml",
-    title: "Modeling & Notebooks",
+    id: "studio",
+    title: "Workspace",
     accentColor: "text-zinc-300",
+    badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
+    items: [
+      { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
+      { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
+      { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, Enterprise SSO, profile & API keys" },
+    ],
+  },
+  {
+    id: "ai_ml",
+    title: "Secondary Labs",
+    accentColor: "text-zinc-400",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
       {
@@ -94,23 +112,17 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
         description: "Browser WASM Pyodide Python + DuckDB/Arrow SQL sandbox",
       },
       {
+        to: "/workspace/dashboards",
+        label: "BI Dashboards",
+        icon: BarChart3,
+        description: "Interactive metric views",
+      },
+      {
         to: "/workspace/ai/chat",
         label: "Analyst Chat",
         icon: MessageSquare,
         description: "Grounded Q&A over verified Python stats",
       },
-    ],
-  },
-  {
-    id: "studio",
-    title: "Workspace",
-    accentColor: "text-zinc-300",
-    badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
-    items: [
-      { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
-      { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
-      { to: "/workspace/dashboards", label: "BI Dashboards", icon: BarChart3, description: "Interactive metric views" },
-      { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, Enterprise SSO, profile & API keys" },
     ],
   },
 ];

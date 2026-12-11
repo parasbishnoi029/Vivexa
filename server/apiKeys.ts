@@ -2,11 +2,11 @@ import express from "express";
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { ServerStateStore } from "./services/ServerStateStore";
-import { SERVER_PLAN_LIMITS, resolveUserPlanTier, getUserUsage } from "./limits";
+import { SERVER_PLAN_LIMITS, resolveUserPlanTierAsync, getUserUsage } from "./limits";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || "", supabaseKey || "");
+const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder");
 
 export const apiKeysRouter = express.Router();
 
@@ -36,7 +36,7 @@ apiKeysRouter.get("/", async (req: express.Request, res: express.Response) => {
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
 
-    const localKeys = ServerStateStore.getApiKeys(user.id);
+    const localKeys = await ServerStateStore.getApiKeysAsync(user.id);
     const { data, error } = await supabase
       .from("api_keys")
       .select("id, name, prefix, environment, status, is_active, created_at, last_used_at, expires_at")
@@ -59,7 +59,7 @@ apiKeysRouter.get("/", async (req: express.Request, res: express.Response) => {
     return res.json(successResponse(merged));
   } catch (err: any) {
     const user = (req as any).user;
-    return res.json(successResponse(user ? ServerStateStore.getApiKeys(user.id) : []));
+    return res.json(successResponse(user ? await ServerStateStore.getApiKeysAsync(user.id) : []));
   }
 });
 
@@ -198,7 +198,7 @@ apiKeysRouter.post("/:id/revoke", async (req: express.Request, res: express.Resp
       return res.json(successResponse(data));
     }
     if (localRevoked) {
-      const updated = ServerStateStore.getApiKeyById(user.id, id);
+      const updated = await ServerStateStore.getApiKeyByIdAsync(user.id, id);
       return res.json(successResponse(updated || { id, status: "revoked" }));
     }
 
@@ -228,7 +228,7 @@ apiKeysRouter.post("/:id/regenerate", async (req: express.Request, res: express.
       oldKey = dbKey;
       await supabase.from("api_keys").update({ status: "revoked", is_active: false }).eq("id", id).eq("user_id", user.id);
     } else {
-      oldKey = ServerStateStore.getApiKeyById(user.id, id);
+      oldKey = await ServerStateStore.getApiKeyByIdAsync(user.id, id);
       if (oldKey) {
         ServerStateStore.revokeApiKey(user.id, id);
       }
@@ -322,11 +322,11 @@ apiKeysRouter.get("/developer/stats", async (req: express.Request, res: express.
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
 
-    const tier = resolveUserPlanTier(user);
+    const tier = await resolveUserPlanTierAsync(user);
     const limits = SERVER_PLAN_LIMITS[tier];
     const usedAiCalls = getUserUsage(user.id);
 
-    const localKeys = ServerStateStore.getApiKeys(user.id).filter((k) => k.status === "active");
+    const localKeys = (await ServerStateStore.getApiKeysAsync(user.id)).filter((k) => k.status === "active");
     let dbKeys: any[] = [];
     try {
       const { data } = await supabase

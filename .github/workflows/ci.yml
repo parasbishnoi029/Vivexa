@@ -33,14 +33,15 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
-      - name: Verify zero unpatched xlsx dependency
+      - name: Verify ioredis dependency present & zero unpatched xlsx dependency
         run: |
-          if node -e "const pkg = require('./package.json'); process.exit((pkg.dependencies && pkg.dependencies.xlsx) || (pkg.devDependencies && pkg.devDependencies.xlsx) ? 1 : 0)"; then
-            echo "Verified: xlsx is absent (migrated to exceljs)."
-          else
-            echo "ERROR: vulnerable xlsx package still listed in package.json"
-            exit 1
-          fi
+          node -e "const pkg = require('./package.json'); if (!pkg.dependencies?.ioredis) { console.error('ERROR: ioredis missing from package.json'); process.exit(1); } if (pkg.dependencies?.xlsx || pkg.devDependencies?.xlsx) { console.error('ERROR: vulnerable xlsx package still listed'); process.exit(1); } console.log('Verified: ioredis installed and xlsx absent.');"
+
+      - name: Dependency vulnerability check (npm audit --omit=dev)
+        run: npm audit --omit=dev --audit-level=critical
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
 
       - name: TypeScript typecheck (npm run lint)
         run: npm run lint
@@ -51,10 +52,25 @@ jobs:
       - name: Production Vite bundle build (npm run build)
         run: npm run build
 
-      - name: Boot server & run HTTP Auth/RBAC/SSRF/Connector security integration tests
+      - name: Verify NODE_ENV=production fail-fast when secrets are missing
+        run: |
+          set +e
+          OUT=$(NODE_ENV=production AUDIT_SIGNING_SECRET="" SESSION_SECRET="" LOCAL_AUTH_SECRET="" npx tsx server.ts 2>&1)
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 0 ]; then
+            echo "ERROR: Server booted in production without required secrets!"
+            exit 1
+          fi
+          echo "$OUT" | grep -q "FATAL SECURITY CONFIGURATION"
+          echo "Verified: production fail-fast blocked boot with missing secrets."
+
+      - name: Boot production server & run HTTP Auth/RBAC/SSRF/SSO/Connector security integration tests
         env:
-          NODE_ENV: test
+          NODE_ENV: production
           LOCAL_AUTH_SECRET: ci-ephemeral-test-secret-0123456789abcdef
+          SESSION_SECRET: ci-ephemeral-session-secret-0123456789abcdef
+          AUDIT_SIGNING_SECRET: ci-ephemeral-audit-secret-0123456789abcdef
         run: |
           npx tsx server.ts > /tmp/vivexa_ci_server.log 2>&1 &
           SERVER_PID=$!
@@ -62,10 +78,53 @@ jobs:
 
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:3000/api/v1/health > /dev/null; then
-              echo "Server healthy on port 3000"
+              echo "Production server healthy on port 3000"
               break
             fi
             sleep 1
           done
 
           npm run test:security
+
+  docker-compose-e2e:
+    name: Clean Docker Compose Build & Boot Verification
+    runs-on: ubuntu-latest
+    needs: verify
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create ephemeral CI .env for Docker Compose
+        run: |
+          cat <<'EOF' > .env
+          POSTGRES_PASSWORD=ci_ephemeral_pg_password_0123456789
+          CONNECTOR_ENCRYPTION_KEY=ci-ephemeral-connector-key-0123456789abcdef
+          AUDIT_SIGNING_SECRET=ci-ephemeral-audit-secret-0123456789abcdef
+          SESSION_SECRET=ci-ephemeral-session-secret-0123456789abcdef
+          LOCAL_AUTH_SECRET=ci-ephemeral-local-auth-secret-0123456789abcdef
+          APP_URL=http://localhost:3000
+          ADMIN_EMAILS=ci-admin@example.com
+          EOF
+
+      - name: Build & boot full Docker Compose stack (Postgres, Redis, DuckDB worker, App)
+        run: |
+          docker compose up -d --build postgres redis scientific-worker app
+          trap 'docker compose logs --tail=80 || true; docker compose down -v || true' EXIT
+
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8001/health > /dev/null && curl -sf http://127.0.0.1:3000/api/v1/health > /dev/null; then
+              echo "Docker Compose stack healthy (app:3000 & scientific-worker:8001)"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "ERROR: Docker Compose stack failed healthcheck within 120s"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          curl -sf http://127.0.0.1:3000/api/v1/health | grep -q '"status"'
+          docker compose down -v
+
+

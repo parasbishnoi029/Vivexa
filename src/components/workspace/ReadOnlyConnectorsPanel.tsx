@@ -62,6 +62,8 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
   const [pgSql, setPgSql] = useState("SELECT * FROM information_schema.tables LIMIT 50");
   const [pgSave, setPgSave] = useState(true);
   const [pgEncrypt, setPgEncrypt] = useState(true);
+  const [pgSslRejectUnauthorized, setPgSslRejectUnauthorized] = useState(true);
+  const [pgSslCaCert, setPgSslCaCert] = useState("");
 
   const [gsName, setGsName] = useState("Quarterly Revenue Sheet");
   const [gsUrl, setGsUrl] = useState("");
@@ -186,6 +188,8 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
           connectionString: pgConnStr,
           sql: pgSql,
           ssl: true,
+          sslRejectUnauthorized: pgSslRejectUnauthorized,
+          sslCaCert: pgSslCaCert.trim() || undefined,
           saveConnector: pgSave,
           saveEncryptedCredentials: pgSave && pgEncrypt,
         };
@@ -322,7 +326,7 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
                 />
               </div>
               <div className="md:col-span-2 space-y-1.5">
-                <label className="text-xs font-medium text-zinc-300">Read-Only SQL Query (SELECT / WITH only, max 5,000 rows)</label>
+                <label className="text-xs font-medium text-zinc-300">Read-Only SQL Query (SELECT / WITH only, max 100,000 rows staged to Parquet lake)</label>
                 <textarea
                   rows={3}
                   value={pgSql}
@@ -342,7 +346,29 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
                     Encrypt &amp; store credentials (AES-256-GCM) for 1-click re-sync
                   </label>
                 )}
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pgSslRejectUnauthorized}
+                    onChange={(e) => setPgSslRejectUnauthorized(e.target.checked)}
+                  />
+                  Verify TLS CA certificate (recommended)
+                </label>
               </div>
+              {pgSslRejectUnauthorized && (
+                <div className="md:col-span-2 space-y-1.5">
+                  <label className="text-xs font-medium text-zinc-400">
+                    Optional Custom Root CA Certificate (PEM — for RDS / Cloud SQL / private CAs)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+                    value={pgSslCaCert}
+                    onChange={(e) => setPgSslCaCert(e.target.value)}
+                    className="w-full rounded-lg bg-[#09090b] border border-zinc-800 p-2.5 text-[11px] text-zinc-200 font-mono focus:border-zinc-600 outline-none"
+                  />
+                </div>
+              )}
             </div>
           )}
 

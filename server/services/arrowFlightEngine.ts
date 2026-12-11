@@ -302,7 +302,7 @@ export class ArrowFlightEngineService {
       fetch(`${remoteWorkerUrl}/compute/sql/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tableName: cleanName, rows: rows.slice(0, 250000) }),
+        body: JSON.stringify({ tableName: cleanName, rows: rows.slice(0, 250000), tenantId }),
         signal: AbortSignal.timeout(10000),
       }).catch(() => {});
     }
@@ -492,10 +492,25 @@ export class ArrowFlightEngineService {
     const remoteWorkerUrl = (process.env.SCIENTIFIC_WORKER_URL || "").trim().replace(/\/+$/, "");
     if (remoteWorkerUrl.startsWith("http://") || remoteWorkerUrl.startsWith("https://")) {
       try {
+        let primaryTableName: string | undefined;
+        let primaryParquetUri: string | undefined;
+        for (const tbl of referencedTables) {
+          const meta = this.tableLakeMeta.get(tbl);
+          if (meta?.parquetUri) {
+            primaryTableName = tbl;
+            primaryParquetUri = meta.parquetUri;
+            break;
+          }
+        }
         const resp = await fetch(`${remoteWorkerUrl}/compute/sql`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sql: trimmedSql }),
+          body: JSON.stringify({
+            sql: trimmedSql,
+            tenantId,
+            tableName: primaryTableName,
+            parquetUri: primaryParquetUri,
+          }),
           signal: AbortSignal.timeout(15000),
         });
         if (resp.ok) {

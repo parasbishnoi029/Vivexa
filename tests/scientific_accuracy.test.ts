@@ -323,9 +323,16 @@ print(x.listdir('/'))
     }
     assert.equal(blockedAttach, true, "SQL engine must reject ATTACH DATABASE attempts");
 
-    // 10d. Least-privilege RBAC check (Super Admin granted to configured admin; Member denied)
-    assert.equal(isUserAdmin({ id: "u-admin", email: "parasbishnoi012@gmail.com" }), true);
-    assert.equal(isUserAdmin({ id: "u-member", email: "regular.user@example.com", role: "Member" }), false);
+    // 10d. Least-privilege RBAC check (Super Admin granted to env-configured ADMIN_EMAILS; Member denied)
+    const prevAdminEmails = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = "admin.bootstrap@example.com";
+    try {
+      assert.equal(isUserAdmin({ id: "u-admin", email: "admin.bootstrap@example.com" }), true);
+      assert.equal(isUserAdmin({ id: "u-member", email: "regular.user@example.com", role: "Member" }), false);
+    } finally {
+      if (prevAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = prevAdminEmails;
+    }
 
     console.log("[PASS] Security Hardening Verification: AST injection blocked, SQLite read-only authorizer enforced, and least-privilege RBAC verified.");
   }

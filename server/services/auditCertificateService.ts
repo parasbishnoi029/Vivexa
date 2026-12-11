@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { ServerStateStore, StoredAuditCertificate } from "./ServerStateStore";
+import { resolveRuntimeSecret } from "../utils/runtimeSecrets";
 
 export interface AuditCertificateInput {
   userId: string;
@@ -35,17 +36,12 @@ export interface AuditCertificateVerificationResult {
   };
 }
 
-let cachedDevSecret: Buffer | null = null;
-
-function getAuditSigningKey(): Buffer {
-  const configured = (process.env.AUDIT_SIGNING_SECRET || process.env.SESSION_SECRET || "").trim();
-  if (configured.length >= 16) {
-    return crypto.createHash("sha256").update(configured).digest();
-  }
-  if (!cachedDevSecret) {
-    cachedDevSecret = crypto.randomBytes(32);
-  }
-  return cachedDevSecret;
+export function getAuditSigningKey(): Buffer {
+  const secret = resolveRuntimeSecret(
+    ["AUDIT_SIGNING_SECRET", "SESSION_SECRET"],
+    "audit certificate signing"
+  );
+  return crypto.createHash("sha256").update(secret).digest();
 }
 
 /**
@@ -190,6 +186,18 @@ export function verifyAuditCertificateById(
   expectedSha256?: string
 ): AuditCertificateVerificationResult {
   const cert = ServerStateStore.getAuditCertificate(certificateId);
+  const result = verifyAuditCertificateRecord(cert, expectedSha256);
+  if (!cert) {
+    result.certificateId = certificateId;
+  }
+  return result;
+}
+
+export async function verifyAuditCertificateByIdAsync(
+  certificateId: string,
+  expectedSha256?: string
+): Promise<AuditCertificateVerificationResult> {
+  const cert = await ServerStateStore.getAuditCertificateAsync(certificateId);
   const result = verifyAuditCertificateRecord(cert, expectedSha256);
   if (!cert) {
     result.certificateId = certificateId;

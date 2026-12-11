@@ -3,8 +3,8 @@ Vivexa Scientific Analytics Microservice (FastAPI)
 Persistent HTTP service wrapping scientific_worker.py with automatic SciPy / NumPy /
 Scikit-Learn / Statsmodels acceleration when installed.
 
-Run locally or in Docker:
-    uvicorn server.services.scientific_fastapi:app --host 0.0.0.0 --port 8001 --workers 2
+Run locally or in Docker (single worker per container replica; scale horizontally with shared Parquet lake):
+    uvicorn server.services.scientific_fastapi:app --host 0.0.0.0 --port 8001 --workers 1
 """
 
 from typing import Any, Dict, List, Optional
@@ -66,6 +66,8 @@ class SqlQueryRequest(BaseModel):
     sql: str
     tableName: Optional[str] = None
     rows: Optional[List[Dict[str, Any]]] = None
+    tenantId: Optional[str] = None
+    parquetUri: Optional[str] = None
 
 
 @app.get("/health")
@@ -147,6 +149,7 @@ class DispatchRequest(BaseModel):
 class SqlRegisterRequest(BaseModel):
     tableName: str
     rows: List[Dict[str, Any]]
+    tenantId: Optional[str] = None
 
 
 @app.post("/compute/dispatch")
@@ -161,7 +164,7 @@ def compute_dispatch(req: DispatchRequest) -> Dict[str, Any]:
 @app.post("/compute/sql/register")
 def compute_sql_register(req: SqlRegisterRequest) -> Dict[str, Any]:
     try:
-        return sql_worker.register_table(req.tableName, req.rows)
+        return sql_worker.register_table_with_shared_lake(req.tableName, req.rows, tenant_id=req.tenantId)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -170,7 +173,13 @@ def compute_sql_register(req: SqlRegisterRequest) -> Dict[str, Any]:
 def compute_sql(req: SqlQueryRequest) -> Dict[str, Any]:
     try:
         if req.tableName and req.rows is not None:
-            sql_worker.register_table(req.tableName, req.rows)
+            sql_worker.register_table_with_shared_lake(req.tableName, req.rows, tenant_id=req.tenantId)
+        sql_worker.hydrate_missing_tables_from_lake(
+            req.sql,
+            tenant_id=req.tenantId,
+            parquet_uri=req.parquetUri,
+            table_name=req.tableName,
+        )
         return sql_worker.execute_sql(req.sql)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

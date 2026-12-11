@@ -3,9 +3,9 @@ import { createClient } from "@supabase/supabase-js";
 import { sendEmail } from "./emailService";
 import { verifyLocalSessionToken } from "./routes/localAuth";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || "", supabaseKey || "");
+const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder");
 
 export const organizationRouter = express.Router();
 
@@ -74,14 +74,14 @@ const successResponse = (data: any, meta?: any) => {
 const getAdminSupabaseClient = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  return createClient(url || "", serviceRoleKey || "");
+  return createClient(url || "https://placeholder.supabase.co", serviceRoleKey || "placeholder");
 };
 
 const getUserSupabaseClient = (req: express.Request) => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const authHeader = req.headers.authorization;
   if (authHeader) {
-    return createClient(url || "", supabaseKey || "", {
+    return createClient(url || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
       global: {
         headers: {
           Authorization: authHeader

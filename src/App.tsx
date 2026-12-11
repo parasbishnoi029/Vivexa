@@ -55,6 +55,7 @@ const Register = lazyWithRetry(() => import("./pages/auth/Register"));
 const AcceptInvite = lazyWithRetry(() => import("./pages/auth/AcceptInvite"));
 const ForgotPassword = lazyWithRetry(() => import("./pages/auth/ForgotPassword"));
 const ResetPassword = lazyWithRetry(() => import("./pages/auth/ResetPassword"));
+const SsoCallback = lazyWithRetry(() => import("./pages/auth/SsoCallback"));
 const WorkspaceDashboard = lazyWithRetry(() => import("./pages/workspace/Dashboard"));
 const WorkspaceProjects = lazyWithRetry(() => import("./pages/workspace/Projects"));
 const WorkspaceProjectDetail = lazyWithRetry(() => import("./pages/workspace/ProjectDetail"));
@@ -265,6 +266,10 @@ const router = createBrowserRouter([
   {
     path: "/reset-password",
     element: <Suspense fallback={<PageLoader />}><ResetPassword /></Suspense>,
+  },
+  {
+    path: "/auth/callback",
+    element: <Suspense fallback={<PageLoader />}><SsoCallback /></Suspense>,
   },
   {
     path: "/workspace",

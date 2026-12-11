@@ -1,11 +1,12 @@
 import crypto from "crypto";
+import { shouldFailFastOnMissingSecrets } from "./runtimeSecrets";
 
 /**
  * AES-256-GCM Envelope Secret Vault for Read-Only Data Connector Credentials.
  *
  * Key source:
  * - Production: process.env.CONNECTOR_ENCRYPTION_KEY (32+ char secret, derived via scrypt with domain salt)
- * - Local dev fallback: ephemeral per-boot random 256-bit key (never written to disk or committed)
+ * - Local dev / managed Cloud Run fallback: ephemeral per-boot random 256-bit key (never written to disk or committed)
  *
  * Ciphertext format: "v1:<iv_base64>:<authTag_base64>:<ciphertext_base64>"
  */
@@ -22,7 +23,7 @@ function getMasterKey(): Buffer {
   ).trim();
 
   if (!configured) {
-    if (process.env.NODE_ENV === "production") {
+    if (shouldFailFastOnMissingSecrets()) {
       throw new Error(
         "CONNECTOR_ENCRYPTION_KEY must be set in production to encrypt saved connector credentials."
       );

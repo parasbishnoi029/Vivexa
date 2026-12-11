@@ -2,7 +2,7 @@ import express from "express";
 import { ServerStateStore } from "../services/ServerStateStore";
 import {
   createAuditCertificate,
-  verifyAuditCertificateById,
+  verifyAuditCertificateByIdAsync,
 } from "../services/auditCertificateService";
 
 export const auditCertificatesRouter = express.Router();
@@ -52,7 +52,8 @@ auditCertificatesRouter.post("/", (req, res) => {
 });
 
 // Authenticated: List Signed Audit Certificates issued by the current user
-auditCertificatesRouter.get("/", (req, res) => {
+auditCertificatesRouter.get("/", async (req, res) => {
+  await ServerStateStore.ensureHydrated();
   const user = (req as any).user;
   const list = ServerStateStore.getAuditCertificatesForUser(user?.id || "").map((cert) => ({
     id: cert.id,
@@ -69,9 +70,9 @@ auditCertificatesRouter.get("/", (req, res) => {
 });
 
 // Public: Verify a Signed Audit Certificate ID (and optional ?sha256=... digest) embedded in an exported PDF/PPTX
-publicAuditVerifyRouter.get("/:id/verify", (req, res) => {
+publicAuditVerifyRouter.get("/:id/verify", async (req, res) => {
   const expectedSha = typeof req.query.sha256 === "string" ? req.query.sha256 : undefined;
-  const verification = verifyAuditCertificateById(req.params.id, expectedSha);
+  const verification = await verifyAuditCertificateByIdAsync(req.params.id, expectedSha);
   if (!verification.certificate) {
     return res.status(404).json({ success: false, data: verification });
   }

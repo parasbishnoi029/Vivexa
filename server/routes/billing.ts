@@ -1,7 +1,7 @@
 import express from "express";
 import crypto from "crypto";
 import { ServerStateStore } from "../services/ServerStateStore";
-import { resolveUserPlanTier, SERVER_PLAN_LIMITS } from "../limits";
+import { resolveUserPlanTierAsync, SERVER_PLAN_LIMITS } from "../limits";
 
 export const billingRouter = express.Router();
 
@@ -87,7 +87,7 @@ function normalizePlanLabel(rawPlan?: string): string {
   return "Free";
 }
 
-function applyPlanChangeToUser(params: {
+async function applyPlanChangeToUserAsync(params: {
   userId?: string;
   userEmail?: string;
   plan: string;
@@ -96,11 +96,11 @@ function applyPlanChangeToUser(params: {
   stripeCustomerId?: string | null;
   stripeSubscriptionId?: string | null;
   currentPeriodEnd?: string | null;
-}): void {
+}): Promise<void> {
   const normalizedPlan = normalizePlanLabel(params.plan);
   let targetUserId = params.userId || "";
   if (!targetUserId && params.stripeCustomerId) {
-    const existingSub = ServerStateStore.findBillingSubscriptionByCustomer(params.stripeCustomerId);
+    const existingSub = await ServerStateStore.findBillingSubscriptionByCustomerAsync(params.stripeCustomerId);
     if (existingSub) targetUserId = existingSub.user_id;
   }
   if (!targetUserId) return;
@@ -129,10 +129,12 @@ function applyPlanChangeToUser(params: {
 }
 
 // 1. GET /api/v1/billing/status - Current plan, seats, limits, and self-serve Stripe readiness
-billingRouter.get("/status", (req, res) => {
+billingRouter.get("/status", async (req, res) => {
   const user = (req as any).user;
-  const tier = resolveUserPlanTier(user);
-  const subscription = user?.id ? ServerStateStore.getBillingSubscription(user.id) : null;
+  const [tier, subscription] = await Promise.all([
+    resolveUserPlanTierAsync(user),
+    user?.id ? ServerStateStore.getBillingSubscriptionAsync(user.id) : Promise.resolve(null),
+  ]);
   const stripeConfigured = Boolean(getStripeSecretKey());
 
   return res.json({
@@ -251,7 +253,7 @@ billingRouter.post("/checkout", async (req, res) => {
 billingRouter.post("/portal", async (req, res) => {
   const user = (req as any).user;
   const secretKey = getStripeSecretKey();
-  const sub = user?.id ? ServerStateStore.getBillingSubscription(user.id) : null;
+  const sub = user?.id ? await ServerStateStore.getBillingSubscriptionAsync(user.id) : null;
 
   if (!secretKey) {
     return res.status(503).json({
@@ -301,7 +303,7 @@ billingRouter.post("/portal", async (req, res) => {
  * MUST be mounted on POST /api/v1/billing/webhook with `express.raw({ type: "application/json" })`
  * BEFORE global `express.json()` middleware so HMAC verification runs over exact wire bytes.
  */
-export function stripeWebhookHandler(req: express.Request, res: express.Response) {
+export async function stripeWebhookHandler(req: express.Request, res: express.Response) {
   const webhookSecret = getStripeWebhookSecret();
   const sigHeader = req.headers["stripe-signature"] as string | undefined;
   const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}), "utf8");
@@ -325,7 +327,7 @@ export function stripeWebhookHandler(req: express.Request, res: express.Response
   const obj = event?.data?.object || {};
 
   if (eventType === "checkout.session.completed") {
-    applyPlanChangeToUser({
+    await applyPlanChangeToUserAsync({
       userId: obj.client_reference_id || obj.metadata?.userId,
       userEmail: obj.customer_email || obj.customer_details?.email || obj.metadata?.userEmail,
       plan: obj.metadata?.plan || "Pro",
@@ -339,7 +341,7 @@ export function stripeWebhookHandler(req: express.Request, res: express.Response
     const periodEnd = obj.current_period_end
       ? new Date(Number(obj.current_period_end) * 1000).toISOString()
       : null;
-    applyPlanChangeToUser({
+    await applyPlanChangeToUserAsync({
       userId: obj.metadata?.userId,
       userEmail: obj.metadata?.userEmail,
       plan: obj.metadata?.plan || "Pro",
@@ -350,7 +352,7 @@ export function stripeWebhookHandler(req: express.Request, res: express.Response
       currentPeriodEnd: periodEnd,
     });
   } else if (eventType === "customer.subscription.deleted") {
-    applyPlanChangeToUser({
+    await applyPlanChangeToUserAsync({
       userId: obj.metadata?.userId,
       userEmail: obj.metadata?.userEmail,
       plan: "Free",

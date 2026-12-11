@@ -131,6 +131,12 @@
       "profile": {
         "full_name": "Security Tester"
       }
+    },
+    "local-a41a5e58-f52c-4fdb-96a0-34fe9abc51ad": {
+      "updated_at": "2026-12-11T07:55:08.334Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
     }
   },
   "userOverrides": {
@@ -243,10 +249,54 @@
       "company": "Security's Workspace",
       "role": "Member",
       "createdAt": "2026-12-11T07:17:26.149Z"
+    },
+    "sec_test_2bac6506@example.com": {
+      "id": "local-a41a5e58-f52c-4fdb-96a0-34fe9abc51ad",
+      "email": "sec_test_2bac6506@example.com",
+      "passwordHash": "69bb803a776b10b57629ebe1ae331d284cae4f055de4dc38a5295106d123644300090f1ef78dc3723cd5814b2c02d281dd3f40f63fbb449b5a5f6e0af4c07b78",
+      "passwordSalt": "0c865bb5e82812e7bc2735679d5c88ff",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-11T07:55:08.315Z"
     }
   },
   "dataConnectors": [],
   "auditCertificates": [
+    {
+      "id": "cert_mxioxv4j_da691e0a",
+      "user_id": "local-a41a5e58-f52c-4fdb-96a0-34fe9abc51ad",
+      "dataset_name": "q4_revenue.csv",
+      "dataset_hash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+      "python_version": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+      "sha256_hash": "15f768b155f20fce9f4fc05327a88c6142c762cbe3145d2a9af01c6999f184a3",
+      "signature": "2b14b7d8589fac8a24f94a6c0a243e52b6dad76c7ed9ca89740a616e0eadae66",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/1.0",
+        "certificateId": "cert_mxioxv4j_da691e0a",
+        "datasetName": "q4_revenue.csv",
+        "datasetHash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        "reportTitle": "Q4 Board Financial Audit",
+        "verifiedMetrics": [
+          {
+            "label": "pearson_r",
+            "value": "0.9912"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": "7bf1c9b5ee11afc59f813faa8a786001ad4d376bbb996b394a0dee43387587a4",
+        "pythonCodePreview": "stats.pearsonr(df['spend'], df['revenue'])",
+        "sqlQueries": [
+          "SELECT CORR(spend, revenue) FROM q4_revenue;"
+        ],
+        "generatedAt": "2026-12-11T07:55:09.139Z"
+      },
+      "created_at": "2026-12-11T07:55:09.139Z"
+    },
     {
       "id": "cert_mxinldks_42504eff",
       "user_id": "local-8685baed-3399-454b-9bf0-6388e0fb61c2",
@@ -347,6 +397,79 @@
       "created_at": "2026-12-11T05:30:35.656Z"
     }
   ],
-  "ssoConfigs": {},
+  "ssoConfigs": {
+    "saml-verify-b86c2e.example.com": {
+      "domain": "saml-verify-b86c2e.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-b86c2e.example.com/sso",
+      "entity_id": "https://idp.saml-verify-b86c2e.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1jYq9NkLafkeUXemA1RB\nG2SzDa2RcJqSZwOL0QL6szEyGMKGNu/cWjcLMtTvqhDsGdZ5kMG0GkxZfGd6L0xE\nX5Mr1ZAjJGnA3SWaMpGcfPpKqux6kXJloOZVy4mawE7NT99IbVVWjZ9ZI5HRrwP+\nC/4kcQmLuUtxFwXUsCGNuC9F/v4LGQJN0jOiShlnNpccMhmJO7V+OFK0LMXDRHo2\nanFjzP3JMHghHEX1hAkRM6mYvBRZbYZJvPqfk3YGUmXSigaROVHpF7k2l+eITcjL\nWiOm3ipuveM+UDF9PiFQcaty8n7Jlp6dgTDW2vcxf2dhv3+DqHxnRMBxXIc9NY6h\nXQIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T07:55:51.581Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-2aa43e.example.com": {
+      "domain": "saml-verify-2aa43e.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-2aa43e.example.com/sso",
+      "entity_id": "https://idp.saml-verify-2aa43e.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA117SByQpnFVbRtaI3xSh\nST0WqZNzUUb+hqhIm6P8kgXXWKTROCeCg5RZM7So5GwNhs5r+yBR8ifRqgpx+w1R\nk7kVq2Ye/RAy6P0BHlCdVCee7HRhMex12f+LGM0IdA2BEKYyRRuJFal4qEOCrAA7\nML5Ew+1uLfq1DpvrfhYtYowepHUwkVQCEELzXs7Vxikt7t4bV7aRA1PAoInATw8w\nV72n42g480zFHMxFVa3QCT3SS9holcDmqVWEKBNYa0YIKehbCmiQEAbNHA16w+5A\neNVQAM27YBSgV/q/q1n2R0B7Cvqol1NzKuYQMFkadHmIxTgYPUVQJdR5HhT1Geru\npQIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T07:57:57.060Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-2a966f.example.com": {
+      "domain": "saml-verify-2a966f.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-2a966f.example.com/sso",
+      "entity_id": "https://idp.saml-verify-2a966f.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwSUQP08T6xIc5BlS8TG8\nu3GHCZae2DDf2cBd203lJ+NQALUufOjK83OemV8sgIe6okzhn/7QTEpdVB/5zohw\nUmQ3oZm1HfBQE8JBO7AguLB+m1doQew11bkFcKcB14othpBdx2ZLkXddyzqakNUq\n3HFPU+39ZTfHlFmqr9tqf5QE8Tfqnmeyrrkt2oGfezzKEyiG04uZ4s0baqXzNWU8\nLIBLi8pvf3nzlokzeWRzRi7J8FptITNUjR2FX24hKVhXju1p48rzU+w0+ptuSi2u\nWxytqQskrqmuZ/1nzDKX3fW/9A58Rrs4g39ziAYo0A9rXjeF1Ut2fl/59uZHRhCn\n5wIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T08:16:37.482Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-08b340.example.com": {
+      "domain": "saml-verify-08b340.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-08b340.example.com/sso",
+      "entity_id": "https://idp.saml-verify-08b340.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqBj26nHCxfdEA0Wpx+dz\nHDV8sYQhSM+kFVYoDw3CJjOO6tVllulCg91y06uqZ6Edi48evAYMnFYg9Samtd6y\nhYyWD6W+i/Yy3HTpWzGAgR/QfFU2FpiE6p4V4daXdN9eF8AwnpeSavjIKL0og1BC\niztTGwmD3ZDWcBIytd15CNAUbdw3OqeljS5+NvgoT6SFRv3OEsKGoh9UjVMC7CD/\nMo5fuhDhZT3l0MeYgHfsYOn4ZlMzi6/BKgEkRfQDiJQPNY8IUj9JQ68e/OciHX2f\nzgPRkmgWQHuNvC8SxJ0YOJKe6X2FBxv95KpkJQlLrCgjf5rcRqjVFQh2hj0cVij7\n0wIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T11:52:45.249Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-0643f8.example.com": {
+      "domain": "saml-verify-0643f8.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-0643f8.example.com/sso",
+      "entity_id": "https://idp.saml-verify-0643f8.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA46q7Qv3Kcnej5dfsv1s9\nvMyfITHb/g5MjTeQAFdCBIjo6GI3C5CidVUV7xPS1dGt2QhyHHY11vP8KarXxcuQ\nTdt/GdHESgERTLLF4HI1Z1QNvry1TKdYxLbbjrhUFn11KMmhM86Wzti8Kg2SmFi1\npAximPw+fYWg9q4hVsnlAA2F+pIvRO9h9HQQTrt8mYtV5Q4AKnOTzvMgA0hgtMUZ\n3+d1RtX/L5QMjTboLeDWMAR1i75krDnDAu1cem4A8rFLvXsJsfMCZufzCo38mpN8\npdf3V7JAZ6ZovqPYGvNR1pPGUfuXYgafmX/azuw5Y8MOC0XfEBEf/BxCt0y3IBTq\npQIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T12:51:42.216Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-60baa0.example.com": {
+      "domain": "saml-verify-60baa0.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-60baa0.example.com/sso",
+      "entity_id": "https://idp.saml-verify-60baa0.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzvzpcsrNuPHqUlwVRHdJ\n21wLB4ezh4rR7erfGEtS7egh9CxtauHZc30zKapVXXXozCYM0h9xG7LU5CF++zZR\nCjhcKRB7nLkoTxm5hPF28b4bLWmvgfQRHqCuTli3V6bSIy7dDjRchUhb66jLs3B/\ns4lVPi7AWRzFOK/bUDNVsWgIOmTzFSrYlKfn4/w8srXWnxifBczqiZGI6kbGm8oq\nqfduBu6z0c5gmEO7V1TPEsoKiJZrVPpz9SeCsBKF949/ljbe3Zpvk1EX/1ecTp2y\nWkS+bBUlQXAvShozaRybeyXbwAfm2yW2k/jzu67fVpwQKW+pcyKJdGEmRGxE1fHX\nYQIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-11T12:59:59.519Z",
+      "encrypted_client_secret": null
+    }
+  },
   "billingSubscriptions": {}
 }

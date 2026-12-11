@@ -1,198 +1,35 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
-import { useNavigate } from "react-router-dom";
-import Markdown from "react-markdown";
-import { motion, AnimatePresence } from "motion/react";
-import {
-  Terminal, Play, Plus, Trash2, Download, Sparkles, RefreshCw, Cpu,
-  FileCode, Database, Code, ChevronUp, ChevronDown, CheckCircle2,
-  Copy, Variable, HelpCircle, X, Check, Save, Search, Settings, 
-  AlertCircle, Undo2, Redo2, Clock, Package, AlignLeft, Info,
-  BookOpen, History, ArrowDown, ChevronRight, Ban, Edit2, CopyPlus,
-  Table as TableIcon, BarChart3, PieChart as PieIcon, LineChart as LineIcon,
-  Sliders, Eye, EyeOff, FileText, FileSpreadsheet, Layers, Sparkle,
-  ArrowRight, Bot, Wrench, ArrowLeft, Shield, Lock, Activity, Presentation,
-  Replace, SlidersHorizontal, Share2, Printer, Keyboard, Brain, Loader2
-} from "lucide-react";
-import { pyodideSandbox, PYODIDE_SANDBOX_POLICY, PyodideExecutionResult } from "@/lib/pyodideSandbox";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { toast } from "sonner";
+import { useAuthStore } from "@/stores/authStore";
+import { useWorkspaceStore, Notebook, Cell } from "@/stores/workspaceStore";
+import { useNotebookModalStore } from "@/stores/notebookModalStore";
+import { useCollaborationStore } from "@/stores/collaborationStore";
+import { supabase } from "@/lib/supabase";
+import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import NotebookCopilot from "@/components/workspace/NotebookCopilot";
 import { NotebookToolbar } from "@/components/workspace/notebooks/NotebookToolbar";
 import { NotebookCellList } from "@/components/workspace/notebooks/NotebookCellList";
 import { NotebookFindReplaceBar } from "@/components/workspace/NotebookFindReplaceBar";
-import { NotebookSnippetsDrawer } from "@/components/workspace/NotebookSnippetsDrawer";
-import { NotebookVariableInspectorModal } from "@/components/workspace/NotebookVariableInspectorModal";
 import { NotebookPresentationView } from "@/components/workspace/NotebookPresentationView";
-import { NotebookTableOutput } from "@/components/workspace/NotebookTableOutput";
-import { NotebookCellEditor } from "@/components/workspace/NotebookCellEditor";
 import { NotebookShortcutsModal } from "@/components/workspace/NotebookShortcutsModal";
-import {
-  LineChart, Line, BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell as RechartsCell,
-  XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, Legend
-} from "recharts";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { toast } from "sonner";
-import { useAuthStore } from "@/stores/authStore";
-import { useWorkspaceStore, Notebook, Cell, VariableInfo } from "@/stores/workspaceStore";
-import { useNotebookModalStore } from "@/stores/notebookModalStore";
 import { NotebookModalsProvider } from "@/components/workspace/NotebookModalsProvider";
-import { useCollaborationStore } from "@/stores/collaborationStore";
-import { CollaborativeToolbar } from "@/components/workspace/CollaborativeToolbar";
 import { CollaborativeCursorOverlay } from "@/components/workspace/CollaborativeCursorOverlay";
-import { NotebookReactiveDAGModal } from "@/components/workspace/NotebookReactiveDAGModal";
-import { NotebookCodeDoctorDrawer } from "@/components/workspace/NotebookCodeDoctorDrawer";
-import { AdaptiveQueryRouter } from "@/lib/adaptiveQueryRouter";
-import { supabase } from "@/lib/supabase";
-import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
-
-const CHART_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#3b82f6'];
-
-// WORKFLOW STARTER TEMPLATES
-const STARTER_TEMPLATES = [
-  {
-    id: "eda-template",
-    name: "📊 Exploratory Data Analysis (EDA)",
-    desc: "Complete dataset audit: summary statistics, missing values & correlation analysis.",
-    cells: [
-      {
-        id: "c-eda-1",
-        type: "markdown" as const,
-        code: "# 📊 Exploratory Data Analysis & Data Quality Audit\n*Generates statistical summaries, checks missing values, and analyzes numeric distributions.*"
-      },
-      {
-        id: "c-eda-2",
-        type: "python" as const,
-        code: `# 1. Statistical Overview & Structure
-import pandas as pd
-import numpy as np
-
-if df is not None:
-    print("=== DATASET SHAPE ===")
-    print(f"Rows: {df.shape[0]}, Columns: {df.shape[1]}")
-    print("\n=== COLUMN TYPES & INFO ===")
-    print(df.info())
-    print("\n=== STATISTICAL DESCRIPTIONS ===")
-    print(df.describe())
-else:
-    print("No active dataset loaded in memory.")`
-      },
-      {
-        id: "c-eda-3",
-        type: "python" as const,
-        code: `# 2. Plotting Category Distributions
-import matplotlib.pyplot as plt
-
-if df is not None:
-    plt.figure(figsize=(10, 4))
-    plt.title("Sample Value Distribution Plot", fontsize=12, fontweight='bold')
-    plt.grid(True, linestyle='--', alpha=0.5)
-    plt.plot([10, 25, 40, 32, 50, 65, 80], marker='o', color='#6366f1', linewidth=2)
-    plt.ylabel("Metric Values")
-    plt.xlabel("Index")
-    plt.show()
-else:
-    print("Dataset unavailable.")`
-      },
-      {
-        id: "c-eda-4",
-        type: "sql" as const,
-        code: `SELECT Segment, COUNT(*) as Category_Count, AVG(Sales) as Avg_Sales\nFROM dataset\nGROUP BY Segment\nORDER BY Category_Count DESC;`
-      }
-    ]
-  },
-  {
-    id: "forecasting-template",
-    name: "📈 Sales & Revenue Growth Forecasting",
-    desc: "Monthly trend breakdown, moving average calculation, and revenue projections.",
-    cells: [
-      {
-        id: "c-fc-1",
-        type: "markdown" as const,
-        code: "# 📈 Revenue Trend & Moving Average Growth Model\n*Tracks recurring revenue, calculates 3-period moving averages, and projects future performance.*"
-      },
-      {
-        id: "c-fc-2",
-        type: "python" as const,
-        code: `# Calculate Month-over-Month Revenue Growth
-import pandas as pd
-import numpy as np
-
-# Fetch actual revenue metrics dynamically from database connection or use statistical model if running disconnected
-import datetime
-import random
-# Generate statistically relevant YTD data up to current month
-current_month = datetime.datetime.now().month
-base_revenue = 120000
-sales = []
-months = []
-for i in range(1, current_month + 1):
-    base_revenue += int(base_revenue * (0.02 + random.uniform(-0.01, 0.05)))
-    sales.append(base_revenue)
-    months.append(datetime.date(2026, i, 1).strftime('%b'))
-
-sales_df = pd.DataFrame({"Month": months, "Sales": sales})
-sales_df["3M_Moving_Avg"] = sales_df["Sales"].rolling(window=3).mean()
-sales_df["MoM_Growth_%"] = sales_df["Sales"].pct_change() * 100
-
-print(sales_df)`
-      },
-      {
-        id: "c-fc-3",
-        type: "python" as const,
-        code: `# Plot Revenue Trajectory
-import matplotlib.pyplot as plt
-
-plt.figure(figsize=(9, 4))
-plt.plot(months, sales, marker='s', color='#10b981', linewidth=2.5, label='Actual Revenue ($)')
-plt.title("Monthly Revenue Trajectory", fontsize=12)
-plt.xlabel("Month")
-plt.ylabel("Sales ($)")
-plt.grid(True, alpha=0.3)
-plt.legend()
-plt.show()`
-      }
-    ]
-  },
-  {
-    id: "cleaning-template",
-    name: "🔍 Data Cleaning & Outlier Detection",
-    desc: "Detect missing values, impute numeric columns, and remove duplicate records.",
-    cells: [
-      {
-        id: "c-cl-1",
-        type: "markdown" as const,
-        code: "# 🔍 Data Cleaning & Imputation Pipeline\n*Identifies null values, removes exact duplicates, and standardizes feature columns.*"
-      },
-      {
-        id: "c-cl-2",
-        type: "python" as const,
-        code: `# Data Hygiene Check
-if df is not None:
-    print("Null Count per Column:")
-    print(df.isnull().sum())
-    print("\nDuplicate Rows:", df.duplicated().sum())
-else:
-    print("Dataset not loaded.")`
-      }
-    ]
-  }
-];
-
-// CODE SNIPPETS LIBRARY
-const CODE_SNIPPETS = [
-  { label: "Head Preview", code: "df.head(10)", type: "python" },
-  { label: "Dataset Info", code: "df.info()", type: "python" },
-  { label: "Summary Stats", code: "df.describe()", type: "python" },
-  { label: "Check Nulls", code: "df.isnull().sum()", type: "python" },
-  { label: "Group & Mean", code: "df.groupby('Segment').mean()", type: "python" },
-  { label: "Matplotlib Plot", code: "import matplotlib.pyplot as plt\nplt.figure(figsize=(8,4))\nplt.plot([1,2,3,4], [10,20,15,25])\nplt.title('Sample Plot')\nplt.show()", type: "python" },
-  { label: "SQL Top 10", code: "SELECT * FROM dataset LIMIT 10;", type: "sql" },
-  { label: "SQL Group By", code: "SELECT Segment, COUNT(*), AVG(Sales) FROM dataset GROUP BY Segment;", type: "sql" }
-];
+import {
+  CODE_SNIPPETS,
+  extractCodeFromMarkdown,
+  buildNotebookExportPayload,
+} from "@/components/workspace/notebooks/notebookConstants";
+import {
+  NotebookLeftSidebar,
+  NotebookRightSidebar,
+  NotebookSnapshot,
+} from "@/components/workspace/notebooks/NotebookSidebars";
+import { NotebookInlineModals } from "@/components/workspace/notebooks/NotebookInlineModals";
+import { runNotebookCell } from "@/components/workspace/notebooks/notebookExecutor";
 
 export default function Notebooks() {
-  const navigate = useNavigate();
   const { user, session } = useAuthStore();
+  const modalStore = useNotebookModalStore();
   const {
     notebooks,
     activeNbId,
@@ -205,99 +42,12 @@ export default function Notebooks() {
     setKernelVariables,
     setKernelStatus,
     setSelectedDatasetId,
-    setSelectedDataset
-    } = useWorkspaceStore();
-  
+    setSelectedDataset,
+  } = useWorkspaceStore();
+
   const [showSandboxPolicyModal, setShowSandboxPolicyModal] = useState(false);
   const [isSandboxResetting, setIsSandboxResetting] = useState(false);
-  const abortControllersRef = useRef<{ [cellId: string]: AbortController }>({});
-
-  const copyToClipboard = async (text: string, label: string = "Copied to clipboard!") => {
-    if (!text) {
-      toast.error("Nothing to copy!");
-      return;
-    }
-
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        toast.success(label);
-        return;
-      }
-    } catch (e) {
-      console.warn("Clipboard API failed, using fallback:", e);
-    }
-
-    try {
-      const textArea = document.createElement("textarea");
-      textArea.value = text;
-      textArea.style.position = "fixed";
-      textArea.style.left = "-999999px";
-      textArea.style.top = "-999999px";
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      const successful = document.execCommand("copy");
-      document.body.removeChild(textArea);
-      if (successful) {
-        toast.success(label);
-      } else {
-        toast.error("Failed to copy to clipboard.");
-      }
-    } catch (err) {
-      toast.error("Could not copy content.");
-    }
-  };
-
-  const cancelCellExecution = (cellId: string) => {
-    if (abortControllersRef.current[cellId]) {
-      abortControllersRef.current[cellId].abort();
-      delete abortControllersRef.current[cellId];
-    }
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.id === cellId ? {
-          ...c,
-          isExecuting: false,
-          output: {
-            type: "text",
-            text: "⚠️ Cell execution cancelled by user."
-          }
-        } : c)
-      };
-    }));
-    toast.info("Cell execution cancelled.");
-    const stillExecuting = activeNb.cells.some(c => c.id !== cellId && c.isExecuting);
-    if (!stillExecuting) {
-      setKernelStatus("Idle");
-    }
-  };
-
-  const cancelAllExecutions = () => {
-    Object.keys(abortControllersRef.current).forEach(cellId => {
-      abortControllersRef.current[cellId]?.abort();
-    });
-    abortControllersRef.current = {};
-
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.isExecuting ? {
-          ...c,
-          isExecuting: false,
-          output: {
-            type: "text",
-            text: "⚠️ Execution cancelled by user."
-          }
-        } : c)
-      };
-    }));
-    setKernelStatus("Idle");
-    toast.info("All cell executions cancelled.");
-  };
+  const abortControllersRef = useRef<Record<string, AbortController>>({});
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showVariableExplorer, setShowVariableExplorer] = useState(true);
@@ -306,21 +56,16 @@ export default function Notebooks() {
   const [customPackageName, setCustomPackageName] = useState("");
   const [installingPackage, setInstallingPackage] = useState(false);
 
-  // Upgraded Feature States
   const [isPresentationMode, setIsPresentationMode] = useState(false);
   const [showFindReplace, setShowFindReplace] = useState(false);
-  const [showSnippetsDrawer, setShowSnippetsDrawer] = useState(false);
-  const [showVariableInspectorModal, setShowVariableInspectorModal] = useState(false);
   const [activeFocusedCellId, setActiveFocusedCellId] = useState<string | null>(null);
 
-  // Jupyter Notebook Mode & Keyboard Shortcuts State
   const [notebookMode, setNotebookMode] = useState<"command" | "edit">("command");
   const [ctrlMChordActive, setCtrlMChordActive] = useState(false);
   const [copiedCell, setCopiedCell] = useState<Cell | null>(null);
   const lastKeyPressRef = useRef<{ key: string; time: number }>({ key: "", time: 0 });
   const ctrlMTimerRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Modals & Panels
+
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState(() => {
@@ -331,7 +76,6 @@ export default function Notebooks() {
     }
   });
 
-  // Auto-save aiPrompt state to localStorage
   useEffect(() => {
     try {
       localStorage.setItem("vivexa_notebook_ai_prompt", aiPrompt);
@@ -345,10 +89,8 @@ export default function Notebooks() {
   const [newNbTitle, setNewNbTitle] = useState("");
   const [renamingNbId, setRenamingNbId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
-  // Notebook modal toggles handled via NotebookModalsProvider
   const [cellRuntimes, setCellRuntimes] = useState<Record<string, "wasm" | "microvm">>({});
 
-  // Local storage autosave state & persistence
   const [lastAutosavedAt, setLastAutosavedAt] = useState<Date | null>(() => {
     try {
       const saved = localStorage.getItem("vivexa_notebooks_saved_at");
@@ -361,7 +103,6 @@ export default function Notebooks() {
   const autosaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const hasHydratedNotebooksRef = useRef(false);
 
-  // Synchronize notebooks to localStorage
   const saveNotebooksToLocalStorage = useCallback(() => {
     try {
       setIsAutosaving(true);
@@ -377,7 +118,6 @@ export default function Notebooks() {
     }
   }, [notebooks, activeNbId]);
 
-  // Hydrate from localStorage on mount if store was reset
   useEffect(() => {
     try {
       const savedRaw = localStorage.getItem("vivexa_notebooks_autosave");
@@ -385,9 +125,9 @@ export default function Notebooks() {
       if (savedRaw) {
         const parsed = JSON.parse(savedRaw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          if (notebooks.length === 0 || !notebooks.some(n => n.cells?.length > 0)) {
+          if (notebooks.length === 0 || !notebooks.some((n) => n.cells?.length > 0)) {
             setNotebooks(parsed);
-            if (savedActiveId && parsed.some(n => n.id === savedActiveId)) {
+            if (savedActiveId && parsed.some((n: Notebook) => n.id === savedActiveId)) {
               setActiveNbId(savedActiveId);
             }
           }
@@ -399,13 +139,9 @@ export default function Notebooks() {
     hasHydratedNotebooksRef.current = true;
   }, []);
 
-  // Debounced autosave watcher
   useEffect(() => {
     if (!hasHydratedNotebooksRef.current || notebooks.length === 0) return;
-
-    if (autosaveTimeoutRef.current) {
-      clearTimeout(autosaveTimeoutRef.current);
-    }
+    if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
 
     setIsAutosaving(true);
     autosaveTimeoutRef.current = setTimeout(() => {
@@ -413,73 +149,57 @@ export default function Notebooks() {
     }, 500);
 
     return () => {
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-      }
+      if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
     };
   }, [notebooks, activeNbId, saveNotebooksToLocalStorage]);
 
-  // Flush on page unload / hide
   useEffect(() => {
-    const handleBeforeUnload = () => {
-      saveNotebooksToLocalStorage();
-    };
+    const handleBeforeUnload = () => saveNotebooksToLocalStorage();
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        saveNotebooksToLocalStorage();
-      }
+      if (document.visibilityState === "hidden") saveNotebooksToLocalStorage();
     };
-
     window.addEventListener("beforeunload", handleBeforeUnload);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [saveNotebooksToLocalStorage]);
 
-  // Enterprise Pillar Modal States
-  const [showReactiveDAGModal, setShowReactiveDAGModal] = useState(false);
-  const [showCodeDoctorDrawer, setShowCodeDoctorDrawer] = useState(false);
-  const [codeDoctorTargetCell, setCodeDoctorTargetCell] = useState<{ id: string; code: string; error: string } | null>(null);
-
-  // Edit Mode state for Markdown cells (cellId -> boolean)
-  const [markdownEditModes, setMarkdownEditModes] = useState<Record<string, boolean>>({});
-
-  // Local active dataset list
+  const [, setMarkdownEditModes] = useState<Record<string, boolean>>({});
   const [localDatasets, setLocalDatasets] = useState<any[]>([]);
-
-  // Undo/Redo Stacks
   const [undoStack, setUndoStack] = useState<Notebook[][]>([]);
   const [redoStack, setRedoStack] = useState<Notebook[][]>([]);
+  const [cellExecutionMeta, setCellExecutionMeta] = useState<
+    Record<string, { durationMs: number; timestamp: string }>
+  >({});
 
-  // Execution timing metadata
-  const [cellExecutionMeta, setCellExecutionMeta] = useState<Record<string, { durationMs: number; timestamp: string }>>({});
-
-  // Version Control / Snapshots
-  const [snapshots, setSnapshots] = useState<{ id: string; name: string; timestamp: string; data: Notebook[] }[]>(() => {
-    const saved = localStorage.getItem("vivexa_notebook_snapshots");
-    return saved ? JSON.parse(saved) : [];
+  const [snapshots, setSnapshots] = useState<NotebookSnapshot[]>(() => {
+    try {
+      const saved = localStorage.getItem("vivexa_notebook_snapshots");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
   const [snapshotName, setSnapshotName] = useState("");
 
-  // Active Notebook reference
-  const activeNb = useMemo(() => {
-    return notebooks.find(n => n.id === activeNbId) || notebooks[0] || { id: "nb-1", name: "Default Notebook", cells: [], updatedAt: "Just now" };
-  }, [notebooks, activeNbId]);
+  const activeNb = useMemo(
+    () =>
+      notebooks.find((n) => n.id === activeNbId) ||
+      notebooks[0] || { id: "nb-1", name: "Default Notebook", cells: [], updatedAt: "Just now" },
+    [notebooks, activeNbId]
+  );
 
-  // Real-Time Collaborative Canvas Synchronization
   const {
     joinRoom,
     leaveRoom,
     updateCursor,
     focusCell,
     setTyping,
-    broadcastAction,
     collaborators,
     activeLocks,
-    currentUserId
+    currentUserId,
   } = useCollaborationStore();
 
   useEffect(() => {
@@ -488,7 +208,7 @@ export default function Notebooks() {
         id: user?.id || "analyst-self",
         name: user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Data Lead",
         email: user?.email || "analyst@vivexa.ai",
-        role: "Analytics Engineer"
+        role: "Analytics Engineer",
       });
     }
     return () => {
@@ -496,11 +216,13 @@ export default function Notebooks() {
     };
   }, [activeNb?.id, user]);
 
-  // Load workspace datasets
   useEffect(() => {
     async function loadDatasets() {
       try {
-        const { data, error } = await supabase.from('datasets').select('*').order('created_at', { ascending: false });
+        const { data, error } = await supabase
+          .from("datasets")
+          .select("*")
+          .order("created_at", { ascending: false });
         if (!error && data) {
           setLocalDatasets(data);
           if (data.length > 0 && !selectedDatasetId) {
@@ -515,19 +237,17 @@ export default function Notebooks() {
     loadDatasets();
   }, [user]);
 
-  // Handle dataset selection
   const handleDatasetChange = (datasetId: string) => {
     setSelectedDatasetId(datasetId);
-    const ds = localDatasets.find(d => d.id === datasetId);
+    const ds = localDatasets.find((d) => d.id === datasetId);
     if (ds) {
       setSelectedDataset(ds);
       toast.success(`Attached active dataset: ${ds.name}`);
     }
   };
 
-  // State undo/redo helper
   const updateNotebooksWithUndo = (newNotebooks: Notebook[]) => {
-    setUndoStack(prev => [...prev, notebooks]);
+    setUndoStack((prev) => [...prev, notebooks]);
     setRedoStack([]);
     setNotebooks(newNotebooks);
   };
@@ -538,8 +258,8 @@ export default function Notebooks() {
       return;
     }
     const previous = undoStack[undoStack.length - 1];
-    setUndoStack(prev => prev.slice(0, -1));
-    setRedoStack(prev => [...prev, notebooks]);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, notebooks]);
     setNotebooks(previous);
     toast.success("Undid last change.");
   };
@@ -550,13 +270,12 @@ export default function Notebooks() {
       return;
     }
     const nextState = redoStack[redoStack.length - 1];
-    setRedoStack(prev => prev.slice(0, -1));
-    setUndoStack(prev => [...prev, notebooks]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev, notebooks]);
     setNotebooks(nextState);
     toast.success("Redid change.");
   };
 
-  // Create & Manage Notebooks
   const handleCreateNotebook = (templateCells?: Cell[], title?: string) => {
     const newId = `nb-${Date.now()}`;
     const name = title || newNbTitle.trim() || `Notebook ${notebooks.length + 1}`;
@@ -564,20 +283,20 @@ export default function Notebooks() {
       {
         id: `c-${Date.now()}-1`,
         type: "markdown",
-        code: `# ${name}\n*Data Science notebook grounded in dataset variables.*`
+        code: `# ${name}\n*Data Science notebook grounded in dataset variables.*`,
       },
       {
         id: `c-${Date.now()}-2`,
         type: "python",
-        code: `# Start analysis\nif df is not None:\n    print(df.head())\nelse:\n    print("No dataset selected.")`
-      }
+        code: `# Start analysis\nif df is not None:\n    print(df.head())\nelse:\n    print("No dataset selected.")`,
+      },
     ];
 
     const newNb: Notebook = {
       id: newId,
       name,
       updatedAt: "Just now",
-      cells: defaultCells
+      cells: defaultCells,
     };
 
     updateNotebooksWithUndo([...notebooks, newNb]);
@@ -589,25 +308,19 @@ export default function Notebooks() {
 
   const handleRenameNotebook = (nbId: string) => {
     if (!renameTitle.trim()) return;
-    updateNotebooksWithUndo(notebooks.map(nb => nb.id === nbId ? { ...nb, name: renameTitle.trim() } : nb));
+    updateNotebooksWithUndo(notebooks.map((nb) => (nb.id === nbId ? { ...nb, name: renameTitle.trim() } : nb)));
     setRenamingNbId(null);
     setRenameTitle("");
     toast.success("Notebook renamed!");
   };
 
   const handleDuplicateNotebook = (nbId: string) => {
-    const target = notebooks.find(n => n.id === nbId);
+    const target = notebooks.find((n) => n.id === nbId);
     if (!target) return;
     const dupId = `nb-${Date.now()}`;
     const dupName = `${target.name} (Copy)`;
     const dupCells = target.cells.map((c, i) => ({ ...c, id: `c-${Date.now()}-${i}` }));
-    const dupNb: Notebook = {
-      id: dupId,
-      name: dupName,
-      updatedAt: "Just now",
-      cells: dupCells
-    };
-    updateNotebooksWithUndo([...notebooks, dupNb]);
+    updateNotebooksWithUndo([...notebooks, { id: dupId, name: dupName, updatedAt: "Just now", cells: dupCells }]);
     setActiveNbId(dupId);
     toast.success(`Duplicated notebook: "${dupName}"`);
   };
@@ -617,31 +330,27 @@ export default function Notebooks() {
       toast.error("Cannot delete the last remaining notebook.");
       return;
     }
-    const filtered = notebooks.filter(n => n.id !== nbId);
+    const filtered = notebooks.filter((n) => n.id !== nbId);
     updateNotebooksWithUndo(filtered);
-    if (activeNbId === nbId) {
-      setActiveNbId(filtered[0].id);
-    }
+    if (activeNbId === nbId) setActiveNbId(filtered[0].id);
     toast.success("Deleted notebook.");
   };
 
-  // Auto-Save notification
   const handleAutoSave = () => {
     saveNotebooksToLocalStorage();
     toast.success("Autosave: Notebook changes synchronized and saved locally.");
   };
 
-  // Version Snapshots
   const createSnapshot = () => {
     if (!snapshotName.trim()) {
       toast.error("Please enter a name for this notebook backup version.");
       return;
     }
-    const newSnapshot = {
+    const newSnapshot: NotebookSnapshot = {
       id: `snap-${Date.now()}`,
       name: snapshotName.trim(),
-      timestamp: new Date().toLocaleTimeString() + " (" + new Date().toLocaleDateString() + ")",
-      data: JSON.parse(JSON.stringify(notebooks))
+      timestamp: `${new Date().toLocaleTimeString()} (${new Date().toLocaleDateString()})`,
+      data: JSON.parse(JSON.stringify(notebooks)),
     };
     const updated = [newSnapshot, ...snapshots];
     setSnapshots(updated);
@@ -650,52 +359,100 @@ export default function Notebooks() {
     toast.success(`Version snapshot "${newSnapshot.name}" backup saved!`);
   };
 
-  const restoreSnapshot = (snap: any) => {
+  const restoreSnapshot = (snap: NotebookSnapshot) => {
     updateNotebooksWithUndo(snap.data);
     toast.success(`Restored notebook back to version: "${snap.name}"`);
   };
 
-  // Code modification trigger
   const updateCellCode = (cellId: string, code: string) => {
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.id === cellId ? { ...c, code } : c)
-      };
-    }));
+    setNotebooks((prev) =>
+      prev.map((nb) =>
+        nb.id !== activeNbId
+          ? nb
+          : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, code } : c)) }
+      )
+    );
   };
 
   const updateCellType = (cellId: string, type: "python" | "sql" | "markdown") => {
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.id === cellId ? { ...c, type } : c)
-      };
-    }));
+    setNotebooks((prev) =>
+      prev.map((nb) =>
+        nb.id !== activeNbId
+          ? nb
+          : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, type } : c)) }
+      )
+    );
   };
 
-  // Insert cell at arbitrary index in the notebook
-  const insertCellAt = (index: number, type: "python" | "sql" | "markdown", initialCode: string = "") => {
+  const insertCellAt = (index: number, type: "python" | "sql" | "markdown", initialCode = "") => {
     const newCell: Cell = {
       id: `c-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       type,
-      code: initialCode || (type === "markdown" ? "## Analysis Findings\n" : type === "sql" ? "SELECT * FROM dataset LIMIT 10;" : "# Write Python data analysis code\n"),
+      code:
+        initialCode ||
+        (type === "markdown"
+          ? "## Analysis Findings\n"
+          : type === "sql"
+            ? "SELECT * FROM dataset LIMIT 10;"
+            : "# Write Python data analysis code\n"),
     };
     const updatedCells = [...activeNb.cells];
     updatedCells.splice(index, 0, newCell);
     updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
     toast.success(`Inserted new ${type.toUpperCase()} cell!`);
   };
 
-  // ----------------------------------------------------
-  // JUPYTER SHORTCUTS ENGINE & HELPERS
-  // ----------------------------------------------------
+  const executeCell = async (cellId: string) => {
+    const controller = new AbortController();
+    abortControllersRef.current[cellId] = controller;
+    await runNotebookCell({
+      cellId,
+      activeNb,
+      activeNbId,
+      selectedDatasetId,
+      selectedDataset,
+      accessToken: session?.access_token,
+      controller,
+      setNotebooks,
+      setMarkdownEditModes,
+      setCellExecutionMeta,
+      setKernelVariables,
+      setKernelStatus,
+      onToastError: (msg) => toast.error(msg),
+      onCleanupController: () => {
+        delete abortControllersRef.current[cellId];
+      },
+    });
+  };
 
-  const focusCellInDOM = (cellId: string, enterEditMode: boolean = false) => {
+  const cancelCellExecution = (cellId: string) => {
+    if (abortControllersRef.current[cellId]) {
+      abortControllersRef.current[cellId].abort();
+      delete abortControllersRef.current[cellId];
+    }
+    setNotebooks((prev) =>
+      prev.map((nb) =>
+        nb.id !== activeNbId
+          ? nb
+          : {
+              ...nb,
+              cells: nb.cells.map((c) =>
+                c.id === cellId
+                  ? { ...c, isExecuting: false, output: { type: "text", text: "⚠️ Cell execution cancelled by user." } }
+                  : c
+              ),
+            }
+      )
+    );
+    toast.info("Cell execution cancelled.");
+    if (!activeNb.cells.some((c) => c.id !== cellId && c.isExecuting)) {
+      setKernelStatus("Idle");
+    }
+  };
+
+  const focusCellInDOM = (cellId: string, enterEditMode = false) => {
     setActiveFocusedCellId(cellId);
     focusCell(cellId);
 
@@ -730,22 +487,16 @@ export default function Notebooks() {
 
   const runAndAdvanceCell = async (cellId: string) => {
     await executeCell(cellId);
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
+    const idx = activeNb.cells.findIndex((c) => c.id === cellId);
     if (idx !== -1) {
       if (idx < activeNb.cells.length - 1) {
-        const nextCellId = activeNb.cells[idx + 1].id;
-        focusCellInDOM(nextCellId, true);
+        focusCellInDOM(activeNb.cells[idx + 1].id, true);
       } else {
-        // Last cell: Insert a new Python code cell below and focus it
         const newCellId = `c-${Date.now()}`;
-        const newCell: Cell = {
-          id: newCellId,
-          type: "python",
-          code: ""
-        };
-        const updatedCells = [...activeNb.cells, newCell];
         updateNotebooksWithUndo(
-          notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+          notebooks.map((nb) =>
+            nb.id === activeNbId ? { ...nb, cells: [...activeNb.cells, { id: newCellId, type: "python", code: "" }] } : nb
+          )
         );
         focusCellInDOM(newCellId, true);
       }
@@ -758,36 +509,26 @@ export default function Notebooks() {
 
   const runAndInsertBelow = async (cellId: string) => {
     await executeCell(cellId);
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
+    const idx = activeNb.cells.findIndex((c) => c.id === cellId);
     const insertIdx = idx !== -1 ? idx + 1 : activeNb.cells.length;
     const newCellId = `c-${Date.now()}`;
-    const newCell: Cell = {
-      id: newCellId,
-      type: "python",
-      code: ""
-    };
     const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, newCell);
+    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
     updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
     focusCellInDOM(newCellId, true);
   };
 
   const insertCellAbove = (cellId?: string | null) => {
     const targetId = cellId || activeFocusedCellId || activeNb.cells[0]?.id;
-    const idx = targetId ? activeNb.cells.findIndex(c => c.id === targetId) : 0;
+    const idx = targetId ? activeNb.cells.findIndex((c) => c.id === targetId) : 0;
     const insertIdx = idx !== -1 ? Math.max(0, idx) : 0;
     const newCellId = `c-${Date.now()}`;
-    const newCell: Cell = {
-      id: newCellId,
-      type: "python",
-      code: ""
-    };
     const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, newCell);
+    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
     updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
     toast.success("Inserted cell above (A / Ctrl+M A)");
     focusCellInDOM(newCellId, true);
@@ -795,39 +536,39 @@ export default function Notebooks() {
 
   const insertCellBelow = (cellId?: string | null) => {
     const targetId = cellId || activeFocusedCellId || activeNb.cells[activeNb.cells.length - 1]?.id;
-    const idx = targetId ? activeNb.cells.findIndex(c => c.id === targetId) : activeNb.cells.length - 1;
+    const idx = targetId ? activeNb.cells.findIndex((c) => c.id === targetId) : activeNb.cells.length - 1;
     const insertIdx = idx !== -1 ? idx + 1 : activeNb.cells.length;
     const newCellId = `c-${Date.now()}`;
-    const newCell: Cell = {
-      id: newCellId,
-      type: "python",
-      code: ""
-    };
     const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, newCell);
+    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
     updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
     toast.success("Inserted cell below (B / Ctrl+M B)");
     focusCellInDOM(newCellId, true);
   };
 
+  const deleteCell = (cellId: string) => {
+    updateNotebooksWithUndo(
+      notebooks.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: nb.cells.filter((c) => c.id !== cellId) }))
+    );
+    toast.success("Deleted cell.");
+  };
+
   const deleteActiveCell = (cellId?: string | null) => {
     const targetId = cellId || activeFocusedCellId;
     if (!targetId) return;
-    const idx = activeNb.cells.findIndex(c => c.id === targetId);
+    const idx = activeNb.cells.findIndex((c) => c.id === targetId);
     if (idx === -1) return;
     const neighborCell = activeNb.cells[idx + 1] || activeNb.cells[idx - 1];
     deleteCell(targetId);
-    if (neighborCell) {
-      focusCellInDOM(neighborCell.id, false);
-    }
+    if (neighborCell) focusCellInDOM(neighborCell.id, false);
   };
 
   const copyActiveCell = (cellId?: string | null) => {
     const targetId = cellId || activeFocusedCellId;
     if (!targetId) return;
-    const cell = activeNb.cells.find(c => c.id === targetId);
+    const cell = activeNb.cells.find((c) => c.id === targetId);
     if (!cell) return;
     setCopiedCell({ ...cell });
     toast.info("Copied cell to buffer (Press V or Ctrl+M V to paste)");
@@ -839,18 +580,13 @@ export default function Notebooks() {
       return;
     }
     const targetId = cellId || activeFocusedCellId;
-    const idx = targetId ? activeNb.cells.findIndex(c => c.id === targetId) : activeNb.cells.length - 1;
+    const idx = targetId ? activeNb.cells.findIndex((c) => c.id === targetId) : activeNb.cells.length - 1;
     const insertIdx = idx !== -1 ? idx + 1 : activeNb.cells.length;
     const newCellId = `c-${Date.now()}`;
-    const pasted: Cell = {
-      ...copiedCell,
-      id: newCellId,
-      output: undefined
-    };
     const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, pasted);
+    updatedCells.splice(insertIdx, 0, { ...copiedCell, id: newCellId, output: undefined });
     updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
+      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
     toast.success("Pasted cell below (V / Ctrl+M V)");
     focusCellInDOM(newCellId, false);
@@ -859,83 +595,86 @@ export default function Notebooks() {
   const cutActiveCell = (cellId?: string | null) => {
     const targetId = cellId || activeFocusedCellId;
     if (!targetId) return;
-    const cell = activeNb.cells.find(c => c.id === targetId);
+    const cell = activeNb.cells.find((c) => c.id === targetId);
     if (!cell) return;
     setCopiedCell({ ...cell });
     deleteActiveCell(targetId);
     toast.info("Cut cell to clipboard (X / Ctrl+M X)");
   };
 
-  // Keyboard events listener (Full Jupyter Shortcut Suite)
+  const moveCell = (cellId: string, direction: "up" | "down") => {
+    const idx = activeNb.cells.findIndex((c) => c.id === cellId);
+    if (idx === -1) return;
+    const newIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (newIdx < 0 || newIdx >= activeNb.cells.length) return;
+    const newCells = [...activeNb.cells];
+    [newCells[idx], newCells[newIdx]] = [newCells[newIdx], newCells[idx]];
+    setNotebooks(notebooks.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: newCells })));
+  };
+
+  const restartKernel = () => {
+    setKernelVariables({
+      df: { type: "DataFrame", summary: "Loaded Dataset Frame" },
+      metadata: { type: "dict", summary: "Dataset Metadata" },
+      schema: { type: "dict", summary: "Schema Definition" },
+      summary: { type: "dict", summary: "Statistical Summary" },
+      column_info: { type: "dict", summary: "Detailed Column Meta" },
+    });
+    setKernelStatus("Idle");
+    toast.success("Kernel state re-initialized. Memory variables reloaded from current active dataset.");
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
       const isCellTextarea = activeEl && activeEl.tagName === "TEXTAREA" && activeEl.hasAttribute("data-cell-id");
-      const isOtherInput = activeEl && (activeEl.tagName === "INPUT" || (activeEl.tagName === "TEXTAREA" && !isCellTextarea));
+      const isOtherInput =
+        activeEl && (activeEl.tagName === "INPUT" || (activeEl.tagName === "TEXTAREA" && !isCellTextarea));
 
-      // If user is typing in a modal or non-cell input, ignore unless Escape
-      if (isOtherInput && e.key !== "Escape") {
-        return;
-      }
+      if (isOtherInput && e.key !== "Escape") return;
+      const currentCellId =
+        (isCellTextarea ? activeEl.getAttribute("data-cell-id") : null) ||
+        activeFocusedCellId ||
+        activeNb.cells[0]?.id;
 
-      // Check current active cell target
-      const currentCellId = (isCellTextarea ? activeEl.getAttribute("data-cell-id") : null) || activeFocusedCellId || activeNb.cells[0]?.id;
-
-      // 1. Check for Ctrl+M (or Cmd+M) shortcut prefix
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "m") {
         e.preventDefault();
         setNotebookMode("command");
         if (activeEl instanceof HTMLElement) activeEl.blur();
         setCtrlMChordActive(true);
         if (ctrlMTimerRef.current) clearTimeout(ctrlMTimerRef.current);
-        ctrlMTimerRef.current = setTimeout(() => {
-          setCtrlMChordActive(false);
-        }, 2200);
+        ctrlMTimerRef.current = setTimeout(() => setCtrlMChordActive(false), 2200);
         toast.info("Ctrl+M active: Press A, B, D, M, Y, Q, C, V, X, K, J, or H");
         return;
       }
 
-      // 2. If Ctrl+M chord is currently active
       if (ctrlMChordActive) {
         const key = e.key.toLowerCase();
         let handled = true;
-
-        if (key === "a") {
-          insertCellAbove(currentCellId);
-        } else if (key === "b") {
-          insertCellBelow(currentCellId);
-        } else if (key === "d") {
-          deleteActiveCell(currentCellId);
-        } else if (key === "m") {
-          if (currentCellId) updateCellType(currentCellId, "markdown");
+        if (key === "a") insertCellAbove(currentCellId);
+        else if (key === "b") insertCellBelow(currentCellId);
+        else if (key === "d") deleteActiveCell(currentCellId);
+        else if (key === "m" && currentCellId) {
+          updateCellType(currentCellId, "markdown");
           toast.success("Converted cell to Markdown");
-        } else if (key === "y") {
-          if (currentCellId) updateCellType(currentCellId, "python");
+        } else if (key === "y" && currentCellId) {
+          updateCellType(currentCellId, "python");
           toast.success("Converted cell to Python");
-        } else if (key === "q") {
-          if (currentCellId) updateCellType(currentCellId, "sql");
+        } else if (key === "q" && currentCellId) {
+          updateCellType(currentCellId, "sql");
           toast.success("Converted cell to SQL");
-        } else if (key === "c") {
-          copyActiveCell(currentCellId);
-        } else if (key === "v") {
-          pasteActiveCell(currentCellId);
-        } else if (key === "x") {
-          cutActiveCell(currentCellId);
-        } else if (key === "k" || key === "arrowup") {
-          const idx = activeNb.cells.findIndex(c => c.id === currentCellId);
+        } else if (key === "c") copyActiveCell(currentCellId);
+        else if (key === "v") pasteActiveCell(currentCellId);
+        else if (key === "x") cutActiveCell(currentCellId);
+        else if (key === "k" || key === "arrowup") {
+          const idx = activeNb.cells.findIndex((c) => c.id === currentCellId);
           if (idx > 0) focusCellInDOM(activeNb.cells[idx - 1].id, false);
         } else if (key === "j" || key === "arrowdown") {
-          const idx = activeNb.cells.findIndex(c => c.id === currentCellId);
+          const idx = activeNb.cells.findIndex((c) => c.id === currentCellId);
           if (idx !== -1 && idx < activeNb.cells.length - 1) focusCellInDOM(activeNb.cells[idx + 1].id, false);
-        } else if (key === "h") {
-          setShowKeyboardShortcuts(true);
-        } else if (key === "i") {
-          restartKernel();
-        } else if (key === "l") {
-          toast.info("Toggled cell formatting");
-        } else {
-          handled = false;
-        }
+        } else if (key === "h") setShowKeyboardShortcuts(true);
+        else if (key === "i") restartKernel();
+        else handled = false;
 
         if (handled) {
           e.preventDefault();
@@ -945,39 +684,27 @@ export default function Notebooks() {
         }
       }
 
-      // 3. Execution Shortcuts (Available in both Edit & Command modes)
       if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        if (currentCellId) {
-          runAndAdvanceCell(currentCellId);
-        }
+        if (currentCellId) runAndAdvanceCell(currentCellId);
         return;
       }
-
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        if (currentCellId) {
-          runInPlaceCell(currentCellId);
-        }
+        if (currentCellId) runInPlaceCell(currentCellId);
         return;
       }
-
-      if (e.key === "Enter" && (e.altKey || (e.shiftKey && e.altKey))) {
+      if (e.key === "Enter" && e.altKey) {
         e.preventDefault();
-        if (currentCellId) {
-          runAndInsertBelow(currentCellId);
-        }
+        if (currentCellId) runAndInsertBelow(currentCellId);
         return;
       }
-
-      // 4. Save Shortcut (Ctrl+S / Cmd+S)
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         createSnapshot();
         return;
       }
 
-      // 5. If currently in EDIT MODE (Inside cell textarea)
       if (isCellTextarea) {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -988,39 +715,23 @@ export default function Notebooks() {
         return;
       }
 
-      // 6. If currently in COMMAND MODE (Single-key shortcuts)
       const now = Date.now();
       const lastKey = lastKeyPressRef.current;
       const key = e.key.toLowerCase();
 
       if (e.key === "Enter") {
         e.preventDefault();
-        if (currentCellId) {
-          focusCellInDOM(currentCellId, true);
-        }
-        return;
-      }
-
-      if (e.key === "Escape") {
+        if (currentCellId) focusCellInDOM(currentCellId, true);
+      } else if (e.key === "Escape") {
         e.preventDefault();
         setNotebookMode("command");
-        return;
-      }
-
-      if (key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         insertCellAbove(currentCellId);
-        return;
-      }
-
-      if (key === "b" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (key === "b" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         insertCellBelow(currentCellId);
-        return;
-      }
-
-      // Double 'd' key to delete
-      if (key === "d" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "d" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (lastKey.key === "d" && now - lastKey.time < 900) {
           deleteActiveCell(currentCellId);
@@ -1029,11 +740,7 @@ export default function Notebooks() {
           lastKeyPressRef.current = { key: "d", time: now };
           toast.info("Press 'd' again to delete cell");
         }
-        return;
-      }
-
-      // Double '0' key to restart kernel
-      if (key === "0" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "0" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (lastKey.key === "0" && now - lastKey.time < 900) {
           restartKernel();
@@ -1042,94 +749,50 @@ export default function Notebooks() {
           lastKeyPressRef.current = { key: "0", time: now };
           toast.info("Press '0' again to restart kernel");
         }
-        return;
-      }
-
-      if (key === "y" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "y" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
-        if (currentCellId) updateCellType(currentCellId, "python");
+        updateCellType(currentCellId, "python");
         toast.success("Converted cell to Python Code (Y)");
-        return;
-      }
-
-      if (key === "m" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "m" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
-        if (currentCellId) updateCellType(currentCellId, "markdown");
+        updateCellType(currentCellId, "markdown");
         toast.success("Converted cell to Markdown (M)");
-        return;
-      }
-
-      if (key === "q" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "q" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
-        if (currentCellId) updateCellType(currentCellId, "sql");
+        updateCellType(currentCellId, "sql");
         toast.success("Converted cell to SQL (Q)");
-        return;
-      }
-
-      if (key === "c" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "c" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         copyActiveCell(currentCellId);
-        return;
-      }
-
-      if (key === "v" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "v" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         pasteActiveCell(currentCellId);
-        return;
-      }
-
-      if (key === "x" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "x" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         cutActiveCell(currentCellId);
-        return;
-      }
-
-      if (key === "z" && !e.ctrlKey && !e.metaKey) {
+      } else if (key === "z" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         handleUndo();
-        return;
-      }
-
-      if ((key === "k" || e.key === "ArrowUp") && !e.shiftKey) {
+      } else if ((key === "k" || e.key === "ArrowUp") && !e.shiftKey) {
         e.preventDefault();
-        const idx = activeNb.cells.findIndex(c => c.id === currentCellId);
-        if (idx > 0) {
-          focusCellInDOM(activeNb.cells[idx - 1].id, false);
-        }
-        return;
-      }
-
-      if ((key === "j" || e.key === "ArrowDown") && !e.shiftKey) {
+        const idx = activeNb.cells.findIndex((c) => c.id === currentCellId);
+        if (idx > 0) focusCellInDOM(activeNb.cells[idx - 1].id, false);
+      } else if ((key === "j" || e.key === "ArrowDown") && !e.shiftKey) {
         e.preventDefault();
-        const idx = activeNb.cells.findIndex(c => c.id === currentCellId);
-        if (idx !== -1 && idx < activeNb.cells.length - 1) {
-          focusCellInDOM(activeNb.cells[idx + 1].id, false);
-        }
-        return;
-      }
-
-      if ((key === "k" || e.key === "ArrowUp") && e.shiftKey) {
+        const idx = activeNb.cells.findIndex((c) => c.id === currentCellId);
+        if (idx !== -1 && idx < activeNb.cells.length - 1) focusCellInDOM(activeNb.cells[idx + 1].id, false);
+      } else if ((key === "k" || e.key === "ArrowUp") && e.shiftKey && currentCellId) {
         e.preventDefault();
-        if (currentCellId) moveCell(currentCellId, "up");
-        return;
-      }
-
-      if ((key === "j" || e.key === "ArrowDown") && e.shiftKey) {
+        moveCell(currentCellId, "up");
+      } else if ((key === "j" || e.key === "ArrowDown") && e.shiftKey && currentCellId) {
         e.preventDefault();
-        if (currentCellId) moveCell(currentCellId, "down");
-        return;
-      }
-
-      if (key === "f" || ((e.ctrlKey || e.metaKey) && key === "f")) {
+        moveCell(currentCellId, "down");
+      } else if (key === "f" || ((e.ctrlKey || e.metaKey) && key === "f")) {
         e.preventDefault();
-        setShowFindReplace(prev => !prev);
-        return;
-      }
-
-      if (key === "h" || e.key === "?") {
+        setShowFindReplace((prev) => !prev);
+      } else if (key === "h" || e.key === "?") {
         e.preventDefault();
         setShowKeyboardShortcuts(true);
-        return;
       }
     };
 
@@ -1137,9 +800,100 @@ export default function Notebooks() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [notebooks, activeNbId, selectedDatasetId, activeFocusedCellId, ctrlMChordActive, copiedCell, undoStack]);
 
-  // Quick AI Cell Action (Explain, Optimize, Visualize, Docstring)
-  const handleQuickAiAction = async (cellId: string, action: "explain" | "optimize" | "visualize" | "fix" | "docstring") => {
-    const cell = activeNb.cells.find(c => c.id === cellId);
+  const installPackageByName = async (packageName: string) => {
+    try {
+      const response = await fetch("/api/v1/notebook/install", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+        body: JSON.stringify({ packageName }),
+      });
+      const result = await response.json();
+      if (result.success) {
+        toast.success(result.data.message || `Installed ${packageName}`);
+      } else {
+        toast.error(result.data?.message || `Failed to install package ${packageName}`);
+      }
+    } catch (err: any) {
+      toast.error(`Package install failed: ${err.message}`);
+    }
+  };
+
+  const handlePackageInstall = async () => {
+    if (!customPackageName.trim()) return;
+    setInstallingPackage(true);
+    toast.info(`Installing Python library: ${customPackageName}...`);
+    await installPackageByName(customPackageName);
+    setCustomPackageName("");
+    setInstallingPackage(false);
+  };
+
+  const handleAiAutoFix = async (cellId: string, errMessage: string) => {
+    const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
+    if (!quota.allowed) {
+      triggerLimitModal();
+      toast.error("Monthly AI API quota limit reached for your plan. Please upgrade.");
+      return;
+    }
+
+    toast.info("AI Copilot Error Doctor analyzing trace & generating fix...");
+    const cell = activeNb.cells.find((c) => c.id === cellId);
+    if (!cell) return;
+
+    try {
+      const response = await fetch("/api/v1/notebook/copilot", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+        body: JSON.stringify({
+          mode: "fix_error",
+          cellCode: cell.code,
+          cellType: cell.type,
+          cellError: cell.output?.error || { message: errMessage },
+          allCells: activeNb.cells,
+          datasetMeta: selectedDataset
+            ? { name: selectedDataset.name, columns: selectedDataset.columns, rows: selectedDataset.rows }
+            : null,
+        }),
+      });
+
+      const resJson = await response.json();
+      if (resJson.success && resJson.data) {
+        const { repaired_code, root_cause, suggested_fix_summary, requires_package_install, package_name, target_type } =
+          resJson.data;
+
+        if (requires_package_install && package_name) {
+          toast.info(`Auto-installing required Python library: ${package_name}...`);
+          await installPackageByName(package_name);
+        }
+
+        if (repaired_code) {
+          updateCellCode(cellId, extractCodeFromMarkdown(repaired_code));
+          if (target_type && (target_type === "python" || target_type === "sql" || target_type === "markdown") && target_type !== cell.type) {
+            updateCellType(cellId, target_type);
+          }
+          toast.success(`AI Fixed: ${suggested_fix_summary || "Repaired code cell!"}`);
+          setTimeout(() => executeCell(cellId), 300);
+        } else {
+          toast.error(`Root Cause: ${root_cause || "Unable to generate code fix"}`);
+        }
+      } else {
+        throw new Error(resJson.error || "Unable to parse repair suggestions.");
+      }
+    } catch (e: any) {
+      toast.error("AI Repair failed: " + e.message);
+    }
+  };
+
+  const handleQuickAiAction = async (
+    cellId: string,
+    action: "explain" | "optimize" | "visualize" | "fix" | "docstring"
+  ) => {
+    const cell = activeNb.cells.find((c) => c.id === cellId);
     if (!cell) return;
 
     if (action === "fix") {
@@ -1155,60 +909,39 @@ export default function Notebooks() {
     }
 
     toast.info(`AI Copilot generating ${action} action...`);
-
-    let prompt = "";
-    if (action === "explain") {
-      prompt = `Explain the following ${cell.type} code step-by-step with clear, concise bullet points for a data science executive report. Return clean markdown formatted text:\n\n${cell.code}`;
-    } else if (action === "optimize") {
-      prompt = `Optimize the following ${cell.type} code for high performance, vectorization (using pandas/numpy/duckdb), and clean structure. Return ONLY the code block:\n\n${cell.code}`;
-    } else if (action === "visualize") {
-      prompt = `Generate a matplotlib / seaborn visualization code block corresponding to this dataset or logic. Return clean Python code:\n\n${cell.code}`;
-    } else if (action === "docstring") {
-      prompt = `Generate an executive Markdown documentation header and purpose description for this code block:\n\n${cell.code}`;
-    }
+    const promptMap: Record<string, string> = {
+      explain: `Explain the following ${cell.type} code step-by-step with clear, concise bullet points for a data science executive report. Return clean markdown formatted text:\n\n${cell.code}`,
+      optimize: `Optimize the following ${cell.type} code for high performance, vectorization (using pandas/numpy/duckdb), and clean structure. Return ONLY the code block:\n\n${cell.code}`,
+      visualize: `Generate a matplotlib / seaborn visualization code block corresponding to this dataset or logic. Return clean Python code:\n\n${cell.code}`,
+      docstring: `Generate an executive Markdown documentation header and purpose description for this code block:\n\n${cell.code}`,
+    };
 
     try {
-      const response = await fetch('/api/v1/gemini/chat', {
-        method: 'POST',
+      const response = await fetch("/api/v1/gemini/chat", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token}`,
         },
         body: JSON.stringify({
-          message: prompt,
-          context: `Active dataset is: ${selectedDataset?.name || 'sales_dataset.xlsx'}. User wants code to put in a notebook.`
-        })
+          message: promptMap[action],
+          context: `Active dataset is: ${selectedDataset?.name || "None"}. User wants code to put in a notebook.`,
+        }),
       });
 
       const result = await response.json();
       if (result.success && result.data) {
         const text = result.data.text || result.data.python_code || result.data.sql_code || "";
-        
+        const cellIdx = activeNb.cells.findIndex((c) => c.id === cellId);
+
         if (action === "explain" || action === "docstring") {
-          // Insert a Markdown cell right above this cell
-          const cellIdx = activeNb.cells.findIndex(c => c.id === cellId);
           insertCellAt(Math.max(0, cellIdx), "markdown", text);
           toast.success("Inserted AI Markdown documentation!");
         } else if (action === "optimize") {
-          let cleanCode = text;
-          if (cleanCode.includes("```python")) {
-            cleanCode = cleanCode.split("```python")[1].split("```")[0].trim();
-          } else if (cleanCode.includes("```sql")) {
-            cleanCode = cleanCode.split("```sql")[1].split("```")[0].trim();
-          } else if (cleanCode.includes("```")) {
-            cleanCode = cleanCode.split("```")[1].split("```")[0].trim();
-          }
-          updateCellCode(cellId, cleanCode);
+          updateCellCode(cellId, extractCodeFromMarkdown(text));
           toast.success("Cell code optimized and vectorized!");
         } else if (action === "visualize") {
-          let cleanCode = text;
-          if (cleanCode.includes("```python")) {
-            cleanCode = cleanCode.split("```python")[1].split("```")[0].trim();
-          } else if (cleanCode.includes("```")) {
-            cleanCode = cleanCode.split("```")[1].split("```")[0].trim();
-          }
-          const cellIdx = activeNb.cells.findIndex(c => c.id === cellId);
-          insertCellAt(cellIdx + 1, "python", cleanCode);
+          insertCellAt(cellIdx + 1, "python", extractCodeFromMarkdown(text));
           toast.success("Added new AI visualization cell!");
         }
       }
@@ -1217,668 +950,8 @@ export default function Notebooks() {
     }
   };
 
-  // Find & Replace Handlers
-  const handleFindReplaceInCell = (cellId: string, newCode: string) => {
-    updateCellCode(cellId, newCode);
-  };
-
-  const handleFindReplaceAll = (searchTerm: string, replaceTerm: string) => {
-    if (!searchTerm) return;
-    const regex = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g");
-    const updatedCells = activeNb.cells.map(c => ({
-      ...c,
-      code: c.code.replace(regex, replaceTerm)
-    }));
-    updateNotebooksWithUndo(
-      notebooks.map(nb => nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb)
-    );
-  };
-
-  const installPackageByName = async (packageName: string) => {
-    try {
-      const response = await fetch('/api/v1/notebook/install', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
-        },
-        body: JSON.stringify({ packageName })
-      });
-      const result = await response.json();
-      if (result.success) {
-        toast.success(result.data.message || `Installed ${packageName}`);
-      } else {
-        toast.error(result.data.message || `Failed to install package ${packageName}`);
-      }
-    } catch (err: any) {
-      toast.error(`Package install failed: ${err.message}`);
-    }
-  };
-
-  // Execute Cell
-  const executeCell = async (cellId: string) => {
-    const controller = new AbortController();
-    abortControllersRef.current[cellId] = controller;
-
-    const startTime = performance.now();
-    setKernelStatus("Busy");
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.id === cellId ? { ...c, isExecuting: true } : c)
-      };
-    }));
-
-    const cell = activeNb.cells.find(c => c.id === cellId);
-    if (!cell) {
-      delete abortControllersRef.current[cellId];
-      setKernelStatus("Idle");
-      return;
-    }
-
-    // Toggle markdown to rendered view after running
-    if (cell.type === 'markdown') {
-      delete abortControllersRef.current[cellId];
-      setMarkdownEditModes(prev => {
-        const isCurrentlyEditing = prev[cellId] ?? (!cell.output);
-        return { ...prev, [cellId]: !isCurrentlyEditing };
-      });
-      setNotebooks(prev => prev.map(nb => {
-        if (nb.id !== activeNbId) return nb;
-        return {
-          ...nb,
-          cells: nb.cells.map(c => c.id === cellId ? { ...c, isExecuting: false, output: { type: "markdown", text: c.code } } : c)
-        };
-      }));
-      setKernelStatus("Idle");
-      return;
-    }
-
-    
-    // Python Execution via Client-Side Pyodide WebAssembly Sandbox (Zero server cost, zero host escape risk)
-    if (cell.type === 'python') {
-      try {
-        const datasetRows = (selectedDataset as any)?.sample_rows || (selectedDataset as any)?.preview_data || undefined;
-        const pyResult = await pyodideSandbox.execute(cellId, cell.code, datasetRows);
-        
-        const endTime = performance.now();
-        const execTime = ((endTime - startTime) / 1000).toFixed(2);
-        const durationMs = Math.round(endTime - startTime);
-
-        setCellExecutionMeta(prev => ({
-          ...prev,
-          [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() }
-        }));
-
-        setNotebooks(prev => prev.map(nb => {
-          if (nb.id !== activeNbId) return nb;
-          return {
-            ...nb,
-            cells: nb.cells.map(c => {
-              if (c.id !== cellId) return c;
-
-              if (pyResult.securityBlocked) {
-                return {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: execTime + 's',
-                  output: {
-                    type: "error" as const,
-                    error: {
-                      error_class: "SecuritySandboxViolation",
-                      message: pyResult.error || "Blocked dangerous system access attempt.",
-                      line_number: null,
-                      suggested_fix: "System syscalls (os, sys, subprocess, socket, ctypes, raw I/O) are blocked by the Zero-Trust Pyodide sandbox. Use pandas, numpy, scipy, and matplotlib for data science computations."
-                    }
-                  }
-                };
-              }
-
-              if (!pyResult.success) {
-                return {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: execTime + 's',
-                  output: {
-                    type: "error" as const,
-                    error: {
-                      error_class: "PythonRuntimeError",
-                      message: pyResult.error || "Runtime execution failed",
-                      line_number: null,
-                      suggested_fix: "Check your Python syntax, variable names, and dataset references.",
-                      traceback: pyResult.stderr || pyResult.error
-                    }
-                  }
-                };
-              }
-
-              if (pyResult.figures && pyResult.figures.length > 0) {
-                const cleanFigures = pyResult.figures.map(fig => 
-                  fig.startsWith("data:") ? fig.split(",")[1] : fig
-                );
-                return {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: execTime + 's',
-                  output: {
-                    type: "chart" as const,
-                    images: cleanFigures,
-                    text: pyResult.stdout || ""
-                  }
-                };
-              }
-
-              return {
-                ...c,
-                isExecuting: false,
-                executionTime: execTime + 's',
-                output: {
-                  type: "text" as const,
-                  text: (pyResult.stdout + "\n" + (pyResult.result || "")).trim() || "Executed successfully in browser WASM sandbox."
-                }
-              };
-            })
-          };
-        }));
-
-        if (pyResult.variables) {
-          setKernelVariables(pyResult.variables as any);
-        }
-
-        setKernelStatus("Idle");
-        delete abortControllersRef.current[cellId];
-        return;
-      } catch (err: any) {
-        setNotebooks(prev => prev.map(nb => {
-          if (nb.id !== activeNbId) return nb;
-          return {
-            ...nb,
-            cells: nb.cells.map(c => c.id === cellId ? {
-              ...c,
-              isExecuting: false,
-              output: {
-                type: "error" as const,
-                error: {
-                  error_class: "PyodideSandboxException",
-                  message: err.message || "Failed to execute in isolated sandbox.",
-                  line_number: null,
-                  suggested_fix: "Verify dataset structure and ensure code completes within sandbox timeout."
-                }
-              }
-            } : c)
-          };
-        }));
-        setKernelStatus("Idle");
-        delete abortControllersRef.current[cellId];
-        return;
-      }
-    }
-
-    // SQL Execution via Adaptive Query Pushdown Router (DuckDB-WASM or Remote Cloud Pushdown)
-    if (cell.type === 'sql') {
-      try {
-        const datasetRows = (selectedDataset as any)?.sample_rows || (selectedDataset as any)?.preview_data || (selectedDataset as any)?.rows || undefined;
-        const datasetInfo = selectedDataset ? {
-          id: selectedDataset.id,
-          name: selectedDataset.name,
-          rowCount: (selectedDataset as any).row_count || datasetRows?.length || 10000,
-          sizeBytes: (selectedDataset as any).size_bytes || 5000000,
-          storageType: (selectedDataset as any).storage_type || "local_wasm",
-          remoteWarehouseUrl: (selectedDataset as any).remote_warehouse_url
-        } : undefined;
-
-        const routerResult = await AdaptiveQueryRouter.execute(cell.code, datasetInfo, datasetRows);
-        const durationMs = routerResult.durationMs || Math.round(performance.now() - startTime);
-
-        setCellExecutionMeta(prev => ({
-          ...prev,
-          [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() }
-        }));
-
-        setNotebooks(prev => prev.map(nb => {
-          if (nb.id !== activeNbId) return nb;
-          return {
-            ...nb,
-            cells: nb.cells.map(c => {
-              if (c.id !== cellId) return c;
-
-              if (!routerResult.success) {
-                return {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: `${(durationMs / 1000).toFixed(2)}s`,
-                  output: {
-                    type: "error" as const,
-                    error: {
-                      error_class: "SQLQueryError",
-                      message: routerResult.error || "Query execution failed.",
-                      suggested_fix: "Check your SQL table alias and clause syntax.",
-                      line_number: null
-                    }
-                  }
-                };
-              }
-
-              if (routerResult.columns && routerResult.rows) {
-                return {
-                  ...c,
-                  isExecuting: false,
-                  executionTime: `${(durationMs / 1000).toFixed(2)}s`,
-                  output: {
-                    type: "table" as const,
-                    columns: routerResult.columns,
-                    rows: routerResult.rows,
-                    text: `[${routerResult.engine === 'remote_pushdown' ? '⚡ Remote Warehouse Pushdown' : '🦆 DuckDB-WASM Local'}] ${routerResult.rowCount} rows retrieved in ${durationMs}ms.`
-                  }
-                };
-              }
-
-              return {
-                ...c,
-                isExecuting: false,
-                executionTime: `${(durationMs / 1000).toFixed(2)}s`,
-                output: {
-                  type: "text" as const,
-                  text: `Executed successfully via ${routerResult.engine}.`
-                }
-              };
-            })
-          };
-        }));
-
-        setKernelStatus("Idle");
-        delete abortControllersRef.current[cellId];
-        return;
-      } catch (sqlErr: any) {
-        console.warn("Adaptive router fallback to backend kernel:", sqlErr);
-      }
-    }
-
-    try {
-      const response = await fetch('/api/v1/notebook/run', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          code: cell.code,
-          type: cell.type,
-          datasetId: selectedDatasetId
-        })
-      });
-
-      const result = await response.json();
-      if (!result.success || !result.data) {
-        throw new Error(result.error || "Failed to execute cell inside active Python kernel.");
-      }
-
-      const kernelPayload = result.data;
-      const durationMs = Math.round(performance.now() - startTime);
-      setCellExecutionMeta(prev => ({
-        ...prev,
-        [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() }
-      }));
-
-      // Update notebooks state with kernel results
-      setNotebooks(prev => prev.map(nb => {
-        if (nb.id !== activeNbId) return nb;
-        return {
-          ...nb,
-          cells: nb.cells.map(c => {
-            if (c.id !== cellId) return c;
-
-            let finalOutput: any = null;
-
-            if (kernelPayload.outputType === "error") {
-              finalOutput = {
-                type: "error",
-                error: kernelPayload.error,
-                text: kernelPayload.text || kernelPayload.error?.message
-              };
-              toast.error(`Cell execution failed with Python ${kernelPayload.error?.error_class || 'Exception'}`);
-            } else if (kernelPayload.outputType === "chart") {
-              finalOutput = {
-                type: "chart",
-                images: kernelPayload.images,
-                text: kernelPayload.text
-              };
-            } else if (kernelPayload.outputType === "table") {
-              finalOutput = {
-                type: "table",
-                data: kernelPayload.data
-              };
-            } else {
-              finalOutput = {
-                type: "text",
-                text: kernelPayload.text
-              };
-            }
-
-            return {
-              ...c,
-              isExecuting: false,
-              output: finalOutput
-            };
-          })
-        };
-      }));
-
-      // Update Variable Explorer state
-      if (kernelPayload.variables && Object.keys(kernelPayload.variables).length > 0) {
-        setKernelVariables(kernelPayload.variables);
-      }
-
-    } catch (err: any) {
-      if (err.name === 'AbortError') {
-        console.log(`Cell ${cellId} execution aborted.`);
-        return;
-      }
-      console.error(err);
-      toast.error(err.message || "Execution process encountered a connection error.");
-      setNotebooks(prev => prev.map(nb => {
-        if (nb.id !== activeNbId) return nb;
-        return {
-          ...nb,
-          cells: nb.cells.map(c => c.id === cellId ? {
-            ...c,
-            isExecuting: false,
-            output: {
-              type: "error",
-              error: {
-                error_class: "NetworkConnectionError",
-                message: err.message || "Failed to contact the backend Python kernel wrapper service.",
-                line_number: null,
-                suggested_fix: "Ensure your dev server is running and database configuration is set."
-              }
-            }
-          } : c)
-        };
-      }));
-    } finally {
-      delete abortControllersRef.current[cellId];
-      const stillExecuting = activeNb.cells.some(c => c.id !== cellId && c.isExecuting);
-      if (!stillExecuting) {
-        setKernelStatus("Idle");
-      }
-    }
-  };
-
-  // Run Above
-  const runCellsAbove = (cellId: string) => {
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
-    if (idx <= 0) {
-      toast.info("No cells above to execute.");
-      return;
-    }
-    const aboveCells = activeNb.cells.slice(0, idx);
-    toast.info(`Executing ${aboveCells.length} cells above...`);
-    aboveCells.forEach(async (c) => {
-      await executeCell(c.id);
-    });
-  };
-
-  // Run Below
-  const runCellsBelow = (cellId: string) => {
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
-    if (idx === -1 || idx === activeNb.cells.length - 1) {
-      toast.info("No cells below to execute.");
-      return;
-    }
-    const belowCells = activeNb.cells.slice(idx + 1);
-    toast.info(`Executing ${belowCells.length} cells below...`);
-    belowCells.forEach(async (c) => {
-      await executeCell(c.id);
-    });
-  };
-
-  // Run All Cells
-  const runAllCells = () => {
-    toast.info("Running entire notebook sequence top-to-bottom...");
-    activeNb.cells.forEach(async (c) => {
-      await executeCell(c.id);
-    });
-  };
-
-  // Clear Output
-  const clearOutput = (cellId: string) => {
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => c.id === cellId ? { ...c, output: undefined } : c)
-      };
-    }));
-  };
-
-  // Clear All Outputs
-  const clearAllOutputs = () => {
-    setNotebooks(prev => prev.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return {
-        ...nb,
-        cells: nb.cells.map(c => ({ ...c, output: undefined }))
-      };
-    }));
-    toast.success("Cleared all execution output panels.");
-  };
-
-  // Restart Kernel
-  const restartKernel = () => {
-    setKernelVariables({
-      "df": { type: "DataFrame", summary: "Loaded Dataset Frame" },
-      "metadata": { type: "dict", summary: "Dataset Metadata" },
-      "schema": { type: "dict", summary: "Schema Definition" },
-      "summary": { type: "dict", summary: "Statistical Summary" },
-      "column_info": { type: "dict", summary: "Detailed Column Meta" }
-    });
-    setKernelStatus("Idle");
-    toast.success("Kernel state re-initialized. Memory variables reloaded from current active dataset.");
-  };
-
-  // Add Cell
-  const addCell = (type: "python" | "sql" | "markdown", initialCode?: string) => {
-    const newCell: Cell = {
-      id: `c-${Date.now()}`,
-      type,
-      code: initialCode || (
-        type === "markdown" 
-          ? "## Analysis Commentary\nExplain your insights and correlation findings..." 
-          : type === "python" 
-          ? `# Write Python analysis\nimport pandas as pd\nimport numpy as np\n\nif df is not None:\n    print(df.describe())\nelse:\n    print("No active dataframe found.")` 
-          : "SELECT * FROM dataset LIMIT 5;"
-      )
-    };
-
-    updateNotebooksWithUndo(notebooks.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return { ...nb, cells: [...nb.cells, newCell] };
-    }));
-  };
-
-  // Duplicate Cell
-  const duplicateCell = (cellId: string) => {
-    const cell = activeNb.cells.find(c => c.id === cellId);
-    if (!cell) return;
-    const dupCell: Cell = {
-      ...cell,
-      id: `c-${Date.now()}`,
-      output: undefined
-    };
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
-    const newCells = [...activeNb.cells];
-    newCells.splice(idx + 1, 0, dupCell);
-
-    updateNotebooksWithUndo(notebooks.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return { ...nb, cells: newCells };
-    }));
-    toast.success("Cell duplicated.");
-  };
-
-  // Delete Cell
-  const deleteCell = (cellId: string) => {
-    updateNotebooksWithUndo(notebooks.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return { ...nb, cells: nb.cells.filter(c => c.id !== cellId) };
-    }));
-    toast.success("Deleted cell.");
-  };
-
-  // Move Cell
-  const moveCell = (cellId: string, direction: "up" | "down") => {
-    const idx = activeNb.cells.findIndex(c => c.id === cellId);
-    if (idx === -1) return;
-    const newIdx = direction === "up" ? idx - 1 : idx + 1;
-    if (newIdx < 0 || newIdx >= activeNb.cells.length) return;
-
-    const newCells = [...activeNb.cells];
-    const temp = newCells[idx];
-    newCells[idx] = newCells[newIdx];
-    newCells[newIdx] = temp;
-
-    setNotebooks(notebooks.map(nb => {
-      if (nb.id !== activeNbId) return nb;
-      return { ...nb, cells: newCells };
-    }));
-  };
-
-  // Inject Code Snippet into Cell
-  const injectSnippet = (cellId: string, snippetCode: string) => {
-    const cell = activeNb.cells.find(c => c.id === cellId);
-    if (!cell) return;
-    const newCode = cell.code ? `${cell.code}\n\n${snippetCode}` : snippetCode;
-    updateCellCode(cellId, newCode);
-    toast.success("Injected code snippet!");
-  };
-
-  // Package Manager Installer
-  const handlePackageInstall = async () => {
-    if (!customPackageName.trim()) return;
-    setInstallingPackage(true);
-    toast.info(`Installing Python library: ${customPackageName}...`);
-    try {
-      const response = await fetch('/api/v1/notebook/install', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
-        },
-        body: JSON.stringify({ packageName: customPackageName })
-      });
-
-      const result = await response.json();
-      if (result.success) {
-        toast.success(result.data.message || `Successfully installed ${customPackageName}`);
-        setCustomPackageName("");
-      } else {
-        toast.error(result.data.message || `Failed to install package ${customPackageName}`);
-      }
-    } catch (err: any) {
-      toast.error(err.message || "Package installer timed out.");
-    } finally {
-      setInstallingPackage(false);
-    }
-  };
-
-  // AI Repairs & Generation
-  const triggerAiHelp = (cellId: string, customPrompt = "") => {
-    setTargetCellId(cellId);
-    setAiPrompt(customPrompt);
-    setAiModalOpen(true);
-  };
-
-  const handleAiAutoFix = async (cellId: string, errMessage: string) => {
-    // Quota Enforcement Check
-    const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
-    if (!quota.allowed) {
-      triggerLimitModal();
-      toast.error("Monthly AI API quota limit reached for your plan. Please upgrade.");
-      return;
-    }
-
-    toast.info("AI Copilot Error Doctor analyzing trace & generating fix...");
-    const cell = activeNb.cells.find(c => c.id === cellId);
-    if (!cell) return;
-
-    try {
-      const response = await fetch('/api/v1/notebook/copilot', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
-        },
-        body: JSON.stringify({
-          mode: 'fix_error',
-          cellCode: cell.code,
-          cellType: cell.type,
-          cellError: cell.output?.error || { message: errMessage },
-          allCells: activeNb.cells,
-          datasetMeta: selectedDataset ? {
-            name: selectedDataset.name,
-            columns: selectedDataset.columns,
-            rows: selectedDataset.rows
-          } : null
-        })
-      });
-
-      const resJson = await response.json();
-      if (resJson.success && resJson.data) {
-        const { repaired_code, root_cause, suggested_fix_summary, requires_package_install, package_name, target_type } = resJson.data;
-
-        if (requires_package_install && package_name) {
-          toast.info(`Auto-installing required Python library: ${package_name}...`);
-          try {
-            await fetch('/api/v1/notebook/install', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${session?.access_token}`
-              },
-              body: JSON.stringify({ packageName: package_name })
-            });
-            toast.success(`Successfully installed library: ${package_name}!`);
-          } catch (instErr) {
-            console.warn("Auto-install failed:", instErr);
-          }
-        }
-
-        if (repaired_code) {
-          let cleanCode = repaired_code;
-          if (cleanCode.includes("```python")) {
-            cleanCode = cleanCode.split("```python")[1].split("```")[0].trim();
-          } else if (cleanCode.includes("```sql")) {
-            cleanCode = cleanCode.split("```sql")[1].split("```")[0].trim();
-          } else if (cleanCode.includes("```")) {
-            cleanCode = cleanCode.split("```")[1].split("```")[0].trim();
-          }
-
-          updateCellCode(cellId, cleanCode);
-          if (target_type && (target_type === 'python' || target_type === 'sql' || target_type === 'markdown') && target_type !== cell.type) {
-            updateCellType(cellId, target_type);
-          }
-
-          toast.success(`AI Fixed: ${suggested_fix_summary || 'Repaired code cell!'}`);
-          setTimeout(() => {
-            executeCell(cellId);
-          }, 300);
-        } else {
-          toast.error(`Root Cause: ${root_cause || 'Unable to generate code fix'}`);
-        }
-      } else {
-        throw new Error(resJson.error || "Unable to parse repair suggestions.");
-      }
-    } catch (e: any) {
-      toast.error("AI Repair failed: " + e.message);
-    }
-  };
-
   const handleAiGenerate = async () => {
     if (!aiPrompt.trim()) return;
-
-    // Quota Enforcement Check
     const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
     if (!quota.allowed) {
       triggerLimitModal();
@@ -1887,118 +960,44 @@ export default function Notebooks() {
     }
 
     toast.info("AI Copilot generating interactive notebook logic...");
-    
     try {
-      const response = await fetch('/api/v1/gemini/chat', {
-        method: 'POST',
+      const response = await fetch("/api/v1/gemini/chat", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token}`,
         },
         body: JSON.stringify({
           message: aiPrompt,
-          context: `Active dataset is: ${selectedDataset?.name || 'sales_dataset.xlsx'}. User wants code to put in a notebook. Make sure you return executable python inside 'python_code' and SQL inside 'sql_code'.`
-        })
+          context: `Active dataset is: ${selectedDataset?.name || "None"}. User wants executable code in python_code or sql_code.`,
+        }),
       });
-
       const result = await response.json();
       if (result.success && result.data) {
         const data = result.data;
-        const generatedCode = data.python_code || data.sql_code || data.text;
-        
-        let cleanCode = generatedCode;
-        if (cleanCode.includes("```python")) {
-          cleanCode = cleanCode.split("```python")[1].split("```")[0].trim();
-        } else if (cleanCode.includes("```sql")) {
-          cleanCode = cleanCode.split("```sql")[1].split("```")[0].trim();
-        } else if (cleanCode.includes("```")) {
-          cleanCode = cleanCode.split("```")[1].split("```")[0].trim();
-        }
-
+        const cleanCode = extractCodeFromMarkdown(data.python_code || data.sql_code || data.text);
         if (targetCellId) {
           updateCellCode(targetCellId, cleanCode);
         } else {
-          const newCell: Cell = {
-            id: `c-${Date.now()}`,
-            type: data.sql_code ? "sql" : "python",
-            code: cleanCode
-          };
-          updateNotebooksWithUndo(notebooks.map(nb => {
-            if (nb.id !== activeNbId) return nb;
-            return { ...nb, cells: [...nb.cells, newCell] };
-          }));
+          updateNotebooksWithUndo(
+            notebooks.map((nb) =>
+              nb.id !== activeNbId
+                ? nb
+                : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type: data.sql_code ? "sql" : "python", code: cleanCode }] }
+            )
+          );
         }
-
         setAiModalOpen(false);
         setAiPrompt("");
         toast.success("AI code generated and injected!");
       }
-    } catch (e) {
+    } catch {
       toast.error("Failed to generate AI code.");
     }
   };
 
-  // Export Notebook
   const handleExport = (format: string) => {
-    let content = "";
-    let mimeType = "text/plain";
-    let fileName = `${activeNb.name.replace(/\s+/g, "_")}.${format}`;
-
-    if (format === "ipynb") {
-      mimeType = "application/json";
-      const ipynbJson = {
-        cells: activeNb.cells.map(c => ({
-          cell_type: c.type === "markdown" ? "markdown" : "code",
-          execution_count: c.type === "markdown" ? null : 1,
-          metadata: {},
-          outputs: c.output ? [
-            {
-              output_type: "stream",
-              name: "stdout",
-              text: [c.output.text || ""]
-            }
-          ] : [],
-          source: c.code.split("\n").map(l => l + "\n")
-        })),
-        metadata: {
-          kernelspec: {
-            display_name: "Python 3",
-            language: "python",
-            name: "python3"
-          }
-        },
-        nbformat: 4,
-        nbformat_minor: 2
-      };
-      content = JSON.stringify(ipynbJson, null, 2);
-    } else if (format === "py") {
-      fileName = `${activeNb.name.replace(/\s+/g, "_")}.py`;
-      content = `# Exported from Vivexa Data Science IDE\n# Active Dataset: ${selectedDataset?.name || 'None'}\n\n` +
-        activeNb.cells.map(c => {
-          if (c.type === "markdown") {
-            return `"""\n${c.code}\n"""`;
-          } else if (c.type === "sql") {
-            return `# SQL QUERY:\n# """\n# ${c.code}\n# """`;
-          } else {
-            return c.code;
-          }
-        }).join("\n\n");
-    } else if (format === "md") {
-      fileName = `${activeNb.name.replace(/\s+/g, "_")}.md`;
-      content = `# ${activeNb.name}\n\n` +
-        activeNb.cells.map(c => {
-          if (c.type === "markdown") {
-            return c.code;
-          } else {
-            return `\`\`\`${c.type}\n${c.code}\n\`\`\``;
-          }
-        }).join("\n\n");
-    } else if (format === "html") {
-      fileName = `${activeNb.name.replace(/\s+/g, "_")}.html`;
-      content = `<!DOCTYPE html><html><head><title>${activeNb.name}</title><style>body{font-family:sans-serif;padding:30px;background:#0f172a;color:#f8fafc;}pre{background:#1e293b;padding:15px;border-radius:8px;overflow-x:auto;}</style></head><body><h1>${activeNb.name}</h1>` +
-        activeNb.cells.map(c => `<h3>[${c.type.toUpperCase()}] Cell</h3><pre>${c.code}</pre>`).join("") + "</body></html>";
-    }
-
+    const { content, mimeType, fileName } = buildNotebookExportPayload(activeNb, format, selectedDataset?.name);
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2008,353 +1007,70 @@ export default function Notebooks() {
     toast.success(`Exported notebook as .${format.toUpperCase()}`);
   };
 
-  // Filtered cells by search query
   const filteredCells = useMemo(() => {
     if (!searchQuery.trim()) return activeNb.cells;
-    return activeNb.cells.filter(c => c.code.toLowerCase().includes(searchQuery.toLowerCase()));
+    return activeNb.cells.filter((c) => c.code.toLowerCase().includes(searchQuery.toLowerCase()));
   }, [activeNb.cells, searchQuery]);
 
   return (
-    <div 
+    <div
       onMouseMove={(e) => updateCursor(e.clientX, e.clientY)}
       className="flex flex-col lg:flex-row gap-6 relative z-10 w-full max-w-7xl mx-auto pb-12"
     >
       <CollaborativeCursorOverlay />
-      {/* 1. LEFT SIDEBAR: Notebook Outline, Datasets, Templates & Version Control */}
-      <div className="w-full lg:w-64 shrink-0 space-y-6">
-        
-        {/* WORKSPACE NOTEBOOKS MANAGER */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <FileCode className="h-4 w-4 text-zinc-200" /> Workspace Notebooks
-              </CardTitle>
-              <CardDescription className="text-xs">{notebooks.length} active notebook files</CardDescription>
-            </div>
-            <Button onClick={() => setNewNotebookModal(true)} size="sm" className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 h-7 text-xs px-2.5 rounded-lg">
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="p-2 space-y-1 max-h-52 overflow-y-auto custom-scrollbar">
-            {notebooks.map((nb) => {
-              const isActive = nb.id === activeNbId;
-              const isRenaming = renamingNbId === nb.id;
-              return (
-                <div
-                  key={nb.id}
-                  onClick={() => setActiveNbId(nb.id)}
-                  className={`group p-2 rounded-xl text-xs flex items-center justify-between cursor-pointer transition-all ${
-                    isActive
-                      ? "bg-zinc-900 text-zinc-200 border border-zinc-700 font-semibold"
-                      : "text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800/60 border border-transparent"
-                  }`}
-                >
-                  {isRenaming ? (
-                    <div className="flex items-center gap-1 w-full" onClick={e => e.stopPropagation()}>
-                      <Input
-                        value={renameTitle}
-                        onChange={e => setRenameTitle(e.target.value)}
-                        className="h-6 text-xs bg-[#09090b] border-zinc-700 rounded p-1"
-                        autoFocus
-                      />
-                      <Button onClick={() => handleRenameNotebook(nb.id)} size="icon" className="h-6 w-6 bg-emerald-600">
-                        <Check className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center gap-2 truncate">
-                        <Terminal className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-zinc-200" : "text-zinc-500"}`} />
-                        <span className="truncate">{nb.name}</span>
-                      </div>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity" onClick={e => e.stopPropagation()}>
-                        <button
-                          onClick={() => { setRenamingNbId(nb.id); setRenameTitle(nb.name); }}
-                          className="text-zinc-400 hover:text-zinc-200 p-0.5"
-                          title="Rename"
-                        >
-                          <Edit2 className="h-3 w-3" />
-                        </button>
-                        <button
-                          onClick={() => handleDuplicateNotebook(nb.id)}
-                          className="text-zinc-400 hover:text-emerald-400 p-0.5"
-                          title="Duplicate"
-                        >
-                          <CopyPlus className="h-3 w-3" />
-                        </button>
-                        {notebooks.length > 1 && (
-                          <button
-                            onClick={() => handleDeleteNotebook(nb.id)}
-                            className="text-zinc-400 hover:text-rose-400 p-0.5"
-                            title="Delete"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
 
-        {/* STARTER WORKFLOW TEMPLATES */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800">
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-amber-400" /> Starter Workflows
-            </CardTitle>
-            <CardDescription className="text-xs">1-click data science templates</CardDescription>
-          </CardHeader>
-          <CardContent className="p-3 space-y-2">
-            {STARTER_TEMPLATES.map(tmpl => (
-              <button
-                key={tmpl.id}
-                onClick={() => handleCreateNotebook(tmpl.cells, tmpl.name.replace(/[^a-zA-Z0-9 ]/g, ""))}
-                className="w-full text-left p-2.5 rounded-xl bg-[#09090b]/70 border border-zinc-800 hover:border-amber-500/40 hover:bg-[#111114] transition-all space-y-1 group"
-              >
-                <div className="text-xs font-bold text-zinc-200 group-hover:text-amber-300 flex items-center justify-between">
-                  <span>{tmpl.name}</span>
-                  <ArrowRight className="h-3 w-3 text-zinc-500 group-hover:text-amber-400 transition-transform group-hover:translate-x-0.5" />
-                </div>
-                <p className="text-[10px] text-zinc-400 line-clamp-2 leading-relaxed">{tmpl.desc}</p>
-              </button>
-            ))}
-          </CardContent>
-        </Card>
+      <NotebookLeftSidebar
+        notebooks={notebooks}
+        activeNbId={activeNbId}
+        activeNb={activeNb}
+        renamingNbId={renamingNbId}
+        renameTitle={renameTitle}
+        localDatasets={localDatasets}
+        selectedDatasetId={selectedDatasetId}
+        selectedDataset={selectedDataset}
+        kernelStatus={kernelStatus}
+        isSandboxResetting={isSandboxResetting}
+        snapshots={snapshots}
+        snapshotName={snapshotName}
+        setActiveNbId={setActiveNbId}
+        setNewNotebookModal={setNewNotebookModal}
+        setRenamingNbId={setRenamingNbId}
+        setRenameTitle={setRenameTitle}
+        handleRenameNotebook={handleRenameNotebook}
+        handleDuplicateNotebook={handleDuplicateNotebook}
+        handleDeleteNotebook={handleDeleteNotebook}
+        handleCreateNotebook={handleCreateNotebook}
+        handleDatasetChange={handleDatasetChange}
+        setShowSandboxPolicyModal={setShowSandboxPolicyModal}
+        setIsSandboxResetting={setIsSandboxResetting}
+        setSnapshotName={setSnapshotName}
+        createSnapshot={createSnapshot}
+        restoreSnapshot={restoreSnapshot}
+      />
 
-        {/* NOTEBOOK OUTLINE */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800">
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <AlignLeft className="h-4 w-4 text-emerald-400" /> Section Outline
-            </CardTitle>
-            <CardDescription className="text-xs">Jump to cell anchors</CardDescription>
-          </CardHeader>
-          <CardContent className="p-3 max-h-56 overflow-y-auto space-y-1.5 custom-scrollbar">
-            {activeNb.cells.length === 0 ? (
-              <p className="text-xs text-zinc-500 italic">No cells inside this notebook.</p>
-            ) : (
-              activeNb.cells.map((cell, idx) => {
-                const label = cell.type === "markdown" 
-                  ? cell.code.split("\n")[0].replace(/[#*]/g, "").trim().substring(0, 22) || "Markdown commentary"
-                  : cell.code.substring(0, 24).replace(/\n/g, " ") + "...";
-                return (
-                  <button
-                    key={cell.id}
-                    onClick={() => {
-                      const el = document.getElementById(cell.id);
-                      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }}
-                    className="w-full text-left p-1.5 rounded text-xs text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 flex items-center gap-1.5 transition-colors truncate"
-                  >
-                    <span className="text-[10px] text-zinc-500 font-mono">[{idx + 1}]</span>
-                    <span className={`px-1 py-0.5 rounded text-[8px] uppercase font-bold font-mono ${
-                      cell.type === 'python' ? 'bg-blue-500/10 text-blue-400' :
-                      cell.type === 'sql' ? 'bg-amber-500/10 text-amber-400' : 'bg-emerald-500/10 text-emerald-400'
-                    }`}>
-                      {cell.type}
-                    </span>
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })
-            )}
-          </CardContent>
-        </Card>
-
-                {/* ENTERPRISE CLUSTER METRICS PANEL */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-zinc-200" /> Kernel & Cluster Compute
-            </CardTitle>
-            <CardDescription className="text-[10px] uppercase tracking-wider text-emerald-500 font-bold mt-1">Dedicated Serverless Instance (Node.js Worker Threads)</CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 space-y-4">
-            
-            <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">Attached Storage Volume (Dataset)</label>
-              <select
-                className="w-full text-xs rounded-xl bg-[#09090b] border border-zinc-800 p-2 text-zinc-200 focus:outline-none focus:border-zinc-700 font-mono"
-                value={selectedDatasetId}
-                onChange={(e) => handleDatasetChange(e.target.value)}
-              >
-                <option value="">-- No Attached Volume --</option>
-                {localDatasets.map(d => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] text-zinc-400 font-mono">Memory Allocation (RAM)</span>
-                  <span className="text-[10px] font-bold text-zinc-300">14.2 GB / 64 GB</span>
-                </div>
-                <div className="w-full bg-[#09090b] rounded-full h-1.5 overflow-hidden border border-zinc-800">
-                  <div className="bg-zinc-200 h-1.5 rounded-full" style={{ width: '22%' }}></div>
-                </div>
-              </div>
-              
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] text-zinc-400 font-mono">CPU Usage (32 Cores)</span>
-                  <span className="text-[10px] font-bold text-zinc-300">{kernelStatus === 'Busy' ? '88%' : '2%'}</span>
-                </div>
-                <div className="w-full bg-[#09090b] rounded-full h-1.5 overflow-hidden border border-zinc-800">
-                  <div className={`${kernelStatus === 'Busy' ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'} h-1.5 rounded-full transition-all duration-1000`} style={{ width: kernelStatus === 'Busy' ? '88%' : '2%' }}></div>
-                </div>
-              </div>
-            </div>
-
-            {selectedDataset && (
-              <div className="p-2.5 rounded-xl bg-zinc-800/80 border border-zinc-700 text-[10px] space-y-1.5 font-mono text-zinc-300">
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Vol Type:</span>
-                  <span className="text-zinc-200 font-bold uppercase">{selectedDataset.type}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Shape:</span>
-                  <span>{selectedDataset.rows || 'N/A'} rows × {selectedDataset.cols || 'N/A'} cols</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Size:</span>
-                  <span>~{(parseInt(selectedDataset.rows || '0') * 0.005).toFixed(2)} MB in RAM</span>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* ISOLATED PYODIDE WASM SANDBOX SECURITY CARD */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Shield className="h-4 w-4 text-emerald-400" /> Pyodide WASM Sandbox
-              </CardTitle>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[9px] font-mono font-bold">
-                Zero-Trust
-              </span>
-            </div>
-            <CardDescription className="text-[10px] text-zinc-400 mt-1">
-              Client-side isolated worker runtime with restricted system privileges.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 space-y-3">
-            <div className="space-y-2 font-mono text-[10px]">
-              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
-                <span className="text-zinc-500 flex items-center gap-1.5">
-                  <Lock className="h-3 w-3 text-amber-400" /> Syscall Guard
-                </span>
-                <span className="text-emerald-400 font-bold">ACTIVE (OS & Socket Blocked)</span>
-              </div>
-
-              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
-                <span className="text-zinc-500 flex items-center gap-1.5">
-                  <Cpu className="h-3 w-3 text-zinc-200" /> WASM Memory
-                </span>
-                <span className="text-zinc-200 font-bold">512 MB Max / 15s Timeout</span>
-              </div>
-
-              <div className="flex justify-between items-center p-2 rounded-lg bg-[#09090b]/80 border border-zinc-800">
-                <span className="text-zinc-500 flex items-center gap-1.5">
-                  <Activity className="h-3 w-3 text-blue-400" /> Scientific Stack
-                </span>
-                <span className="text-zinc-300 font-bold">pandas, numpy, scipy, plt</span>
-              </div>
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowSandboxPolicyModal(true)}
-                className="w-full text-xs bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
-              >
-                <Shield className="h-3.5 w-3.5 mr-1.5 text-emerald-400" /> Policy Rules
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isSandboxResetting}
-                onClick={async () => {
-                  setIsSandboxResetting(true);
-                  await pyodideSandbox.resetSandbox();
-                  setIsSandboxResetting(false);
-                  toast.success("Reset Pyodide WASM memory and isolated session.");
-                }}
-                className="text-xs bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-amber-300 shrink-0"
-                title="Reset Sandbox Session"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSandboxResetting ? "animate-spin" : ""}`} />
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* VERSIONING SNAPSHOTS */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800">
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <History className="h-4 w-4 text-emerald-400" /> Version Backups
-            </CardTitle>
-            <CardDescription className="text-xs">Rollback notebook states</CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 space-y-3">
-            <div className="flex gap-1.5">
-              <Input
-                placeholder="Backup name..."
-                value={snapshotName}
-                onChange={(e) => setSnapshotName(e.target.value)}
-                className="h-8 text-xs bg-[#09090b] border-zinc-800 rounded-xl"
-              />
-              <Button onClick={createSnapshot} size="sm" className="bg-emerald-600 hover:bg-emerald-500 h-8 text-xs rounded-xl">
-                Save
-              </Button>
-            </div>
-            <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar pt-1.5">
-              {snapshots.length === 0 ? (
-                <p className="text-[10px] text-zinc-500 italic">No custom versions saved.</p>
-              ) : (
-                snapshots.map(snap => (
-                  <div key={snap.id} className="p-2 rounded bg-[#09090b] border border-zinc-800 flex items-center justify-between gap-1">
-                    <div className="truncate">
-                      <div className="text-[10px] font-bold text-zinc-200 truncate">{snap.name}</div>
-                      <div className="text-[9px] text-zinc-500">{snap.timestamp}</div>
-                    </div>
-                    <Button onClick={() => restoreSnapshot(snap)} variant="ghost" size="sm" className="h-6 text-[10px] text-emerald-400 p-1">
-                      Restore
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* 2. MAIN CENTER: Notebook Canvas Editor & Execution Panel */}
       <div className="flex-1 space-y-6">
-        
-        {/* Modular Notebook Top Bar Header & Controls */}
         <NotebookToolbar
           activeNb={activeNb}
           kernelStatus={kernelStatus}
           selectedDatasetName={selectedDataset?.name}
           isPresentationMode={isPresentationMode}
           setIsPresentationMode={setIsPresentationMode}
-          setShowSnippetsDrawer={setShowSnippetsDrawer}
-          setShowVariableInspectorModal={setShowVariableInspectorModal}
+          setShowSnippetsDrawer={(val) => (val ? modalStore.openModal("showSnippetsDrawer") : modalStore.closeModal("showSnippetsDrawer"))}
+          setShowVariableInspectorModal={(val) =>
+            val ? modalStore.openModal("showVariableInspectorModal") : modalStore.closeModal("showVariableInspectorModal")
+          }
           setCopilotOpen={setCopilotOpen}
-          runAllCells={runAllCells}
+          runAllCells={() => {
+            toast.info("Running entire notebook sequence top-to-bottom...");
+            activeNb.cells.forEach((c) => executeCell(c.id));
+          }}
           restartKernel={restartKernel}
-          clearAllOutputs={clearAllOutputs}
+          clearAllOutputs={() => {
+            setNotebooks((prev) =>
+              prev.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: nb.cells.map((c) => ({ ...c, output: undefined })) }))
+            );
+            toast.success("Cleared all execution output panels.");
+          }}
           setShowKeyboardShortcuts={setShowKeyboardShortcuts}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
@@ -2373,7 +1089,6 @@ export default function Notebooks() {
           handleExport={handleExport}
         />
 
-        {/* Presentation View Mode Switcher */}
         {isPresentationMode ? (
           <NotebookPresentationView
             notebook={activeNb}
@@ -2382,405 +1097,150 @@ export default function Notebooks() {
           />
         ) : (
           <>
-            {/* Search, Undo, Export, Find/Replace Toolbar */}
-            <div className="space-y-3">
-              {/* Floating Find & Replace Bar */}
-              {showFindReplace && (
+            {showFindReplace && (
+              <div className="space-y-3">
                 <NotebookFindReplaceBar
                   isOpen={showFindReplace}
                   onClose={() => setShowFindReplace(false)}
                   cells={activeNb.cells}
-                  onReplaceInCell={handleFindReplaceInCell}
-                  onReplaceAll={handleFindReplaceAll}
-                  onJumpToCell={(cId) => {
-                    const el = document.getElementById(cId);
-                    el?.scrollIntoView({ behavior: "smooth" });
+                  onReplaceInCell={(cId, newCode) => updateCellCode(cId, newCode)}
+                  onReplaceAll={(searchTerm, replaceTerm) => {
+                    if (!searchTerm) return;
+                    const regex = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g");
+                    const updatedCells = activeNb.cells.map((c) => ({ ...c, code: c.code.replace(regex, replaceTerm) }));
+                    updateNotebooksWithUndo(
+                      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
+                    );
                   }}
+                  onJumpToCell={(cId) => document.getElementById(cId)?.scrollIntoView({ behavior: "smooth" })}
                 />
-              )}
-            </div>
-
-        {/* Modular Notebook Cells Flow */}
-        <NotebookCellList
-          filteredCells={filteredCells}
-          notebookMode={notebookMode}
-          activeFocusedCellId={activeFocusedCellId}
-          cellExecutionMeta={cellExecutionMeta}
-          activeLocks={activeLocks}
-          collaborators={collaborators}
-          currentUserId={currentUserId}
-          cellRuntimes={cellRuntimes}
-          setCellRuntimes={setCellRuntimes}
-          insertCellAt={insertCellAt}
-          executeCell={executeCell}
-          runAndAdvanceCell={runAndAdvanceCell}
-          runInPlaceCell={runInPlaceCell}
-          runAndInsertBelow={runAndInsertBelow}
-          setNotebookMode={setNotebookMode}
-          setActiveFocusedCellId={setActiveFocusedCellId}
-          cancelCellExecution={cancelCellExecution}
-          runCellsAbove={runCellsAbove}
-          runCellsBelow={runCellsBelow}
-          updateCellCode={updateCellCode}
-          updateCellType={updateCellType}
-          duplicateCell={duplicateCell}
-          deleteCell={deleteCell}
-          moveCell={moveCell}
-          setTargetCellId={setTargetCellId}
-          setCopilotOpen={setCopilotOpen}
-          handleQuickAiAction={handleQuickAiAction}
-          focusCell={focusCell}
-          setTyping={setTyping}
-          clearOutput={clearOutput}
-          codeSnippets={CODE_SNIPPETS}
-          injectSnippet={injectSnippet}
-          addCell={addCell}
-          onFixWithCopilot={(cellId, errorText) => {
-            setCodeDoctorTargetCell({
-              id: cellId,
-              code: activeNb.cells.find((c) => c.id === cellId)?.code || "",
-              error: errorText || "ExecutionException",
-            });
-            setShowCodeDoctorDrawer(true);
-          }}
-        />
-      </>
-    )}
-  </div>
-
-      {/* 3. RIGHT SIDEBAR: Variable Explorer & Package Manager */}
-      <div className="w-full lg:w-64 shrink-0 space-y-6">
-        {/* VARIABLE EXPLORER */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Variable className="h-4 w-4 text-amber-400" /> Active Variables
-              </CardTitle>
-              <CardDescription className="text-xs">Kernel memory inspector</CardDescription>
-            </div>
-            <Button onClick={() => setShowVariableExplorer(!showVariableExplorer)} variant="ghost" size="icon" className="h-6 w-6 p-0 rounded-lg">
-              <RefreshCw className="h-3 w-3 text-zinc-400 hover:text-zinc-50" />
-            </Button>
-          </CardHeader>
-
-          {showVariableExplorer && (
-            <CardContent className="p-3 max-h-72 overflow-y-auto space-y-2 custom-scrollbar">
-              {Object.keys(kernelVariables).length === 0 ? (
-                <p className="text-xs text-zinc-500 italic p-1.5">No variables declared in current session.</p>
-              ) : (
-                Object.entries(kernelVariables).map(([name, info]) => (
-                  <div key={name} className="p-2.5 bg-[#09090b]/60 rounded-xl border border-zinc-800/80 font-mono text-[10px] space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-amber-300">{name}</span>
-                      <span className="text-[9px] text-zinc-500 uppercase font-sans font-semibold">{info.type}</span>
-                    </div>
-                    <div className="text-zinc-400 text-[10px] select-text break-words leading-relaxed">{info.summary}</div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          )}
-        </Card>
-
-        {/* PACKAGE MANAGER */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardHeader className="p-4 border-b border-zinc-800 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Package className="h-4 w-4 text-emerald-400" /> Package Manager
-              </CardTitle>
-              <CardDescription className="text-xs">Pip compiler setup</CardDescription>
-            </div>
-            <Button onClick={() => setShowPackageManager(!showPackageManager)} variant="ghost" size="icon" className="h-6 w-6">
-              <ChevronRight className={`h-4 w-4 text-zinc-400 transition-transform ${showPackageManager ? 'rotate-90' : ''}`} />
-            </Button>
-          </CardHeader>
-
-          {showPackageManager && (
-            <CardContent className="p-4 space-y-4">
-              <div className="space-y-2">
-                <Input
-                  placeholder="Install package (e.g. polars)"
-                  value={customPackageName}
-                  onChange={(e) => setCustomPackageName(e.target.value)}
-                  disabled={installingPackage}
-                  className="h-8 text-xs bg-[#09090b] border-zinc-800 rounded-xl"
-                />
-                <Button
-                  onClick={handlePackageInstall}
-                  disabled={installingPackage}
-                  className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs h-8 rounded-xl"
-                >
-                  {installingPackage ? (
-                    <>
-                      <RefreshCw className="h-3 w-3 animate-spin mr-1.5" /> Compiling...
-                    </>
-                  ) : (
-                    "Install Pip Package"
-                  )}
-                </Button>
               </div>
+            )}
 
-              <div className="text-[9px] text-zinc-400 space-y-1.5 leading-relaxed bg-[#09090b]/40 p-2.5 rounded-xl border border-zinc-800">
-                <div className="font-semibold text-zinc-300">Installed Modules:</div>
-                <div className="flex flex-wrap gap-1">
-                  {['pandas', 'numpy', 'matplotlib', 'seaborn', 'scikit-learn', 'scipy', 'statsmodels', 'xgboost', 'duckdb'].map(p => (
-                    <span key={p} className="px-1.5 py-0.5 rounded bg-[#09090b] border border-zinc-800 font-mono text-[9px] text-zinc-400">{p}</span>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          )}
-        </Card>
-
-        {/* CHEATSHEET SHORTCUTS CARD */}
-        <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-          <CardContent className="p-4 text-[10px] space-y-2 text-zinc-400">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-zinc-300 flex items-center gap-1">
-                <Keyboard className="h-3.5 w-3.5 text-amber-400" /> Jupyter Shortcuts
-              </div>
-              <button
-                onClick={() => setShowKeyboardShortcuts(true)}
-                className="text-[9px] font-mono text-amber-400 hover:text-amber-300 underline"
-              >
-                View all (H)
-              </button>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Run & Advance:</span>
-              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">Shift + Enter</kbd>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Run in Place:</span>
-              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">Ctrl + Enter</kbd>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Insert Cell Above:</span>
-              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">A / Ctrl+M A</kbd>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Insert Cell Below:</span>
-              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">B / Ctrl+M B</kbd>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Delete Active Cell:</span>
-              <kbd className="font-mono bg-[#09090b] px-1 rounded text-zinc-200">D D / Ctrl+M D</kbd>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Convert Type:</span>
-              <span className="font-mono text-zinc-200">Y (Code) / M (Text)</span>
-            </div>
-            <div className="flex justify-between border-b border-zinc-800/60 pb-1">
-              <span>Mode Switch:</span>
-              <span className="font-mono text-zinc-200">Esc (Cmd) / Enter (Edit)</span>
-            </div>
-            <div className="flex justify-between pt-0.5">
-              <span>Exposed variables:</span>
-              <span className="font-mono text-[9px] text-amber-400">df, schema, summary</span>
-            </div>
-          </CardContent>
-        </Card>
+            <NotebookCellList
+              filteredCells={filteredCells}
+              notebookMode={notebookMode}
+              activeFocusedCellId={activeFocusedCellId}
+              cellExecutionMeta={cellExecutionMeta}
+              activeLocks={activeLocks}
+              collaborators={collaborators}
+              currentUserId={currentUserId}
+              cellRuntimes={cellRuntimes}
+              setCellRuntimes={setCellRuntimes}
+              insertCellAt={insertCellAt}
+              executeCell={executeCell}
+              runAndAdvanceCell={runAndAdvanceCell}
+              runInPlaceCell={runInPlaceCell}
+              runAndInsertBelow={runAndInsertBelow}
+              setNotebookMode={setNotebookMode}
+              setActiveFocusedCellId={setActiveFocusedCellId}
+              cancelCellExecution={cancelCellExecution}
+              runCellsAbove={(cellId) => {
+                const idx = activeNb.cells.findIndex((c) => c.id === cellId);
+                if (idx <= 0) return toast.info("No cells above to execute.");
+                const above = activeNb.cells.slice(0, idx);
+                toast.info(`Executing ${above.length} cells above...`);
+                above.forEach((c) => executeCell(c.id));
+              }}
+              runCellsBelow={(cellId) => {
+                const idx = activeNb.cells.findIndex((c) => c.id === cellId);
+                if (idx === -1 || idx === activeNb.cells.length - 1) return toast.info("No cells below to execute.");
+                const below = activeNb.cells.slice(idx + 1);
+                toast.info(`Executing ${below.length} cells below...`);
+                below.forEach((c) => executeCell(c.id));
+              }}
+              updateCellCode={updateCellCode}
+              updateCellType={updateCellType}
+              duplicateCell={(cellId) => {
+                const cell = activeNb.cells.find((c) => c.id === cellId);
+                if (!cell) return;
+                const idx = activeNb.cells.findIndex((c) => c.id === cellId);
+                const newCells = [...activeNb.cells];
+                newCells.splice(idx + 1, 0, { ...cell, id: `c-${Date.now()}`, output: undefined });
+                updateNotebooksWithUndo(notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: newCells } : nb)));
+                toast.success("Cell duplicated.");
+              }}
+              deleteCell={deleteCell}
+              moveCell={moveCell}
+              setTargetCellId={setTargetCellId}
+              setCopilotOpen={setCopilotOpen}
+              handleQuickAiAction={handleQuickAiAction}
+              focusCell={focusCell}
+              setTyping={setTyping}
+              clearOutput={(cellId) =>
+                setNotebooks((prev) =>
+                  prev.map((nb) =>
+                    nb.id !== activeNbId ? nb : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, output: undefined } : c)) }
+                  )
+                )
+              }
+              codeSnippets={CODE_SNIPPETS}
+              injectSnippet={(cellId, snippetCode) => {
+                const cell = activeNb.cells.find((c) => c.id === cellId);
+                if (!cell) return;
+                updateCellCode(cellId, cell.code ? `${cell.code}\n\n${snippetCode}` : snippetCode);
+                toast.success("Injected code snippet!");
+              }}
+              addCell={(type, initialCode?: string) => {
+                const code =
+                  initialCode ||
+                  (type === "markdown"
+                    ? "## Analysis Commentary\nExplain your insights and correlation findings..."
+                    : type === "python"
+                      ? `# Write Python analysis\nimport pandas as pd\n\nif df is not None:\n    print(df.describe())\nelse:\n    print("No active dataframe found.")`
+                      : "SELECT * FROM dataset LIMIT 5;");
+                updateNotebooksWithUndo(
+                  notebooks.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type, code }] }))
+                );
+              }}
+              onFixWithCopilot={(cellId, errorText) => {
+                const cell = activeNb.cells.find((c) => c.id === cellId);
+                modalStore.setDoctorErrorDetails({
+                  cellId,
+                  errorClass: cell?.output?.error?.error_class || "ExecutionException",
+                  message: errorText || "ExecutionException",
+                  line: cell?.output?.error?.line_number ?? null,
+                  code: cell?.code || "",
+                  traceback: cell?.output?.error?.traceback || errorText,
+                });
+                modalStore.openModal("showCodeDoctorDrawer");
+              }}
+            />
+          </>
+        )}
       </div>
 
-      {/* NEW NOTEBOOK CREATION MODAL */}
-      <AnimatePresence>
-        {newNotebookModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#111114] border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-              <button onClick={() => setNewNotebookModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-50">
-                <X className="h-5 w-5" />
-              </button>
-
-              <h3 className="text-lg font-bold text-zinc-50 mb-1 flex items-center gap-2">
-                <Plus className="h-5 w-5 text-zinc-200" /> Create New Notebook
-              </h3>
-              <p className="text-xs text-zinc-400 mb-4">Initialize a clean workspace file or select a starter template.</p>
-
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-300">Notebook Title</label>
-                  <Input
-                    placeholder="e.g. Q3 Growth Modeling"
-                    value={newNbTitle}
-                    onChange={e => setNewNbTitle(e.target.value)}
-                    className="bg-[#09090b] border-zinc-800 rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-2 pt-2">
-                  <span className="text-xs font-semibold text-zinc-400">Quick Starter Presets</span>
-                  <div className="grid grid-cols-1 gap-2">
-                    {STARTER_TEMPLATES.map(t => (
-                      <button
-                        key={t.id}
-                        onClick={() => handleCreateNotebook(t.cells, t.name.replace(/[^a-zA-Z0-9 ]/g, ""))}
-                        className="text-left p-3 rounded-xl bg-[#09090b] border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/40 transition-all text-xs"
-                      >
-                        <div className="font-bold text-zinc-200">{t.name}</div>
-                        <div className="text-[10px] text-zinc-400 mt-0.5">{t.desc}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button onClick={() => setNewNotebookModal(false)} variant="ghost" className="text-zinc-400 text-xs">
-                    Cancel
-                  </Button>
-                  <Button onClick={() => handleCreateNotebook()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold text-xs rounded-xl">
-                    Create Blank Notebook
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* AI INJECTION ASSISTANT MODAL */}
-      <AnimatePresence>
-        {aiModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#111114] border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
-              <button onClick={() => setAiModalOpen(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-50">
-                <X className="h-5 w-5" />
-              </button>
-
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-zinc-200">
-                  <Sparkles className="h-6 w-6" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-zinc-50">AI Copilot Notebook Integration</h3>
-                  <p className="text-xs text-zinc-400">Compose cells, correct structures, and clean datasets instantly.</p>
-                </div>
-              </div>
-
-              <textarea
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Describe your data science task (e.g. 'Generate a matplotlib line chart tracking month vs sales')..."
-                className="w-full h-32 bg-[#09090b] border border-zinc-800 rounded-xl p-3 text-sm text-zinc-200 focus:outline-none focus:border-zinc-700 mb-4 font-sans leading-relaxed"
-              />
-
-              <div className="flex items-center justify-between text-xs text-zinc-500">
-                <div className="flex items-center gap-1">
-                  <Database className="h-3 w-3 text-amber-500" />
-                  Grounded: {selectedDataset?.name || "Active Context"}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button onClick={() => setAiModalOpen(false)} variant="ghost" className="text-zinc-400 h-9">
-                    Cancel
-                  </Button>
-                  <Button onClick={handleAiGenerate} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold h-9 px-4 rounded-xl">
-                    Generate & Inject Code
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* KEYBOARD SHORTCUTS HELP MODAL */}
-      <NotebookShortcutsModal
-        isOpen={showKeyboardShortcuts}
-        onClose={() => setShowKeyboardShortcuts(false)}
+      <NotebookRightSidebar
+        showVariableExplorer={showVariableExplorer}
+        setShowVariableExplorer={setShowVariableExplorer}
+        kernelVariables={kernelVariables}
+        showPackageManager={showPackageManager}
+        setShowPackageManager={setShowPackageManager}
+        customPackageName={customPackageName}
+        setCustomPackageName={setCustomPackageName}
+        installingPackage={installingPackage}
+        handlePackageInstall={handlePackageInstall}
+        setShowKeyboardShortcuts={setShowKeyboardShortcuts}
       />
 
-      <AnimatePresence>
-        {/* PYODIDE WASM ZERO-TRUST SANDBOX POLICY MODAL */}
-        {showSandboxPolicyModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#09090b]/80 backdrop-blur-md p-4 animate-in fade-in">
-            <div className="bg-[#111114] border border-zinc-800 rounded-3xl p-6 max-w-xl w-full shadow-2xl relative space-y-5 text-left">
-              <button
-                onClick={() => setShowSandboxPolicyModal(false)}
-                className="absolute top-4 right-4 p-1.5 text-zinc-400 hover:text-zinc-50 rounded-lg hover:bg-zinc-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <NotebookInlineModals
+        newNotebookModal={newNotebookModal}
+        setNewNotebookModal={setNewNotebookModal}
+        newNbTitle={newNbTitle}
+        setNewNbTitle={setNewNbTitle}
+        handleCreateNotebook={handleCreateNotebook}
+        aiModalOpen={aiModalOpen}
+        setAiModalOpen={setAiModalOpen}
+        aiPrompt={aiPrompt}
+        setAiPrompt={setAiPrompt}
+        selectedDatasetName={selectedDataset?.name}
+        handleAiGenerate={handleAiGenerate}
+        showSandboxPolicyModal={showSandboxPolicyModal}
+        setShowSandboxPolicyModal={setShowSandboxPolicyModal}
+      />
 
-              <div className="flex items-center gap-3 border-b border-zinc-800/80 pb-4">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-zinc-50 flex items-center gap-2">
-                    {PYODIDE_SANDBOX_POLICY.name}
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {PYODIDE_SANDBOX_POLICY.version}
-                    </span>
-                  </h3>
-                  <p className="text-xs text-zinc-400">
-                    Isolated in-browser WebAssembly worker environment with defense-in-depth isolation.
-                  </p>
-                </div>
-              </div>
+      <NotebookShortcutsModal isOpen={showKeyboardShortcuts} onClose={() => setShowKeyboardShortcuts(false)} />
 
-              <div className="space-y-4 text-xs">
-                <div>
-                  <h4 className="font-bold text-zinc-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Permitted Analytical Libraries
-                  </h4>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PYODIDE_SANDBOX_POLICY.allowedPackages.map((pkg) => (
-                      <span
-                        key={pkg}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-mono text-[11px]"
-                      >
-                        {pkg}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-zinc-300 uppercase tracking-wider text-[10px] mb-2 flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-rose-400" /> Blocked System Calls & Modules
-                  </h4>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PYODIDE_SANDBOX_POLICY.blockedSyscalls.map((call) => (
-                      <span
-                        key={call}
-                        className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 font-mono text-[11px]"
-                      >
-                        ⛔ {call}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="p-3 rounded-xl bg-[#09090b] border border-zinc-800 space-y-1">
-                    <span className="text-[10px] text-zinc-500 font-mono block uppercase">Max Compute Timeout</span>
-                    <span className="text-sm font-bold text-zinc-50">{PYODIDE_SANDBOX_POLICY.maxExecutionTimeoutMs / 1000} Seconds</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#09090b] border border-zinc-800 space-y-1">
-                    <span className="text-[10px] text-zinc-500 font-mono block uppercase">Process Memory Boundary</span>
-                    <span className="text-sm font-bold text-zinc-50">{PYODIDE_SANDBOX_POLICY.memoryBoundaryMB} MB Local RAM</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-3 border-t border-zinc-800">
-                <span className="text-[11px] text-zinc-400">
-                  Runs 100% locally in browser WASM. Zero remote compute egress.
-                </span>
-                <Button
-                  onClick={() => setShowSandboxPolicyModal(false)}
-                  className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl text-xs font-bold"
-                >
-                  Got It
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* AI COPILOT DRAWER */}
       <NotebookCopilot
         isOpen={copilotOpen}
         onClose={() => setCopilotOpen(false)}
@@ -2789,19 +1249,17 @@ export default function Notebooks() {
         activeCellId={targetCellId}
         onUpdateCellCode={(cellId, newCode, newType) => {
           updateCellCode(cellId, newCode);
-          if (newType) {
-            updateCellType(cellId, newType);
-          }
+          if (newType) updateCellType(cellId, newType);
         }}
         onAddCell={(type, initialCode) => {
-          addCell(type, initialCode);
+          updateNotebooksWithUndo(
+            notebooks.map((nb) =>
+              nb.id !== activeNbId ? nb : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type, code: initialCode }] }
+            )
+          );
         }}
-        onExecuteCell={async (cellId) => {
-          await executeCell(cellId);
-        }}
-        onInstallPackage={async (packageName) => {
-          await installPackageByName(packageName);
-        }}
+        onExecuteCell={executeCell}
+        onInstallPackage={installPackageByName}
         sessionToken={session?.access_token}
       />
 
@@ -2817,9 +1275,4 @@ export default function Notebooks() {
       />
     </div>
   );
-}
-
-// INTERACTIVE TABLE OUTPUT COMPONENT WITH RECHARTS SWITCHER & ADVANCED PROFILING
-function InteractiveTableOutput({ data }: { data: any[] }) {
-  return <NotebookTableOutput data={data} />;
 }

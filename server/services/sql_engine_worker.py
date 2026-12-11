@@ -187,6 +187,8 @@ def execute_sql(sql: str):
 
 import os
 
+import re
+
 ALLOWED_PARQUET_DIR = os.path.realpath(os.path.join(os.getcwd(), ".vivexa_data", "parquet_lake"))
 
 
@@ -197,6 +199,71 @@ def _validate_confined_parquet_path(file_path: str) -> str:
     if not resolved.startswith(prefix) or not resolved.endswith(".parquet"):
         raise ValueError("Security Policy: Parquet path must be a .parquet file inside the confined lake directory.")
     return resolved
+
+
+def _shared_table_parquet_path(table_name: str, tenant_id: str | None = None) -> str:
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", str(table_name or "table"))[:80]
+    clean_tenant = str(tenant_id or "").strip()
+    if clean_tenant and clean_tenant != "shared":
+        safe_tenant = re.sub(r"[^a-zA-Z0-9_-]", "_", clean_tenant)[:64]
+        return os.path.join(ALLOWED_PARQUET_DIR, f"{safe_tenant}__{safe_name}.parquet")
+    return os.path.join(ALLOWED_PARQUET_DIR, f"__worker_shared_{safe_name}.parquet")
+
+
+def register_table_with_shared_lake(table_name: str, rows: list, tenant_id: str | None = None):
+    res = register_table(table_name, rows)
+    if USE_DUCKDB and rows:
+        try:
+            shared_path = _validate_confined_parquet_path(_shared_table_parquet_path(table_name, tenant_id))
+            escaped = shared_path.replace("'", "''")
+            duck_conn.execute(f"COPY {safe_ident(table_name)} TO '{escaped}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+            res["sharedParquetPath"] = shared_path
+        except Exception:
+            pass
+    return res
+
+
+def hydrate_missing_tables_from_lake(
+    sql: str,
+    tenant_id: str | None = None,
+    parquet_uri: str | None = None,
+    table_name: str | None = None,
+):
+    if not USE_DUCKDB:
+        return
+    os.makedirs(ALLOWED_PARQUET_DIR, exist_ok=True)
+    existing = {r[0].lower() for r in duck_conn.execute("SHOW TABLES").fetchall()}
+
+    if parquet_uri and table_name:
+        low_tbl = str(table_name).strip().lower()
+        if low_tbl and low_tbl not in existing:
+            raw_path = parquet_uri[len("file://"):] if parquet_uri.startswith("file://") else parquet_uri
+            if raw_path.endswith(".parquet") and os.path.exists(raw_path):
+                safe_path = _validate_confined_parquet_path(raw_path)
+                duck_conn.execute(
+                    f"CREATE OR REPLACE TABLE {safe_ident(low_tbl)} AS SELECT * FROM read_parquet(?)",
+                    [safe_path],
+                )
+                existing.add(low_tbl)
+
+    refs = set(re.findall(r'\b(?:from|join)\s+["`\[]?([a-zA-Z_][a-zA-Z0-9_]*)["`\]]?', sql, flags=re.IGNORECASE))
+    for tbl in refs:
+        low = tbl.lower()
+        if low in existing:
+            continue
+        candidates = []
+        if tenant_id and str(tenant_id).strip() and str(tenant_id).strip() != "shared":
+            candidates.append(_shared_table_parquet_path(low, tenant_id))
+        candidates.append(_shared_table_parquet_path(low, None))
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                safe_path = _validate_confined_parquet_path(candidate)
+                duck_conn.execute(
+                    f"CREATE OR REPLACE TABLE {safe_ident(low)} AS SELECT * FROM read_parquet(?)",
+                    [safe_path],
+                )
+                existing.add(low)
+                break
 
 
 def register_parquet(table_name: str, parquet_path: str):

@@ -3,7 +3,7 @@ import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { isUserAdmin } from "../utils/rbac";
-import { SERVER_PLAN_LIMITS, resolveUserPlanTier } from "../limits";
+import { SERVER_PLAN_LIMITS, resolveUserPlanTierAsync } from "../limits";
 
 export const userAccountRouter = express.Router();
 
@@ -29,9 +29,11 @@ const successResponse = (data: any, meta?: any) => ({
 userAccountRouter.get("/settings", async (req, res) => {
   try {
     const user = (req as any).user;
-    const stored = ServerStateStore.getUserSettings(user.id);
-    const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-    const billingSub = ServerStateStore.getBillingSubscription(user.id);
+    const [stored, override, billingSub] = await Promise.all([
+      ServerStateStore.getUserSettingsAsync(user.id),
+      ServerStateStore.getEffectiveUserOverrideAsync(user.id, user.email),
+      ServerStateStore.getBillingSubscriptionAsync(user.id),
+    ]);
 
     let dbProfile: any = null;
     let dbSettings: any = null;
@@ -218,8 +220,10 @@ userAccountRouter.post("/upgrade-request", async (req, res) => {
       );
     }
 
-    const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-    const storedSettings = ServerStateStore.getUserSettings(user.id);
+    const [override, storedSettings] = await Promise.all([
+      ServerStateStore.getEffectiveUserOverrideAsync(user.id, user.email),
+      ServerStateStore.getUserSettingsAsync(user.id),
+    ]);
     const currentPlan = override?.plan || storedSettings?.plan || user?.user_metadata?.plan || "Free";
 
     const record = {
@@ -270,9 +274,11 @@ userAccountRouter.post("/upgrade-request", async (req, res) => {
 userAccountRouter.get("/billing", async (req, res) => {
   try {
     const user = (req as any).user;
-    const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-    const stored = ServerStateStore.getUserSettings(user.id);
-    const billingSub = ServerStateStore.getBillingSubscription(user.id);
+    const [override, stored, billingSub] = await Promise.all([
+      ServerStateStore.getEffectiveUserOverrideAsync(user.id, user.email),
+      ServerStateStore.getUserSettingsAsync(user.id),
+      ServerStateStore.getBillingSubscriptionAsync(user.id),
+    ]);
     const localRequests = ServerStateStore.getUpgradeRequestsForUser(user.id, user.email);
 
     let dbRequests: any[] = [];
@@ -295,7 +301,7 @@ userAccountRouter.get("/billing", async (req, res) => {
       (a, b) => new Date(b.date || b.created_at || 0).getTime() - new Date(a.date || a.created_at || 0).getTime()
     );
 
-    const tier = resolveUserPlanTier(user);
+    const tier = await resolveUserPlanTierAsync(user);
     const planName =
       override?.plan ||
       (billingSub?.status === "active" ? billingSub.plan : null) ||

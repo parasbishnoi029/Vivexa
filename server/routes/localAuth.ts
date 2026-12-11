@@ -1,6 +1,9 @@
 import express from "express";
 import crypto from "crypto";
 import { promisify } from "util";
+import { ServerStateStore } from "../services/ServerStateStore";
+import { isConfiguredAdminEmail } from "../utils/rbac";
+import { resolveRuntimeSecret } from "../utils/runtimeSecrets";
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -31,12 +34,10 @@ export interface VerifiedLocalUser {
   };
 }
 
-// Signing key: prefer process.env.SESSION_SECRET, fallback to ephemeral in-memory random 32-byte key
-const SESSION_SIGNING_KEY = process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+function getSessionSigningKey(): string {
+  return resolveRuntimeSecret(["SESSION_SECRET", "LOCAL_AUTH_SECRET"], "local session signing");
+}
 const SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
-
-import { ServerStateStore } from "../services/ServerStateStore";
-import { isConfiguredAdminEmail } from "../utils/rbac";
 
 // Account registry backed by persistent ServerStateStore (hashed passwords only — never plaintext)
 const localUsersByEmail = new Map<string, LocalUserRecord>(
@@ -164,12 +165,70 @@ function signSessionToken(record: LocalUserRecord): { token: string; expiresAt: 
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const signature = crypto
-    .createHmac("sha256", SESSION_SIGNING_KEY)
+    .createHmac("sha256", getSessionSigningKey())
     .update(encodedPayload)
     .digest("base64url");
   return {
     token: `vx_sess_${encodedPayload}.${signature}`,
     expiresAt,
+  };
+}
+
+export async function issueEnterpriseSsoSession(params: {
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  company?: string;
+  provider?: "oidc" | "saml";
+}) {
+  const emailRaw = String(params.email || "").trim().toLowerCase();
+  if (!emailRaw || !emailRaw.includes("@")) {
+    throw new Error("SSO assertion did not include a valid email address.");
+  }
+
+  let record = await findLocalUserByEmail(emailRaw);
+  const existingOverride = ServerStateStore.getEffectiveUserOverride(record?.id, emailRaw);
+  const defaultName = emailRaw.split("@")[0];
+
+  if (!record) {
+    const assignedRole =
+      existingOverride?.role ||
+      (isConfiguredAdminEmail(emailRaw) ? "Super Admin" : "Member");
+    record = {
+      id: `sso-${crypto.randomUUID()}`,
+      email: emailRaw,
+      passwordHash: "",
+      passwordSalt: "",
+      firstName: (params.firstName || defaultName).slice(0, 80),
+      lastName: (params.lastName || "").slice(0, 80),
+      company: (params.company || `${defaultName}'s Enterprise Workspace`).slice(0, 120),
+      role: assignedRole,
+      createdAt: new Date().toISOString(),
+    };
+    persistLocalUser(record);
+  } else if (existingOverride?.role && existingOverride.role !== record.role) {
+    record = { ...record, role: existingOverride.role };
+    persistLocalUser(record);
+  }
+
+  const { token, expiresAt } = signSessionToken(record);
+  const publicUser = toPublicUser(record);
+  if (params.provider) {
+    publicUser.app_metadata = {
+      provider: `sso_${params.provider}`,
+      providers: [`sso_${params.provider}`],
+    };
+  }
+
+  return {
+    user: publicUser,
+    session: {
+      access_token: token,
+      token_type: "bearer",
+      expires_in: SESSION_TTL_SECONDS,
+      expires_at: expiresAt,
+      user: publicUser,
+    },
   };
 }
 
@@ -181,7 +240,7 @@ export function verifyLocalSessionToken(token: string): VerifiedLocalUser | null
 
   const [encodedPayload, receivedSig] = parts;
   const expectedSig = crypto
-    .createHmac("sha256", SESSION_SIGNING_KEY)
+    .createHmac("sha256", getSessionSigningKey())
     .update(encodedPayload)
     .digest("base64url");
 
@@ -335,6 +394,15 @@ localAuthRouter.post("/login", async (req, res) => {
         data: null,
         code: "ACCOUNT_NOT_FOUND",
         error: "No local account found for this email. Register your workspace account or continue below.",
+      });
+    }
+
+    if (!record.passwordHash || !record.passwordSalt) {
+      return res.status(401).json({
+        success: false,
+        data: null,
+        code: "SSO_ACCOUNT_ONLY",
+        error: "This account uses Enterprise SSO. Please sign in with your corporate SSO provider.",
       });
     }
 

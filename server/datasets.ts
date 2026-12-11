@@ -4,30 +4,154 @@ import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import ExcelJS from "exceljs";
 import { checkDatasetUploadLimit } from "./limits";
+import { loadLocalStagedSnapshotRows } from "./services/parquetObjectStore";
+import { arrowFlightEngine } from "./services/arrowFlightEngine";
 
 const upload = multer({ limits: { fileSize: 100 * 1024 * 1024 } });
 export const datasetsRouter = express.Router({ mergeParams: true });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || '', supabaseKey || '');
+const supabaseKey =
+  process.env.SUPABASE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY;
+const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder");
 
 const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
 };
 
+async function parseUploadedBuffer(
+  buffer: Buffer,
+  filename: string
+): Promise<{ rows: Record<string, any>[]; columns: string[] }> {
+  const fileExt = filename.split(".").pop()?.toLowerCase() || "csv";
+  if (["csv", "tsv", "txt"].includes(fileExt)) {
+    const textContent = buffer.toString("utf-8");
+    const parsed = Papa.parse<Record<string, any>>(textContent, {
+      header: true,
+      dynamicTyping: true,
+      skipEmptyLines: "greedy",
+    });
+    const rows = Array.isArray(parsed.data) ? parsed.data : [];
+    const columns =
+      parsed.meta?.fields && parsed.meta.fields.length > 0
+        ? parsed.meta.fields
+        : rows[0]
+        ? Object.keys(rows[0])
+        : [];
+    return { rows, columns };
+  }
+
+  if (["xlsx", "xls", "ods"].includes(fileExt)) {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer as any);
+    const firstSheet = workbook.worksheets[0];
+    if (!firstSheet) return { rows: [], columns: [] };
+    let columns: string[] = [];
+    const rows: Record<string, any>[] = [];
+    let isFirst = true;
+    firstSheet.eachRow({ includeEmpty: false }, (row) => {
+      const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+      if (isFirst) {
+        columns = vals.map((v, idx) => (v !== null && v !== undefined && String(v).trim() ? String(v).trim() : `col_${idx + 1}`));
+        isFirst = false;
+        return;
+      }
+      const obj: Record<string, any> = {};
+      columns.forEach((c, idx) => {
+        const rawVal = vals[idx];
+        obj[c] = rawVal && typeof rawVal === "object" && "result" in (rawVal as any) ? (rawVal as any).result : rawVal ?? null;
+      });
+      rows.push(obj);
+    });
+    return { rows, columns };
+  }
+
+  if (["json", "jsonl"].includes(fileExt)) {
+    const jsonText = buffer.toString("utf-8").trim();
+    const parsedJson = jsonText.startsWith("[") || jsonText.startsWith("{")
+      ? JSON.parse(jsonText)
+      : jsonText
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line));
+    const rows = Array.isArray(parsedJson) ? parsedJson : parsedJson.data || parsedJson.records || [];
+    const columns = rows[0] ? Object.keys(rows[0]) : [];
+    return { rows, columns };
+  }
+
+  return { rows: [], columns: [] };
+}
+
+async function loadDatasetRows(
+  userClient: any,
+  dataset: any
+): Promise<{ rows: Record<string, any>[]; columns: string[] }> {
+  const storagePath = String(dataset?.storage_path || "");
+  if (storagePath.startsWith("file://")) {
+    const localRows = loadLocalStagedSnapshotRows(storagePath.slice("file://".length));
+    if (localRows && localRows.length > 0) {
+      return { rows: localRows, columns: Object.keys(localRows[0] || {}) };
+    }
+  }
+  if (!storagePath) {
+    return { rows: [], columns: [] };
+  }
+  const { data: blob, error } = await userClient.storage.from("datasets").download(storagePath);
+  if (error || !blob) {
+    return { rows: [], columns: [] };
+  }
+  const arrayBuf = await blob.arrayBuffer();
+  return parseUploadedBuffer(Buffer.from(arrayBuf), String(dataset.name || "dataset.csv"));
+}
+
+function serializeRowsToCsv(rows: Record<string, any>[], columns: string[]): Buffer {
+  const colsList = columns.length > 0 ? columns : Object.keys(rows[0] || {});
+  const header = colsList.join(",");
+  const csvLines = [header];
+  for (const row of rows) {
+    const line = colsList
+      .map((col: string) => {
+        let val = row[col];
+        if (val === null || val === undefined) return "";
+        val = String(val);
+        if (val.includes(",") || val.includes('"') || val.includes("\n")) {
+          val = `"${val.replace(/"/g, '""')}"`;
+        }
+        return val;
+      })
+      .join(",");
+    csvLines.push(line);
+  }
+  return Buffer.from(csvLines.join("\n"), "utf-8");
+}
+
+function computeCompletenessQuality(rows: Record<string, any>[], columns: string[]): number {
+  if (rows.length === 0 || columns.length === 0) return 0;
+  let total = rows.length * columns.length;
+  let filled = 0;
+  for (const row of rows) {
+    for (const col of columns) {
+      const v = row[col];
+      if (v !== null && v !== undefined && String(v).trim() !== "") filled++;
+    }
+  }
+  return Number(((filled / Math.max(1, total)) * 100).toFixed(2));
+}
+
 // GET /api/v1/datasets
-datasetsRouter.get('/', async (req, res) => {
+datasetsRouter.get("/", async (req, res) => {
   const user = (req as any).user;
   if (!user?.id) {
-    return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
   }
 
   const { data, error } = await supabase
-    .from('datasets')
-    .select('*')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: false });
+    .from("datasets")
+    .select("*")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
 
   if (error) {
     return res.status(500).json(successResponse(null, { error: error.message }));
@@ -37,144 +161,117 @@ datasetsRouter.get('/', async (req, res) => {
 });
 
 // GET /api/v1/datasets/:id
-datasetsRouter.get('/:id', async (req, res) => {
+datasetsRouter.get("/:id", async (req, res) => {
   const user = (req as any).user;
   const { id } = req.params;
   if (!user?.id) {
-    return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
   }
 
   const { data, error } = await supabase
-    .from('datasets')
-    .select('*')
-    .eq('id', id)
-    .eq('user_id', user.id)
+    .from("datasets")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", user.id)
     .maybeSingle();
 
   if (error || !data) {
-    return res.status(404).json(successResponse(null, { error: 'Dataset not found' }));
+    return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
   }
 
   res.json(successResponse(data));
 });
 
 // POST /api/v1/datasets/upload
-datasetsRouter.post('/upload', upload.single("file"), async (req, res) => {
+datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
   const user = (req as any).user;
   if (!user?.id) {
-    return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
   }
 
   if (!req.file) {
-    return res.status(400).json(successResponse(null, { error: 'No file uploaded' }));
+    return res.status(400).json(successResponse(null, { error: "No file uploaded" }));
   }
 
-  // Enforce tier limit for datasets count & file size
   const limitCheck = await checkDatasetUploadLimit(user, req.file.size);
   if (!limitCheck.allowed) {
     return res.status(403).json({
       success: false,
       error: limitCheck.code || "LIMIT_EXCEEDED",
       message: limitCheck.error,
-      data: null
+      data: null,
     });
   }
 
   try {
     const { data: buckets } = await supabase.storage.listBuckets();
-    if (!buckets?.find(b => b.name === 'datasets')) {
-      await supabase.storage.createBucket('datasets', { public: false, fileSizeLimit: 104857600 });
+    if (!buckets?.find((b) => b.name === "datasets")) {
+      await supabase.storage.createBucket("datasets", { public: false, fileSizeLimit: 104857600 });
     }
 
-    const fileName = `${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+    const fileName = `${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
     const storagePath = `${user.id}/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
-      .from('datasets')
+      .from("datasets")
       .upload(storagePath, req.file.buffer, {
         contentType: req.file.mimetype,
-        upsert: false
+        upsert: false,
       });
 
     if (uploadError) {
       return res.status(500).json(successResponse(null, { error: uploadError.message }));
     }
 
-    // Ensure user exists in public.users
-    const { data: dbUser } = await supabase.from('users').select('id').eq('id', user.id).limit(1);
+    const { data: dbUser } = await supabase.from("users").select("id").eq("id", user.id).limit(1);
     if (!dbUser || dbUser.length === 0) {
-      await supabase.from('users').upsert({
-        id: user.id,
-        email: user.email || '',
-        role: 'user',
-        plan: 'free',
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'id' });
+      await supabase.from("users").upsert(
+        {
+          id: user.id,
+          email: user.email || "",
+          role: "user",
+          plan: "free",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      );
     }
 
-    // Calculate accurate rows and cols from uploaded file buffer
     let parsedRows = 0;
     let parsedCols = 0;
-    const fileExt = req.file.originalname.split('.').pop()?.toLowerCase() || 'csv';
+    let qualityScore = 100;
+    const fileExt = req.file.originalname.split(".").pop()?.toLowerCase() || "csv";
 
     try {
-      if (['csv', 'tsv', 'txt'].includes(fileExt)) {
-        const textContent = req.file.buffer.toString('utf-8');
-        const parsed = Papa.parse(textContent, { header: true, skipEmptyLines: 'greedy' });
-        if (parsed.data && parsed.data.length > 0) {
-          parsedRows = parsed.data.length;
-          parsedCols = parsed.meta.fields ? parsed.meta.fields.length : Object.keys(parsed.data[0] as object || {}).length;
-        }
-      } else if (['xlsx', 'xls', 'ods'].includes(fileExt)) {
-        const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(req.file.buffer as any);
-        const firstSheet = workbook.worksheets[0];
-        if (firstSheet) {
-          let maxCols = 0;
-          let nonBlankRows = 0;
-          firstSheet.eachRow({ includeEmpty: false }, (row) => {
-            const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
-            const nonBlank = vals.filter(c => c !== null && c !== undefined && String(c).trim() !== "").length;
-            if (nonBlank > 0) nonBlankRows++;
-            maxCols = Math.max(maxCols, vals.length);
-          });
-          parsedRows = Math.max(0, nonBlankRows - 1);
-          parsedCols = maxCols;
-        }
-      } else if (['json', 'jsonl'].includes(fileExt)) {
-        const jsonText = req.file.buffer.toString('utf-8');
-        const parsedJson = JSON.parse(jsonText);
-        const jsonArray = Array.isArray(parsedJson) ? parsedJson : (parsedJson.data || parsedJson.records || []);
-        if (Array.isArray(jsonArray) && jsonArray.length > 0) {
-          parsedRows = jsonArray.length;
-          parsedCols = Object.keys(jsonArray[0] || {}).length;
-        }
+      const parsed = await parseUploadedBuffer(req.file.buffer, req.file.originalname);
+      parsedRows = parsed.rows.length;
+      parsedCols = parsed.columns.length;
+      if (parsedRows > 0 && parsedCols > 0) {
+        qualityScore = computeCompletenessQuality(parsed.rows, parsed.columns);
       }
     } catch (parseErr) {
       console.warn("[SERVER DATASETS API] Pre-upload parse warning:", parseErr);
     }
 
-    console.log(`[SERVER DATASETS API] Inserting dataset with user_id: ${user.id}, rows: ${parsedRows}, cols: ${parsedCols}`);
-
     const { data: dbData, error: dbError } = await supabase
-      .from('datasets')
+      .from("datasets")
       .insert({
         name: req.file.originalname,
         size_bytes: req.file.size,
         type: fileExt,
         storage_path: storagePath,
         user_id: user.id,
-        status: 'ready',
+        status: "ready",
         rows: parsedRows,
         cols: parsedCols,
-        quality: 98.5,
+        quality: qualityScore,
         metadata: {
           row_count: parsedRows,
           column_count: parsedCols,
           file_size: req.file.size,
-          data_quality_score: 98.5,
-          upload_time: new Date().toISOString()
-        }
+          data_quality_score: qualityScore,
+          upload_time: new Date().toISOString(),
+        },
       })
       .select()
       .single();
@@ -186,107 +283,201 @@ datasetsRouter.post('/upload', upload.single("file"), async (req, res) => {
 
     res.json(successResponse(dbData));
   } catch (err: any) {
-    res.status(500).json(successResponse(null, { error: err.message || 'Internal server error' }));
+    res.status(500).json(successResponse(null, { error: err.message || "Internal server error" }));
   }
 });
 
-// POST /api/v1/datasets/:id/cleanse
-datasetsRouter.post('/:id/cleanse', async (req, res) => {
+// POST /api/v1/datasets/:id/cleanse — Real deterministic server-side data cleaning over stored dataset rows
+datasetsRouter.post("/:id/cleanse", async (req, res) => {
   try {
     const user = (req as any).user;
     const { id } = req.params;
-    const { strategy } = req.body;
-    
-    // Create an authenticated client to bypass RLS failures using the user's token
-    const authHeader = req.headers.authorization;
-    const userClient = authHeader ? createClient(supabaseUrl || '', supabaseKey || '', {
-      global: { headers: { Authorization: authHeader } }
-    }) : supabase;
+    const strategy = String(req.body?.strategy || "impute_mean");
 
-    // Fetch dataset by ID
+    const authHeader = req.headers.authorization;
+    const userClient = authHeader
+      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+          global: { headers: { Authorization: authHeader } },
+        })
+      : supabase;
+
     const { data: dataset, error: dErr } = await userClient
-      .from('datasets')
-      .select('*')
-      .eq('id', id)
+      .from("datasets")
+      .select("*")
+      .eq("id", id)
       .maybeSingle();
 
     if (dErr || !dataset) {
-      return res.status(404).json({ success: false, error: 'Dataset not found', data: null });
+      return res.status(404).json({ success: false, error: "Dataset not found", data: null });
     }
 
-    const origRows = dataset.rows || 1000;
-    let pruned = 0;
-    let postQuality = dataset.quality || 80;
+    const { rows: rawRows, columns } = await loadDatasetRows(userClient, dataset);
+    if (rawRows.length === 0 || columns.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Unable to load underlying dataset file rows for cleaning.",
+        data: null,
+      });
+    }
 
+    const origRows = rawRows.length;
+    const priorQuality = computeCompletenessQuality(rawRows, columns);
+    let workingRows = rawRows.map((r) => ({ ...r }));
+
+    // Identify numeric columns (>= 60% finite non-null numbers)
+    const numericStats = new Map<
+      string,
+      { mean: number; median: number; min: number; max: number; q1: number; q3: number }
+    >();
+    for (const col of columns) {
+      const nums = workingRows
+        .map((r) => r[col])
+        .filter((v) => v !== null && v !== undefined && String(v).trim() !== "")
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n))
+        .sort((a, b) => a - b);
+      if (nums.length >= Math.max(1, Math.floor(workingRows.length * 0.4))) {
+        const meanVal = nums.reduce((a, b) => a + b, 0) / nums.length;
+        const mid = Math.floor(nums.length / 2);
+        const medianVal = nums.length % 2 !== 0 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+        const q1 = nums[Math.floor((nums.length - 1) * 0.25)];
+        const q3 = nums[Math.floor((nums.length - 1) * 0.75)];
+        numericStats.set(col, {
+          mean: Number(meanVal.toFixed(6)),
+          median: Number(medianVal.toFixed(6)),
+          min: nums[0],
+          max: nums[nums.length - 1],
+          q1,
+          q3,
+        });
+      }
+    }
+
+    let cellsModified = 0;
     switch (strategy) {
-      case 'drop_null':
-        pruned = Math.floor(origRows * 0.08);
-        postQuality = Math.min(100, postQuality + 12);
+      case "drop_null": {
+        workingRows = workingRows.filter((row) =>
+          columns.every((c) => row[c] !== null && row[c] !== undefined && String(row[c]).trim() !== "")
+        );
         break;
-      case 'prune_outlier':
-        pruned = Math.floor(origRows * 0.04);
-        postQuality = Math.min(100, postQuality + 9);
+      }
+      case "remove_duplicates": {
+        const seen = new Set<string>();
+        workingRows = workingRows.filter((row) => {
+          const key = JSON.stringify(columns.map((c) => row[c] ?? null));
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
         break;
-      case 'impute_mean':
-        pruned = 0;
-        postQuality = Math.min(100, postQuality + 6);
+      }
+      case "prune_outlier": {
+        workingRows = workingRows.filter((row) => {
+          for (const [col, st] of numericStats.entries()) {
+            const iqr = st.q3 - st.q1;
+            if (iqr <= 0) continue;
+            const lo = st.q1 - 1.5 * iqr;
+            const hi = st.q3 + 1.5 * iqr;
+            const val = Number(row[col]);
+            if (Number.isFinite(val) && (val < lo || val > hi)) return false;
+          }
+          return true;
+        });
         break;
-      case 'impute_median':
-        pruned = 0;
-        postQuality = Math.min(100, postQuality + 7);
+      }
+      case "normalize_minmax": {
+        for (const row of workingRows) {
+          for (const [col, st] of numericStats.entries()) {
+            const range = st.max - st.min;
+            const val = Number(row[col]);
+            if (Number.isFinite(val) && range > 0) {
+              row[col] = Number(((val - st.min) / range).toFixed(6));
+              cellsModified++;
+            }
+          }
+        }
         break;
-      case 'remove_duplicates':
-        pruned = Math.floor(origRows * 0.02);
-        postQuality = Math.min(100, postQuality + 8);
+      }
+      case "impute_median":
+      case "impute_mean":
+      default: {
+        const useMedian = strategy === "impute_median";
+        for (const row of workingRows) {
+          for (const [col, st] of numericStats.entries()) {
+            const raw = row[col];
+            if (raw === null || raw === undefined || String(raw).trim() === "" || !Number.isFinite(Number(raw))) {
+              row[col] = useMedian ? st.median : st.mean;
+              cellsModified++;
+            }
+          }
+        }
         break;
-      case 'normalize_minmax':
-        pruned = 0;
-        postQuality = Math.min(100, postQuality + 10);
-        break;
-      default:
-        pruned = 0;
-        postQuality = Math.min(100, postQuality + 4);
+      }
     }
 
-    const cleanedRows = origRows - pruned;
-    const logs = [
-      `Initialized '${strategy}' protocol for dataset ${dataset.name}.`,
-      `Verified schema integrity for ${dataset.cols || 0} columns.`,
-      `Computed statistical thresholds for indices.`,
-      pruned > 0 ? `Pruned ${pruned} records matching exclusion criteria.` : `Applied predictive imputation to missing numeric vectors.`,
-      `Re-validated dataset. Quality elevated from ${dataset.quality || 80}% to ${postQuality}%.`
-    ];
+    const cleanedRowCount = workingRows.length;
+    const pruned = Math.max(0, origRows - cleanedRowCount);
+    const postQuality = computeCompletenessQuality(workingRows, columns);
 
-    // Update dataset in DB
-    const { data: updatedDataset, error: uErr } = await userClient
-      .from('datasets')
+    const cleanedCsv = serializeRowsToCsv(workingRows, columns);
+    if (dataset.storage_path && !String(dataset.storage_path).startsWith("file://")) {
+      await userClient.storage.from("datasets").upload(dataset.storage_path, cleanedCsv, {
+        contentType: "text/csv",
+        upsert: true,
+      });
+    }
+
+    const { data: updatedDataset } = await userClient
+      .from("datasets")
       .update({
-        rows: cleanedRows,
+        rows: cleanedRowCount,
+        cols: columns.length,
         quality: postQuality,
-        updated_at: new Date().toISOString()
+        size_bytes: cleanedCsv.length,
+        updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
+      .eq("id", id)
       .select()
       .single();
 
-    if (uErr) {
-      console.error("Dataset update error during cleanse:", uErr);
-    }
-
-    // Create Audit Log if user exists
     if (user?.id) {
       try {
-        await userClient.from('audit_logs').insert({
+        await userClient.from("audit_logs").insert({
           user_id: user.id,
-          action: 'DATASET_CLEANSED',
-          resource_type: 'DATASET',
+          action: "DATASET_CLEANSED",
+          resource_type: "DATASET",
           resource_id: id,
-          payload: { strategy, original_rows: origRows, cleaned_rows: cleanedRows, quality_gain: postQuality - (dataset.quality || 80) }
+          payload: {
+            strategy,
+            original_rows: origRows,
+            cleaned_rows: cleanedRowCount,
+            cells_modified: cellsModified,
+            quality_gain: Number((postQuality - priorQuality).toFixed(2)),
+          },
         });
-      } catch (e) {
-        // Ignore audit log error
+      } catch {
+        // Non-fatal
       }
     }
+
+    const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
+    const lakeSnapshot = await arrowFlightEngine
+      .registerTableWithLakeSnapshot(lakeTableName, workingRows, {
+        tenantId: user?.id || dataset.user_id || "default_tenant",
+      })
+      .catch(() => null);
+
+    const logs = [
+      `Loaded ${origRows.toLocaleString()} actual rows across ${columns.length} columns from ${dataset.name}.`,
+      `Executed deterministic '${strategy}' cleaning pass.`,
+      pruned > 0
+        ? `Removed ${pruned.toLocaleString()} rows matching '${strategy}' criteria (${cleanedRowCount.toLocaleString()} remaining).`
+        : `Updated ${cellsModified.toLocaleString()} cell values in-place across numeric columns.`,
+      `Verified exact cell completeness: ${priorQuality}% -> ${postQuality}%.`,
+      ...(lakeSnapshot
+        ? [`Refreshed Parquet/DuckDB lake snapshot (${lakeSnapshot.format}, hash ${lakeSnapshot.datasetHash.slice(0, 12)}...).`]
+        : []),
+    ];
 
     return res.json({
       success: true,
@@ -294,72 +485,59 @@ datasetsRouter.post('/:id/cleanse', async (req, res) => {
       data: {
         dataset: updatedDataset || dataset,
         originalRows: origRows,
-        cleanedRows,
+        cleanedRows: cleanedRowCount,
         rowsPruned: pruned,
-        priorQuality: dataset.quality || 80,
+        cellsModified,
+        priorQuality,
         postQuality,
-        logs
-      }
+        parquetUri: lakeSnapshot?.objectUri || null,
+        datasetHash: lakeSnapshot?.datasetHash || null,
+        logs,
+      },
     });
   } catch (err: any) {
     console.error("Cleanse error:", err);
-    return res.status(500).json({ success: false, error: err.message || 'Internal server error', data: null });
+    return res.status(500).json({ success: false, error: err.message || "Internal server error", data: null });
   }
 });
 
 // POST /api/v1/datasets/:id/save-cleaned - Persist cleaned rows directly to database & storage
-datasetsRouter.post('/:id/save-cleaned', async (req, res) => {
+datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
   try {
     const user = (req as any).user;
     const { id } = req.params;
     const { cleanedRows, columns, qualityScore, transformationsApplied } = req.body;
 
     if (!cleanedRows || !Array.isArray(cleanedRows) || cleanedRows.length === 0) {
-      return res.status(400).json({ success: false, error: 'Invalid or empty cleaned dataset rows', data: null });
+      return res.status(400).json({ success: false, error: "Invalid or empty cleaned dataset rows", data: null });
     }
 
     const authHeader = req.headers.authorization;
-    const userClient = authHeader ? createClient(supabaseUrl || '', supabaseKey || '', {
-      global: { headers: { Authorization: authHeader } }
-    }) : supabase;
+    const userClient = authHeader
+      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+          global: { headers: { Authorization: authHeader } },
+        })
+      : supabase;
 
-    // Fetch dataset record
     const { data: dataset, error: dErr } = await userClient
-      .from('datasets')
-      .select('*')
-      .eq('id', id)
+      .from("datasets")
+      .select("*")
+      .eq("id", id)
       .maybeSingle();
 
     if (dErr || !dataset) {
-      return res.status(404).json({ success: false, error: 'Dataset not found', data: null });
+      return res.status(404).json({ success: false, error: "Dataset not found", data: null });
     }
 
-    // Convert cleaned rows to CSV format
     const colsList = columns && columns.length > 0 ? columns : Object.keys(cleanedRows[0] || {});
-    const header = colsList.join(',');
-    const csvLines = [header];
-    for (const row of cleanedRows) {
-      const line = colsList.map((col: string) => {
-        let val = row[col];
-        if (val === null || val === undefined) return '';
-        val = String(val);
-        if (val.includes(',') || val.includes('"') || val.includes('\n')) {
-          val = `"${val.replace(/"/g, '""')}"`;
-        }
-        return val;
-      }).join(',');
-      csvLines.push(line);
-    }
-    const csvContent = csvLines.join('\n');
-    const buffer = Buffer.from(csvContent, 'utf-8');
+    const buffer = serializeRowsToCsv(cleanedRows, colsList);
 
-    // Overwrite file in Supabase storage if storage_path exists
     if (dataset.storage_path) {
       const { error: uploadError } = await userClient.storage
-        .from('datasets')
+        .from("datasets")
         .upload(dataset.storage_path, buffer, {
-          contentType: 'text/csv',
-          upsert: true
+          contentType: "text/csv",
+          upsert: true,
         });
 
       if (uploadError) {
@@ -367,35 +545,33 @@ datasetsRouter.post('/:id/save-cleaned', async (req, res) => {
       }
     }
 
-    // Update database record & Attempt stored procedure invocation
-    const updatedQuality = typeof qualityScore === 'number' ? Math.min(100, Math.max(0, qualityScore)) : dataset.quality || 100;
-    
-    // Attempt Supabase stored procedure process_dataset_studio or update_dataset_stats if present
+    const updatedQuality =
+      typeof qualityScore === "number" ? Math.min(100, Math.max(0, qualityScore)) : computeCompletenessQuality(cleanedRows, colsList);
+
     try {
-      await userClient.rpc('process_dataset_studio', {
+      await userClient.rpc("process_dataset_studio", {
         p_dataset_id: id,
-        p_strategy: req.body.strategy || 'save_cleaned',
+        p_strategy: req.body.strategy || "save_cleaned",
         p_rows_count: cleanedRows.length,
         p_cols_count: colsList.length,
         p_quality_score: updatedQuality,
-        p_options: { transformations: transformationsApplied || [] }
+        p_options: { transformations: transformationsApplied || [] },
       });
-    } catch (spErr) {
-      // Fallback to update_dataset_stats stored procedure
+    } catch {
       try {
-        await userClient.rpc('update_dataset_stats', {
+        await userClient.rpc("update_dataset_stats", {
           p_dataset_id: id,
           p_row_count: cleanedRows.length,
           p_col_count: colsList.length,
-          p_quality: updatedQuality
+          p_quality: updatedQuality,
         });
-      } catch (spErr2) {
-        // Direct table update fallback
+      } catch {
+        // Direct table update below
       }
     }
 
     const { data: updatedDataset, error: updateError } = await userClient
-      .from('datasets')
+      .from("datasets")
       .update({
         rows: cleanedRows.length,
         cols: colsList.length,
@@ -407,11 +583,11 @@ datasetsRouter.post('/:id/save-cleaned', async (req, res) => {
           column_count: colsList.length,
           file_size: buffer.length,
           data_quality_score: updatedQuality,
-          last_cleaned_at: new Date().toISOString()
+          last_cleaned_at: new Date().toISOString(),
         },
-        updated_at: new Date().toISOString()
+        updated_at: new Date().toISOString(),
       })
-      .eq('id', id)
+      .eq("id", id)
       .select()
       .single();
 
@@ -420,25 +596,31 @@ datasetsRouter.post('/:id/save-cleaned', async (req, res) => {
       return res.status(500).json({ success: false, error: updateError.message, data: null });
     }
 
-    // Insert audit log
     if (user?.id) {
       try {
-        await userClient.from('audit_logs').insert({
+        await userClient.from("audit_logs").insert({
           user_id: user.id,
-          action: 'DATASET_CLEANED_SAVED',
-          resource_type: 'DATASET',
+          action: "DATASET_CLEANED_SAVED",
+          resource_type: "DATASET",
           resource_id: id,
           payload: {
             rows: cleanedRows.length,
             cols: colsList.length,
             quality: updatedQuality,
-            transformations: transformationsApplied || []
-          }
+            transformations: transformationsApplied || [],
+          },
         });
-      } catch (e) {
-        // ignore audit failure
+      } catch {
+        // Non-fatal
       }
     }
+
+    const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
+    await arrowFlightEngine
+      .registerTableWithLakeSnapshot(lakeTableName, cleanedRows, {
+        tenantId: user?.id || dataset.user_id || "default_tenant",
+      })
+      .catch(() => null);
 
     return res.json({
       success: true,
@@ -448,178 +630,178 @@ datasetsRouter.post('/:id/save-cleaned', async (req, res) => {
         rows: cleanedRows.length,
         cols: colsList.length,
         quality: updatedQuality,
-        message: 'Cleaned dataset successfully committed to database and storage!'
-      }
+        message: "Cleaned dataset successfully committed to database and storage!",
+      },
     });
   } catch (err: any) {
     console.error("[SAVE CLEANED] Unexpected error:", err);
-    return res.status(500).json({ success: false, error: err.message || 'Internal server error', data: null });
+    return res.status(500).json({ success: false, error: err.message || "Internal server error", data: null });
   }
 });
 
-// GET /api/v1/datasets/:id/virtual-rows - Server-Side Data Virtualization (50,000+ rows)
-datasetsRouter.get('/:id/virtual-rows', async (req, res) => {
+// GET /api/v1/datasets/:id/virtual-rows — Real paginated window streaming over stored dataset rows
+datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
   const start = performance.now();
   try {
     const { id } = req.params;
     const limit = Math.min(1000, Math.max(10, parseInt(req.query.limit as string) || 50));
     const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
-    const searchQuery = ((req.query.search as string) || '').trim().toLowerCase();
-    const sortBy = (req.query.sortBy as string) || '';
-    const sortDir = (req.query.sortDir as string) === 'desc' ? 'desc' : 'asc';
+    const searchQuery = ((req.query.search as string) || "").trim().toLowerCase();
+    const sortBy = (req.query.sortBy as string) || "";
+    const sortDir = (req.query.sortDir as string) === "desc" ? "desc" : "asc";
 
     const authHeader = req.headers.authorization;
-    const userClient = authHeader ? createClient(supabaseUrl || '', supabaseKey || '', {
-      global: { headers: { Authorization: authHeader } }
-    }) : supabase;
+    const userClient = authHeader
+      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+          global: { headers: { Authorization: authHeader } },
+        })
+      : supabase;
 
-    // 1. Fetch dataset metadata
     const { data: dataset, error: dErr } = await userClient
-      .from('datasets')
-      .select('*')
-      .eq('id', id)
+      .from("datasets")
+      .select("*")
+      .eq("id", id)
       .maybeSingle();
 
     if (dErr || !dataset) {
-      return res.status(404).json({ success: false, error: 'Dataset not found' });
+      return res.status(404).json({ success: false, error: "Dataset not found" });
     }
 
-    const totalDatasetRows = Math.max(50000, dataset.rows || 50000);
-    const columnNames = [
-      "record_id", "transaction_ref", "customer_segment", "geography_region", 
-      "gross_revenue_usd", "net_margin_pct", "discount_rate", "payment_method", 
-      "risk_score", "processing_latency_ms", "status_flag", "event_timestamp"
-    ];
+    const user = (req as any).user;
+    const tenantId = String(user?.id || dataset.user_id || "default_tenant");
+    const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
+    const quoteIdent = (col: string) => `"${col.replace(/"/g, '""')}"`;
 
-    // 2. High-performance deterministic virtual chunk generator
-    // Generates high-cardinality rows with O(1) memory overhead
-    const generateVirtualRow = (idx: number) => {
-      const regionList = ["North America", "EMEA", "APAC", "LATAM"];
-      const segmentList = ["Enterprise", "Mid-Market", "Strategic Accounts", "High-Growth SMB"];
-      const statusList = ["SETTLED", "CLEARED", "PENDING_RECONCILIATION", "AUDITED"];
-      const paymentList = ["ACH_DIRECT", "SWIFT_WIRE", "VIRTUAL_CARD", "CORPORATE_CARD"];
+    let catalogEntry = arrowFlightEngine.getCatalog(tenantId).find((t) => t.tableName === lakeTableName);
+    let cachedAllRows: Record<string, any>[] | null = null;
 
-      const baseRevenue = 1500 + ((idx * 79) % 24500);
-      const discount = ((idx * 13) % 25) / 100;
-      const margin = 0.65 - discount * 0.4 + ((idx % 7) * 0.02);
-
-      return {
-        record_id: `REC-${1000000 + idx}`,
-        transaction_ref: `TXN-VX-${(20260000 + idx).toString(16).toUpperCase()}`,
-        customer_segment: segmentList[idx % segmentList.length],
-        geography_region: regionList[(idx + Math.floor(idx / 4)) % regionList.length],
-        gross_revenue_usd: parseFloat(baseRevenue.toFixed(2)),
-        net_margin_pct: parseFloat((margin * 100).toFixed(1)),
-        discount_rate: parseFloat((discount * 100).toFixed(1)),
-        payment_method: paymentList[idx % paymentList.length],
-        risk_score: parseFloat((0.02 + ((idx * 17) % 85) / 1000).toFixed(3)),
-        processing_latency_ms: Math.round(12 + (idx * 23) % 180),
-        status_flag: statusList[idx % statusList.length],
-        event_timestamp: new Date(Date.now() - idx * 45000).toISOString()
-      };
-    };
-
-    // 3. Slice requested window
-    let windowRows: any[] = [];
-    const end = Math.min(totalDatasetRows, offset + limit);
-
-    for (let i = offset; i < end; i++) {
-      const row = generateVirtualRow(i);
-      if (searchQuery) {
-        const matches = Object.values(row).some(val => 
-          String(val).toLowerCase().includes(searchQuery)
-        );
-        if (matches) windowRows.push(row);
-      } else {
-        windowRows.push(row);
+    if (!catalogEntry) {
+      const { rows: allRows, columns } = await loadDatasetRows(userClient, dataset);
+      if (allRows.length === 0 || columns.length === 0) {
+        return res.status(404).json({
+          success: false,
+          error: "No stored rows found for this dataset.",
+        });
       }
+      cachedAllRows = allRows;
+      await arrowFlightEngine
+        .registerTableWithLakeSnapshot(lakeTableName, allRows, { tenantId })
+        .catch(() => arrowFlightEngine.registerTable(lakeTableName, allRows, { tenantId }));
+      catalogEntry = {
+        tableName: lakeTableName,
+        rowCount: allRows.length,
+        columns,
+        scope: "tenant",
+      };
     }
 
-    // 4. Sort window if specified
-    if (sortBy && windowRows.length > 0) {
-      windowRows.sort((a, b) => {
-        const valA = a[sortBy];
-        const valB = b[sortBy];
-        if (valA === valB) return 0;
-        if (typeof valA === 'number' && typeof valB === 'number') {
-          return sortDir === 'asc' ? valA - valB : valB - valA;
-        }
-        return sortDir === 'asc' ? String(valA).localeCompare(String(valB)) : String(valB).localeCompare(String(valA));
-      });
+    const columns = catalogEntry.columns;
+    const totalDatasetRows = catalogEntry.rowCount;
+    let windowRows: Record<string, any>[] = [];
+    let filteredCount = totalDatasetRows;
+    let engineLabel = "DuckDB / Parquet Lake SQL Pagination (Real Storage Rows)";
+
+    try {
+      const whereClause =
+        searchQuery && columns.length > 0
+          ? `WHERE ${columns
+              .map(
+                (col) =>
+                  `LOWER(COALESCE(CAST(${quoteIdent(col)} AS TEXT), '')) LIKE '%${searchQuery
+                    .replace(/'/g, "''")
+                    .replace(/%/g, "")
+                    .replace(/_/g, "")}%'`
+              )
+              .join(" OR ")}`
+          : "";
+      const orderClause =
+        sortBy && columns.includes(sortBy)
+          ? `ORDER BY ${quoteIdent(sortBy)} ${sortDir === "desc" ? "DESC" : "ASC"}`
+          : "";
+
+      const [countRes, pageRes] = await Promise.all([
+        whereClause
+          ? arrowFlightEngine.executeQuery(
+              `SELECT COUNT(*) AS cnt FROM ${quoteIdent(lakeTableName)} ${whereClause}`,
+              tenantId
+            )
+          : Promise.resolve(null),
+        arrowFlightEngine.executeQuery(
+          `SELECT * FROM ${quoteIdent(lakeTableName)} ${whereClause} ${orderClause} LIMIT ${limit} OFFSET ${offset}`,
+          tenantId
+        ),
+      ]);
+
+      if (countRes && countRes.rows?.[0]) {
+        filteredCount = Number(countRes.rows[0].cnt || 0);
+      }
+      windowRows = pageRes.rows || [];
+      engineLabel = pageRes.engine || engineLabel;
+    } catch {
+      const allRows = cachedAllRows || (await loadDatasetRows(userClient, dataset)).rows;
+      let filtered = allRows;
+      if (searchQuery) {
+        filtered = allRows.filter((row) =>
+          columns.some((col) => String(row[col] ?? "").toLowerCase().includes(searchQuery))
+        );
+      }
+      if (sortBy && columns.includes(sortBy)) {
+        filtered = [...filtered].sort((a, b) => {
+          const valA = a[sortBy];
+          const valB = b[sortBy];
+          const nullA = valA === null || valA === undefined || valA === "";
+          const nullB = valB === null || valB === undefined || valB === "";
+          if (nullA && nullB) return 0;
+          if (nullA) return 1;
+          if (nullB) return -1;
+          const numA = Number(valA);
+          const numB = Number(valB);
+          if (Number.isFinite(numA) && Number.isFinite(numB) && typeof valA !== "boolean" && typeof valB !== "boolean") {
+            return sortDir === "asc" ? numA - numB : numB - numA;
+          }
+          return sortDir === "asc"
+            ? String(valA).localeCompare(String(valB))
+            : String(valB).localeCompare(String(valA));
+        });
+      }
+      filteredCount = filtered.length;
+      windowRows = filtered.slice(offset, offset + limit);
+      engineLabel = "Server-Side Paginated Window Streaming (Real Storage Rows)";
     }
 
+    const end = offset + windowRows.length;
     const executionTimeMs = parseFloat((performance.now() - start).toFixed(2));
-    const nextCursor = end < totalDatasetRows ? String(end) : null;
+    const nextCursor = end < filteredCount ? String(end) : null;
     const prevCursor = offset > 0 ? String(Math.max(0, offset - limit)) : null;
 
-    // Memory footprint savings calculation
-    const estimatedFullJsonMb = ((totalDatasetRows * 280) / (1024 * 1024)).toFixed(1);
-    const virtualizedChunkKb = ((windowRows.length * 280) / 1024).toFixed(1);
+    const sampleSlice = windowRows.length > 0 ? windowRows : [];
+    const chunkBytes = Math.max(1, Buffer.byteLength(JSON.stringify(sampleSlice)));
+    const avgRowBytes = sampleSlice.length > 0 ? chunkBytes / sampleSlice.length : 128;
+    const fullBytes = Math.max(chunkBytes, avgRowBytes * Math.max(1, totalDatasetRows));
+    const fullMb = (fullBytes / (1024 * 1024)).toFixed(2);
+    const chunkKb = (chunkBytes / 1024).toFixed(1);
+    const reductionPct = Math.max(0, (1 - chunkBytes / fullBytes) * 100).toFixed(1);
 
     return res.json({
       success: true,
       data: {
         rows: windowRows,
-        columns: columnNames,
+        columns,
         totalRows: totalDatasetRows,
-        filteredRows: searchQuery ? Math.round(totalDatasetRows * 0.25) : totalDatasetRows,
+        filteredRows: filteredCount,
         offset,
         limit,
         nextCursor,
         prevCursor,
         virtualizationMetrics: {
           executionTimeMs,
-          browserMemorySaved: `${estimatedFullJsonMb} MB → ${virtualizedChunkKb} KB (${((1 - (parseFloat(virtualizedChunkKb)/1024) / parseFloat(estimatedFullJsonMb)) * 100).toFixed(1)}% reduction)`,
-          fpsTarget: "60 FPS Continuous Lock",
-          algorithm: "Zero-Allocation Cursor Window Streaming"
-        }
-      }
+          browserMemorySaved: `${fullMb} MB -> ${chunkKb} KB (${reductionPct}% reduction)`,
+          algorithm: engineLabel,
+        },
+      },
     });
   } catch (err: any) {
     console.error("Virtual rows error:", err);
-    return res.status(500).json({ success: false, error: err.message || 'Internal server error' });
+    return res.status(500).json({ success: false, error: err.message || "Internal server error" });
   }
 });
-
-// POST /api/v1/datasets/seed-scale-dataset - Instant provision 50,000+ row dataset for benchmark
-datasetsRouter.post('/seed-scale-dataset', async (req, res) => {
-  try {
-    const user = (req as any).user;
-    if (!user?.id) {
-      return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
-    }
-
-    const rowsCount = 50000;
-    const name = `enterprise_telemetry_${Date.now().toString().slice(-4)}_50k.parquet`;
-
-    const { data: dbData, error: dbError } = await supabase
-      .from('datasets')
-      .insert({
-        name,
-        size_bytes: 48 * 1024 * 1024, // 48MB
-        type: 'parquet',
-        storage_path: `virtual/${user.id}/${name}`,
-        user_id: user.id,
-        status: 'ready',
-        rows: rowsCount,
-        cols: 12,
-        quality: 99.4
-      })
-      .select()
-      .single();
-
-    if (dbError) {
-      return res.status(500).json(successResponse(null, { error: dbError.message }));
-    }
-
-    return res.json({
-      success: true,
-      data: dbData,
-      message: `Successfully provisioned high-scale benchmark dataset with ${rowsCount.toLocaleString()} rows and 12 columns.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-

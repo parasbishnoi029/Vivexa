@@ -37,9 +37,11 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: ["uvicorn", "server.services.scientific_fastapi:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "2"]
+    command: ["uvicorn", "server.services.scientific_fastapi:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
     ports:
       - "8001:8001"
+    volumes:
+      - vivexa_lake_data:/app/.vivexa_data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8001/health || exit 1"]
       interval: 15s
@@ -66,10 +68,11 @@ services:
       REDIS_URL: redis://redis:6379
       PYTHON_SCIENTIFIC_SERVICE_URL: http://scientific-worker:8001
       SCIENTIFIC_WORKER_URL: http://scientific-worker:8001
-      ADMIN_EMAILS: ${ADMIN_EMAILS:-parasbishnoi012@gmail.com}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       CONNECTOR_ENCRYPTION_KEY: ${CONNECTOR_ENCRYPTION_KEY:?Set CONNECTOR_ENCRYPTION_KEY in .env}
       AUDIT_SIGNING_SECRET: ${AUDIT_SIGNING_SECRET:?Set AUDIT_SIGNING_SECRET in .env}
-      SESSION_SECRET: ${SESSION_SECRET:-change-this-32-byte-secret-in-prod}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      LOCAL_AUTH_SECRET: ${LOCAL_AUTH_SECRET:?Set LOCAL_AUTH_SECRET in .env}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}
       S3_BUCKET: ${S3_BUCKET:-}
@@ -85,6 +88,8 @@ services:
       HF_API_KEY: ${HF_API_KEY:-}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       E2B_API_KEY: ${E2B_API_KEY:-}
+    volumes:
+      - vivexa_lake_data:/app/.vivexa_data
     ports:
       - "3000:3000"
 
@@ -101,4 +106,5 @@ services:
 volumes:
   vivexa_pg_data:
   vivexa_redis_data:
+  vivexa_lake_data:
   vivexa_ollama_models:

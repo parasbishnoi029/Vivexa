@@ -1,7 +1,10 @@
 import express from "express";
 import crypto from "crypto";
+import dns from "dns/promises";
+import net from "net";
 import { Client as PgClient } from "pg";
 import Papa from "papaparse";
+import { isBlockedIpLiteral } from "./sso";
 import { arrowFlightEngine } from "../services/arrowFlightEngine";
 import {
   ServerStateStore,
@@ -66,7 +69,8 @@ export function validateReadOnlySql(rawSql: string): { valid: boolean; sql: stri
 }
 
 /**
- * Blocks requests targeting cloud metadata endpoints and link-local addresses.
+ * Blocks requests targeting cloud metadata endpoints, loopback, link-local, or private RFC-1918/CGNAT ranges,
+ * including post-DNS-resolution IP validation to block DNS rebinding.
  */
 function isBlockedHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
@@ -74,21 +78,49 @@ function isBlockedHost(hostname: string): boolean {
   if (
     host === "metadata.google.internal" ||
     host === "metadata" ||
-    host === "169.254.169.254" ||
-    host.startsWith("169.254.") ||
-    host === "100.100.100.200" ||
-    host.startsWith("fe80:") ||
-    host === "0.0.0.0"
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
   ) {
     return true;
   }
-  if (
-    process.env.NODE_ENV === "production" &&
-    (host === "localhost" || host === "127.0.0.1" || host === "::1")
-  ) {
-    return true;
+  if (net.isIP(host)) {
+    return isBlockedIpLiteral(host);
   }
   return false;
+}
+
+async function assertConnectorHostPublic(hostname: string): Promise<void> {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (isBlockedHost(host)) {
+    throw new ConnectorHttpError(
+      403,
+      "Connection to private RFC-1918, loopback, link-local, or cloud metadata hosts is blocked."
+    );
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIpLiteral(host)) {
+      throw new ConnectorHttpError(403, "Connection to private or restricted IP addresses is blocked.");
+    }
+    return;
+  }
+  let resolved: Array<{ address: string; family: number }> = [];
+  try {
+    resolved = await dns.lookup(host, { all: true });
+  } catch {
+    throw new ConnectorHttpError(400, `Unable to resolve database host: ${host}`);
+  }
+  if (!resolved.length) {
+    throw new ConnectorHttpError(400, `No DNS records resolved for host: ${host}`);
+  }
+  for (const entry of resolved) {
+    if (isBlockedIpLiteral(entry.address)) {
+      throw new ConnectorHttpError(
+        403,
+        "Database hostname resolved to a blocked private RFC-1918, loopback, or metadata IP address."
+      );
+    }
+  }
 }
 
 function sanitizeTableName(name: string, prefix: string): string {
@@ -117,9 +149,22 @@ async function runPostgresReadOnlyQuery(params: {
   username?: string;
   password?: string;
   ssl?: boolean;
+  sslRejectUnauthorized?: boolean;
+  sslCaCert?: string;
   sql: string;
 }) {
-  const { connectionString, host, port = 5432, database, username, password, ssl = true, sql } = params;
+  const {
+    connectionString,
+    host,
+    port = 5432,
+    database,
+    username,
+    password,
+    ssl = true,
+    sslRejectUnauthorized = true,
+    sslCaCert,
+    sql,
+  } = params;
   const sqlCheck = validateReadOnlySql(sql);
   if (!sqlCheck.valid) {
     throw new ConnectorHttpError(400, sqlCheck.reason || "Invalid SQL.");
@@ -129,6 +174,15 @@ async function runPostgresReadOnlyQuery(params: {
   let targetDb = "";
   let clientConfig: any;
 
+  const sslConfig = ssl
+    ? {
+        rejectUnauthorized: sslRejectUnauthorized !== false,
+        ...(typeof sslCaCert === "string" && sslCaCert.includes("BEGIN CERTIFICATE")
+          ? { ca: sslCaCert.trim() }
+          : {}),
+      }
+    : undefined;
+
   try {
     if (typeof connectionString === "string" && connectionString.trim()) {
       const parsed = new URL(connectionString.trim());
@@ -137,12 +191,10 @@ async function runPostgresReadOnlyQuery(params: {
       }
       targetHost = parsed.hostname;
       targetDb = parsed.pathname.replace(/^\//, "");
-      if (isBlockedHost(targetHost)) {
-        throw new ConnectorHttpError(403, "Connection to restricted metadata or loopback host is blocked.");
-      }
+      await assertConnectorHostPublic(targetHost);
       clientConfig = {
         connectionString: connectionString.trim(),
-        ssl: ssl ? { rejectUnauthorized: false } : undefined,
+        ssl: sslConfig,
         connectionTimeoutMillis: 8000,
         query_timeout: 10000,
       };
@@ -155,16 +207,14 @@ async function runPostgresReadOnlyQuery(params: {
       }
       targetHost = String(host).trim();
       targetDb = String(database).trim();
-      if (isBlockedHost(targetHost)) {
-        throw new ConnectorHttpError(403, "Connection to restricted metadata or loopback host is blocked.");
-      }
+      await assertConnectorHostPublic(targetHost);
       clientConfig = {
         host: targetHost,
         port: Math.max(1, Math.min(65535, Number(port) || 5432)),
         database: targetDb,
         user: String(username).trim(),
         password: typeof password === "string" ? password : "",
-        ssl: ssl ? { rejectUnauthorized: false } : undefined,
+        ssl: sslConfig,
         connectionTimeoutMillis: 8000,
         query_timeout: 10000,
       };
@@ -679,6 +729,8 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
     username,
     password,
     ssl = true,
+    sslRejectUnauthorized = true,
+    sslCaCert,
     sql,
     saveConnector = false,
     saveEncryptedCredentials = false,
@@ -694,6 +746,8 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
       username,
       password,
       ssl,
+      sslRejectUnauthorized,
+      sslCaCert,
       sql,
     });
 
@@ -717,6 +771,8 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
           username,
           password,
           ssl: Boolean(ssl),
+          sslRejectUnauthorized: sslRejectUnauthorized !== false,
+          sslCaCert: typeof sslCaCert === "string" ? sslCaCert.trim() : undefined,
           sql: out.sql,
         });
       }
@@ -732,6 +788,8 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
           host: out.targetHost,
           database: out.targetDb,
           ssl: Boolean(ssl),
+          sslRejectUnauthorized: sslRejectUnauthorized !== false,
+          hasCustomCa: Boolean(typeof sslCaCert === "string" && sslCaCert.includes("BEGIN CERTIFICATE")),
           lastTableName: tableName,
           lastSqlPreview: out.sql.slice(0, 240),
         },

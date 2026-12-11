@@ -142,7 +142,7 @@ export async function enforceWorkspaceTokenBudgetMiddleware(
 ) {
   const workspaceId = (req.headers["x-workspace-id"] as string) || req.body?.workspaceId || "default-workspace";
   const user = (req as any).user;
-  const tier = resolveUserPlanTier(user);
+  const tier = await resolveUserPlanTierAsync(user);
   const caps = getTierTokenCaps(tier);
 
   const check = await distributedRateLimiter.consumeWindow(
@@ -205,6 +205,29 @@ export function resolveUserPlanTier(user: any): PlanTier {
   return "free";
 }
 
+export async function resolveUserPlanTierAsync(user: any): Promise<PlanTier> {
+  if (!user) return "free";
+  const [billingSub, override, stored] = await Promise.all([
+    user.id ? ServerStateStore.getBillingSubscriptionAsync(user.id) : Promise.resolve(null),
+    ServerStateStore.getEffectiveUserOverrideAsync(user.id, user.email),
+    user.id ? ServerStateStore.getUserSettingsAsync(user.id) : Promise.resolve(null),
+  ]);
+  const activeSubPlan = billingSub && billingSub.status === "active" ? billingSub.plan : null;
+  const plan = String(
+    override?.plan ||
+      activeSubPlan ||
+      stored?.plan ||
+      user.app_metadata?.plan ||
+      user.user_metadata?.plan ||
+      user.plan ||
+      "free"
+  ).toLowerCase();
+  if (plan.includes("enterprise")) return "enterprise";
+  if (plan.includes("pro") || plan.includes("team")) return "pro";
+  if (plan.includes("student") || plan.includes("academic")) return "student";
+  return "free";
+}
+
 export function getUserUsage(userId: string): number {
   const current = userAiUsageMirror.get(userId);
   if (!current) return 0;
@@ -244,7 +267,7 @@ export async function rateLimiterMiddleware(
     "127.0.0.1";
   const user = (req as any).user;
   const key = user?.id || clientIp;
-  const tier = resolveUserPlanTier(user);
+  const tier = await resolveUserPlanTierAsync(user);
   const limits = SERVER_PLAN_LIMITS[tier];
 
   const check = await distributedRateLimiter.consumeWindow(
@@ -288,7 +311,7 @@ export async function enforceAiQuotaMiddleware(
     return next();
   }
 
-  const tier = resolveUserPlanTier(user);
+  const tier = await resolveUserPlanTierAsync(user);
   const limits = SERVER_PLAN_LIMITS[tier];
 
   const check = await distributedRateLimiter.consumeWindow(
@@ -330,7 +353,7 @@ export async function checkDatasetUploadLimit(
 ): Promise<{ allowed: boolean; error?: string; code?: string }> {
   if (!user?.id) return { allowed: true };
 
-  const tier = resolveUserPlanTier(user);
+  const tier = await resolveUserPlanTierAsync(user);
   const limits = SERVER_PLAN_LIMITS[tier];
   const fileSizeMB = fileSizeBytes / (1024 * 1024);
 

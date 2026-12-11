@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import ExcelJS from "exceljs";
+import { execFileSync } from "node:child_process";
+import express from "express";
 import { validateReadOnlySql } from "../server/routes/connectors";
 import { E2BExecutionConnector } from "../server/services/E2BExecutionConnector";
 import { encryptConnectorSecret, decryptConnectorSecret } from "../server/utils/secretVault";
@@ -9,7 +11,7 @@ import { ServerStateStore } from "../server/services/ServerStateStore";
 import { isUserAdmin } from "../server/utils/rbac";
 import { resolveUserPlanTier } from "../server/limits";
 import { verifyStripeWebhookSignature } from "../server/routes/billing";
-import { validateExternalHttpsUrl } from "../server/routes/sso";
+import { validateExternalHttpsUrl, ssoPublicRouter, verifySamlXmlSignatureAndExtractClaims } from "../server/routes/sso";
 import { resolveConfinedLakePath } from "../server/services/parquetObjectStore";
 import { distributedRateLimiter } from "../server/services/distributedRateLimiter";
 
@@ -301,28 +303,31 @@ async function main() {
     }
   });
 
-  // 13. Bootstrap Super Admin / Enterprise override resists stale UUID Viewer/Free overrides
-  await runTest("13. Bootstrap Super Admin override resists stale UUID Viewer/Free record while members stay restricted", async () => {
+  // 13. Bootstrap Super Admin / Enterprise override via ADMIN_EMAILS resists stale UUID Viewer/Free overrides
+  await runTest("13. ADMIN_EMAILS bootstrap override resists stale UUID Viewer/Free record while members stay restricted", async () => {
+    const prevAdminEmails = process.env.ADMIN_EMAILS;
+    const bootstrapEmail = "admin.bootstrap@example.com";
+    process.env.ADMIN_EMAILS = bootstrapEmail;
     const staleUuid = `stale-uuid-${crypto.randomBytes(4).toString("hex")}`;
     ServerStateStore.upsertUserOverride(staleUuid, {
-      email: "parasbishnoi012@gmail.com",
+      email: bootstrapEmail,
       role: "Viewer",
       plan: "Free",
     });
 
     try {
-      const effective = ServerStateStore.getEffectiveUserOverride(staleUuid, "parasbishnoi012@gmail.com");
+      const effective = ServerStateStore.getEffectiveUserOverride(staleUuid, bootstrapEmail);
       assert.equal(effective?.role, "Super Admin", "Bootstrap Super Admin role must override stale Viewer UUID record");
       assert.equal(effective?.plan, "Enterprise", "Bootstrap Enterprise plan must override stale Free UUID record");
       assert.equal(
-        isUserAdmin({ id: staleUuid, email: "parasbishnoi012@gmail.com", role: "Viewer" }),
+        isUserAdmin({ id: staleUuid, email: bootstrapEmail, role: "Viewer" }),
         true,
-        "isUserAdmin must return true for bootstrap Super Admin even with stale Viewer record"
+        "isUserAdmin must return true for configured ADMIN_EMAILS even with stale Viewer record"
       );
       assert.equal(
-        resolveUserPlanTier({ id: staleUuid, email: "parasbishnoi012@gmail.com", plan: "free" }),
+        resolveUserPlanTier({ id: staleUuid, email: bootstrapEmail, plan: "free" }),
         "enterprise",
-        "resolveUserPlanTier must return enterprise for bootstrap Super Admin"
+        "resolveUserPlanTier must return enterprise for configured ADMIN_EMAILS"
       );
 
       assert.equal(
@@ -337,6 +342,8 @@ async function main() {
       );
     } finally {
       ServerStateStore.deleteUserOverride(staleUuid);
+      if (prevAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = prevAdminEmails;
     }
   });
 
@@ -493,8 +500,213 @@ async function main() {
     assert.equal(r3.allowed, false);
   });
 
+  // 19. Private RFC-1918 & loopback SSRF blocking on Postgres connector
+  await runTest("19. Postgres connector rejects RFC-1918 private networks and loopback hosts with 403", async () => {
+    const privateHosts = ["10.0.0.1", "192.168.1.1", "172.16.0.1", "127.0.0.1"];
+    for (const host of privateHosts) {
+      const res = await fetch(`${BASE_URL}/api/v1/connectors/postgres/query`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${memberToken}`,
+        },
+        body: JSON.stringify({
+          connectionString: `postgresql://user:pass@${host}:5432/prod`,
+          sql: "SELECT 1",
+        }),
+      });
+      assert.equal(res.status, 403, `Expected 403 SSRF block for private/loopback host ${host}, got ${res.status}`);
+    }
+  });
+
+  // 20. SAML 2.0 XML signature verification & single-use sso_code exchange
+  await runTest("20. SAML 2.0 ACS verifies RSA-SHA256 XML signatures, rejects tampered XML, and exchanges single-use code", async () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+
+    const samlDomain = `saml-verify-${crypto.randomBytes(3).toString("hex")}.example.com`;
+    const userEmail = `alice@${samlDomain}`;
+    const assertionBody = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assert1"><saml:Issuer>https://idp.${samlDomain}/entity</saml:Issuer><saml:Subject><saml:NameID>${userEmail}</saml:NameID></saml:Subject></saml:Assertion>`;
+    const digestB64 = crypto.createHash("sha256").update(assertionBody, "utf8").digest("base64");
+    const signedInfoXml = `<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_assert1"><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>${digestB64}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
+    const signer = crypto.createSign("RSA-SHA256");
+    signer.update(signedInfoXml, "utf8");
+    const sigB64 = signer.sign(privateKey, "base64");
+    const signedResponseXml = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">${signedInfoXml}<ds:SignatureValue>${sigB64}</ds:SignatureValue></ds:Signature>${assertionBody}</samlp:Response>`;
+
+    const validCheck = verifySamlXmlSignatureAndExtractClaims(signedResponseXml, publicKey);
+    assert.equal(validCheck.valid, true, `Valid signed SAML assertion must verify: ${validCheck.reason || ""}`);
+    assert.equal(validCheck.email, userEmail);
+
+    const tamperedXml = signedResponseXml.replace(userEmail, `mallory@${samlDomain}`);
+    const tamperedCheck = verifySamlXmlSignatureAndExtractClaims(tamperedXml, publicKey);
+    assert.equal(tamperedCheck.valid, false, "Tampered SAML NameID must fail XML DigestValue/Signature check");
+
+    // Mount ssoPublicRouter on ephemeral Express port to verify full HTTP ACS -> 302 sso_code -> /exchange
+    ServerStateStore.upsertSsoConfig({
+      domain: samlDomain,
+      organization_id: "org_saml_test",
+      provider_type: "saml",
+      display_name: "SAML Test Corp",
+      sso_url: `https://idp.${samlDomain}/sso`,
+      entity_id: `https://idp.${samlDomain}/entity`,
+      certificate_pem: publicKey,
+      enabled: true,
+      updated_at: new Date().toISOString(),
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.use(express.urlencoded({ extended: false }));
+    app.use("/api/v1/sso", ssoPublicRouter);
+    const srv = await new Promise<import("http").Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const addr = srv.address() as import("net").AddressInfo;
+    const localSsoBase = `http://127.0.0.1:${addr.port}/api/v1/sso`;
+
+    try {
+      const unsignedRes = await fetch(`${localSsoBase}/saml/acs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          SAMLResponse: Buffer.from(`<samlp:Response><saml:Assertion><saml:Subject><saml:NameID>${userEmail}</saml:NameID></saml:Subject></saml:Assertion></samlp:Response>`).toString("base64"),
+        }).toString(),
+        redirect: "manual",
+      });
+      assert.equal(unsignedRes.status, 401, "Unsigned SAML XML must be rejected with 401");
+
+      const validAcsRes = await fetch(`${localSsoBase}/saml/acs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          SAMLResponse: Buffer.from(signedResponseXml).toString("base64"),
+          RelayState: samlDomain,
+        }).toString(),
+        redirect: "manual",
+      });
+      assert.equal(validAcsRes.status, 302, "Valid SAML ACS post must redirect to /auth/callback?sso_code=...");
+      const location = validAcsRes.headers.get("location") || "";
+      const ssoCode = new URL(location).searchParams.get("sso_code") || "";
+      assert.ok(ssoCode.startsWith("vx_sso_"), "Redirect must include one-time sso_code");
+
+      const exchRes = await fetch(`${localSsoBase}/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ssoCode }),
+      });
+      assert.equal(exchRes.status, 200);
+      const exchJson: any = await exchRes.json();
+      assert.ok(exchJson?.data?.session?.access_token?.startsWith("vx_sess_"), "Exchange must return signed vx_sess_ token");
+
+      const replayRes = await fetch(`${localSsoBase}/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ssoCode }),
+      });
+      assert.equal(replayRes.status, 401, "Replaying single-use ssoCode must return 401");
+    } finally {
+      srv.close();
+      ServerStateStore.deleteLocalUser(userEmail);
+    }
+  });
+
+  // 21. OIDC callback rejects tampered/forged state on live server
+  await runTest("21. OIDC callback rejects forged state with 401", async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/sso/oidc/callback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: "fake_auth_code", state: "forged-tampered-state" }),
+    });
+    assert.equal(res.status, 401, "Tampered OIDC state must be rejected with 401");
+  });
+
+  // 22. NODE_ENV=production fail-fast check in strict self-hosted mode + managed Cloud Run graceful boot
+  await runTest("22. Production boot fails fast in strict mode when secrets are missing & boots cleanly on managed Cloud Run", async () => {
+    let exitCode = 0;
+    let combinedOutput = "";
+    try {
+      execFileSync(
+        process.execPath,
+        ["--import", "tsx", "-e", "import('./server.ts').then(m => m.assertProductionSecurityConfig())"],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: "production",
+            VIVEXA_SKIP_AUTO_START: "true",
+            K_SERVICE: "",
+            K_REVISION: "",
+            AUDIT_SIGNING_SECRET: "",
+            SESSION_SECRET: "",
+            LOCAL_AUTH_SECRET: "",
+          },
+          stdio: "pipe",
+          timeout: 15000,
+        }
+      );
+    } catch (err: any) {
+      exitCode = err.status || 1;
+      combinedOutput = `${err.stdout?.toString() || ""}${err.stderr?.toString() || ""}`;
+    }
+    assert.notEqual(exitCode, 0, "Strict production boot check without secrets must exit non-zero");
+    assert.ok(
+      combinedOutput.includes("FATAL SECURITY CONFIGURATION"),
+      `Expected FATAL SECURITY CONFIGURATION error, got: ${combinedOutput}`
+    );
+
+    // Managed Cloud Run revision without custom secrets must pass startup checks with 256-bit random runtime keys
+    execFileSync(
+      process.execPath,
+      ["--import", "tsx", "-e", "import('./server.ts').then(m => m.assertProductionSecurityConfig())"],
+      {
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          VIVEXA_SKIP_AUTO_START: "true",
+          K_SERVICE: "vivexa",
+          K_REVISION: "vivexa-00087-test",
+          STRICT_PRODUCTION_SECRETS: "",
+          AUDIT_SIGNING_SECRET: "",
+          SESSION_SECRET: "",
+          LOCAL_AUTH_SECRET: "",
+        },
+        stdio: "pipe",
+        timeout: 15000,
+      }
+    );
+  });
+
+  // 23. Direct async Postgres/cache per-user state getters & tier resolution
+  await runTest("23. Async per-user state getters (settings, API keys, SSO configs, plan tier) stay consistent across updates", async () => {
+    const { resolveUserPlanTierAsync } = await import("../server/limits");
+    const uid = `async-test-${crypto.randomBytes(4).toString("hex")}`;
+    const email = `${uid}@example.com`;
+    ServerStateStore.upsertUserSettings(uid, {
+      theme: "light",
+      plan: "Pro",
+      profile: { full_name: "Async Verifier" },
+    });
+    const settings = await ServerStateStore.getUserSettingsAsync(uid);
+    assert.equal(settings?.plan, "Pro");
+    assert.equal(settings?.theme, "light");
+
+    const tier = await resolveUserPlanTierAsync({ id: uid, email });
+    assert.equal(tier, "pro", "resolveUserPlanTierAsync must reflect Pro settings immediately");
+
+    const keys = await ServerStateStore.getApiKeysAsync(uid);
+    assert.ok(Array.isArray(keys), "getApiKeysAsync must return an array");
+
+    const ssoConfigs = await ServerStateStore.listSsoConfigsAsync();
+    assert.ok(Array.isArray(ssoConfigs), "listSsoConfigsAsync must return sanitized configs");
+
+    ServerStateStore.deleteUserOverride(uid);
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
-  console.log("\n🎉 ALL 18 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO, PARQUET & SCHEDULER TESTS PASSED!\n");
+  console.log("\n🎉 ALL 23 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO, PARQUET & MULTI-REPLICA TESTS PASSED!\n");
   process.exit(0);
 }
 
