@@ -113,6 +113,12 @@
       "profile": {
         "full_name": "Security Tester"
       }
+    },
+    "local-2304ad61-3098-4431-ae54-f65d77037674": {
+      "updated_at": "2026-12-11T05:30:34.820Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
     }
   },
   "userOverrides": {
@@ -192,7 +198,55 @@
       "company": "Security's Workspace",
       "role": "Member",
       "createdAt": "2026-12-10T16:43:08.508Z"
+    },
+    "sec_test_7da61ddb@example.com": {
+      "id": "local-2304ad61-3098-4431-ae54-f65d77037674",
+      "email": "sec_test_7da61ddb@example.com",
+      "passwordHash": "db65227d4140778b4a7281f27a6b6aa1dacc07d3a47da3440727c509e2ba73e7a5445373bd0bf10f8ec0c135da0782ce245cf658ac084dd1c1c29f5c69e6eebe",
+      "passwordSalt": "7512fa9a7a5f1413caf862c227d45b88",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-11T05:30:34.791Z"
     }
   },
-  "dataConnectors": []
+  "dataConnectors": [],
+  "auditCertificates": [
+    {
+      "id": "cert_mxijrymg_a1f793e9",
+      "user_id": "local-2304ad61-3098-4431-ae54-f65d77037674",
+      "dataset_name": "q4_revenue.csv",
+      "dataset_hash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+      "python_version": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+      "sha256_hash": "16dc579c1db025c405bd2f55da789f8e730c5637599ad1fbb1c6c5ede0d6ef32",
+      "signature": "359584420a50b5c7a08b05e3dcc50fc9d35ffe24a5277746ffad790fd555c8a8",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/1.0",
+        "certificateId": "cert_mxijrymg_a1f793e9",
+        "datasetName": "q4_revenue.csv",
+        "datasetHash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        "reportTitle": "Q4 Board Financial Audit",
+        "verifiedMetrics": [
+          {
+            "label": "pearson_r",
+            "value": "0.9912"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": "7bf1c9b5ee11afc59f813faa8a786001ad4d376bbb996b394a0dee43387587a4",
+        "pythonCodePreview": "stats.pearsonr(df['spend'], df['revenue'])",
+        "sqlQueries": [
+          "SELECT CORR(spend, revenue) FROM q4_revenue;"
+        ],
+        "generatedAt": "2026-12-11T05:30:35.656Z"
+      },
+      "created_at": "2026-12-11T05:30:35.656Z"
+    }
+  ],
+  "ssoConfigs": {},
+  "billingSubscriptions": {}
 }

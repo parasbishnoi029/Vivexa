@@ -6,10 +6,18 @@
 
 import { PythonCalculationClient } from "./pythonCalculationEngine";
 
+export interface ColumnCleaningOverride {
+  missingStrategy?: 'auto' | 'mean' | 'median' | 'mode' | 'knn_median' | 'ffill' | 'bfill' | 'interpolate' | 'drop_rows' | 'constant';
+  constantFillValue?: any;
+  outlierTreatment?: 'flag' | 'remove' | 'winsorize' | 'winsorize_99' | 'cap' | 'none';
+  drop?: boolean;
+  targetType?: 'numeric' | 'string' | 'date' | 'boolean';
+}
+
 export interface CleaningOptions {
-  missingValueStrategy: 'auto' | 'mean' | 'median' | 'mode' | 'ffill' | 'bfill' | 'interpolate' | 'drop_rows' | 'drop_cols';
-  outlierMethod: 'iqr' | 'zscore' | 'modified_zscore';
-  outlierTreatment: 'flag' | 'remove' | 'winsorize' | 'cap';
+  missingValueStrategy: 'auto' | 'mean' | 'median' | 'mode' | 'knn_median' | 'ffill' | 'bfill' | 'interpolate' | 'drop_rows' | 'drop_cols';
+  outlierMethod: 'iqr' | 'zscore' | 'modified_zscore' | 'mad_zscore';
+  outlierTreatment: 'flag' | 'remove' | 'winsorize' | 'winsorize_99' | 'cap' | 'none';
   removeDuplicates: boolean;
   fuzzyDeduplicate?: boolean;
   fuzzySimilarityThreshold?: number; // 0.0 to 1.0, e.g. 0.85
@@ -23,6 +31,7 @@ export interface CleaningOptions {
   encodingStrategy?: 'none' | 'onehot' | 'label' | 'ordinal';
   scalingStrategy?: 'none' | 'standard' | 'minmax' | 'robust' | 'log';
   targetColumn?: string;
+  columnOverrides?: Record<string, ColumnCleaningOverride>;
 }
 
 export interface CleaningIssue {
@@ -33,6 +42,19 @@ export interface CleaningIssue {
   description: string;
   severity: 'low' | 'medium' | 'high' | 'critical';
   suggestedAction: string;
+}
+
+export interface StatisticalDelta {
+  column: string;
+  dataType: string;
+  meanBefore?: number;
+  meanAfter?: number;
+  stdBefore?: number;
+  stdAfter?: number;
+  nullsBefore: number;
+  nullsAfter: number;
+  outliersTreated: number;
+  varianceDeltaPct?: number;
 }
 
 export interface CleaningAuditLog {
@@ -52,6 +74,8 @@ export interface CleaningAuditLog {
   detectedIssues: CleaningIssue[];
   qualityScoreBefore: number;
   qualityScoreAfter: number;
+  qualityScoreGain: number;
+  statisticalDeltas: StatisticalDelta[];
 }
 
 export interface CleanedDatasetResult {
@@ -280,8 +304,69 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
   return issues;
 }
 
+import ExcelJS from "exceljs";
+
 /**
- * Execute automated or configured data cleaning on dataset rows
+ * Executes non-parametric k-nearest neighbors (KNN) median imputation for a missing numeric cell.
+ */
+function knnMedianImpute(
+  targetCol: string,
+  targetRowIdx: number,
+  allRows: Record<string, any>[],
+  numericCols: string[],
+  k: number = 3
+): number {
+  const targetRow = allRows[targetRowIdx];
+  const candidateRowsWithTarget = allRows
+    .map((r, idx) => ({ row: r, idx }))
+    .filter(
+      item =>
+        item.idx !== targetRowIdx &&
+        item.row[targetCol] !== null &&
+        item.row[targetCol] !== undefined &&
+        item.row[targetCol] !== "" &&
+        !isNaN(Number(item.row[targetCol]))
+    );
+
+  if (candidateRowsWithTarget.length === 0) return 0;
+  if (candidateRowsWithTarget.length <= k) {
+    const vals = candidateRowsWithTarget.map(item => Number(item.row[targetCol]));
+    return parseFloat(median(vals).toFixed(4));
+  }
+
+  // Calculate standard deviations for normalization
+  const colStds: Record<string, number> = {};
+  for (const c of numericCols) {
+    if (c === targetCol) continue;
+    const vals = allRows.map(r => Number(r[c])).filter(n => !isNaN(n));
+    colStds[c] = stdDev(vals) || 1;
+  }
+
+  // Distance computation
+  const scored = candidateRowsWithTarget.map(candidate => {
+    let distSq = 0;
+    let dims = 0;
+    for (const c of numericCols) {
+      if (c === targetCol) continue;
+      const tVal = Number(targetRow[c]);
+      const cVal = Number(candidate.row[c]);
+      if (!isNaN(tVal) && !isNaN(cVal)) {
+        const diff = (tVal - cVal) / colStds[c];
+        distSq += diff * diff;
+        dims++;
+      }
+    }
+    const dist = dims > 0 ? Math.sqrt(distSq / dims) : 999999;
+    return { val: Number(candidate.row[targetCol]), dist };
+  });
+
+  scored.sort((a, b) => a.dist - b.dist);
+  const nearestVals = scored.slice(0, k).map(s => s.val);
+  return parseFloat(median(nearestVals).toFixed(4));
+}
+
+/**
+ * Execute automated or configured data cleaning on dataset rows with enterprise algorithms
  */
 export function cleanDataset(
   rawRows: Record<string, any>[],
@@ -292,6 +377,8 @@ export function cleanDataset(
     outlierMethod: options.outlierMethod || 'iqr',
     outlierTreatment: options.outlierTreatment || 'cap',
     removeDuplicates: options.removeDuplicates ?? true,
+    fuzzyDeduplicate: options.fuzzyDeduplicate ?? false,
+    fuzzySimilarityThreshold: options.fuzzySimilarityThreshold || 0.88,
     cleanColumnNames: options.cleanColumnNames ?? true,
     trimWhitespace: options.trimWhitespace ?? true,
     standardizeDates: options.standardizeDates ?? true,
@@ -300,7 +387,8 @@ export function cleanDataset(
     removeLowVarianceCols: options.removeLowVarianceCols ?? false,
     encodingStrategy: options.encodingStrategy || 'none',
     scalingStrategy: options.scalingStrategy || 'none',
-    targetColumn: options.targetColumn
+    targetColumn: options.targetColumn,
+    columnOverrides: options.columnOverrides || {}
   };
 
   const timestamp = new Date().toISOString();
@@ -317,14 +405,40 @@ export function cleanDataset(
   const columnsDropped: string[] = [];
   const columnsAdded: string[] = [];
 
-  // Count initial nulls
+  // Track initial per-column statistical profile
+  const initialStats: Record<string, { nulls: number; mean?: number; std?: number; isNumeric: boolean }> = {};
+  for (const c of cols) {
+    const rawVals = rows.map(r => r[c]);
+    const nulls = rawVals.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan").length;
+    const nonNullNums = rawVals.map(Number).filter(n => !isNaN(n));
+    const isNum = nonNullNums.length > 0 && nonNullNums.length >= (rawVals.length - nulls) * 0.8;
+    initialStats[c] = {
+      nulls,
+      isNumeric: isNum,
+      mean: isNum && nonNullNums.length > 0 ? mean(nonNullNums) : undefined,
+      std: isNum && nonNullNums.length > 1 ? stdDev(nonNullNums) : undefined
+    };
+  }
+
+  // Count initial total nulls
   let initialNullCount = 0;
-  for (const r of rows) {
-    for (const c of cols) {
-      const v = r[c];
-      if (v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan") {
-        initialNullCount++;
-      }
+  for (const c of cols) initialNullCount += initialStats[c].nulls;
+
+  // 0. Process direct column drop overrides
+  if (opts.columnOverrides) {
+    const directDrops = Object.entries(opts.columnOverrides)
+      .filter(([_, override]) => override.drop)
+      .map(([colName]) => colName);
+    
+    if (directDrops.length > 0) {
+      cols = cols.filter(c => !directDrops.includes(c));
+      rows = rows.map(r => {
+        const filtered: Record<string, any> = {};
+        for (const c of cols) filtered[c] = r[c];
+        return filtered;
+      });
+      columnsDropped.push(...directDrops);
+      transformationsApplied.push(`Dropped ${directDrops.length} column(s) per manual override: ${directDrops.join(', ')}`);
     }
   }
 
@@ -352,6 +466,16 @@ export function cleanDataset(
       }
       return newObj;
     });
+
+    // Remap column overrides keys if column names changed
+    if (opts.columnOverrides) {
+      const remappedOverrides: Record<string, ColumnCleaningOverride> = {};
+      for (const [oldName, override] of Object.entries(opts.columnOverrides)) {
+        const targetKey = colNameMap[oldName] || oldName;
+        remappedOverrides[targetKey] = override;
+      }
+      opts.columnOverrides = remappedOverrides;
+    }
 
     cols = newCols;
     transformationsApplied.push("Sanitized and standardized column names to lowercase snake_case");
@@ -420,7 +544,7 @@ export function cleanDataset(
       }
 
       // Parse Currencies ($1,234.50 -> 1234.50)
-      if (typeof val === 'string' && opts.parseCurrencies && /^[$€£₹₽]\s*[-+]?\d{1,3}(,\d{3})*(\.\d+)?$/.test(val) || /^[-+]?\d{1,3}(,\d{3})*(\.\d+)?\s*[$€£₹₽]$/.test(val) || /^[$€£₹₽]\s*[-+]?\d+(\.\d+)?$/.test(val)) {
+      if (typeof val === 'string' && opts.parseCurrencies && (/^[$€£₹₽]\s*[-+]?\d{1,3}(,\d{3})*(\.\d+)?$/.test(val) || /^[-+]?\d{1,3}(,\d{3})*(\.\d+)?\s*[$€£₹₽]$/.test(val) || /^[$€£₹₽]\s*[-+]?\d+(\.\d+)?$/.test(val))) {
         const num = parseFloat(val.replace(/[$€£₹₽,\s]/g, ''));
         if (!isNaN(num)) val = num;
       }
@@ -430,8 +554,7 @@ export function cleanDataset(
         const parsedTime = Date.parse(val);
         if (!isNaN(parsedTime) && (val.includes('-') || val.includes('/'))) {
           const dateStr = new Date(parsedTime).toISOString().split('T')[0];
-          // Prevent 2025-13-01 which Javascript might roll over to 2026-01-01 but we can just use simple validity
-          if ((val.includes('-13-') || val.includes('/13/')) || val.toLowerCase() === 'not-a-date') val = null; // Basic heuristic
+          if ((val.includes('-13-') || val.includes('/13/')) || val.toLowerCase() === 'not-a-date') val = null;
           else val = dateStr;
         }
       }
@@ -529,8 +652,19 @@ export function cleanDataset(
     }
   }
 
-  // 5. Handle Missing Values
+  // List of active numeric columns for imputation algorithms like KNN
+  const activeNumericCols = cols.filter(c => {
+    const sample = rows.map(r => r[c]).filter(v => v !== null && v !== undefined && String(v).trim() !== "");
+    return sample.length > 0 && sample.every(v => !isNaN(Number(v)));
+  });
+
+  // 5. Handle Missing Values (Global Strategy + Per-Column Overrides + KNN Median)
   for (const c of cols) {
+    const override = opts.columnOverrides?.[c];
+    const colMissingStrategy = override?.missingStrategy && override.missingStrategy !== 'auto'
+      ? override.missingStrategy
+      : opts.missingValueStrategy;
+
     const rawVals = rows.map(r => r[c]);
     const nullIndices: number[] = [];
     const nonNullVals: any[] = [];
@@ -548,19 +682,35 @@ export function cleanDataset(
     const isNumericCol = nonNullVals.length > 0 && nonNullVals.every(v => !isNaN(Number(v)));
     let fillVal: any = null;
 
-    if (opts.missingValueStrategy === 'drop_rows') {
+    if (colMissingStrategy === 'constant' && override?.constantFillValue !== undefined) {
+      for (const idx of nullIndices) {
+        rows[idx][c] = override.constantFillValue;
+      }
+      transformationsApplied.push(`Imputed ${nullIndices.length} missing cell(s) in '${c}' with custom constant: ${override.constantFillValue}`);
+      continue;
+    }
+
+    if (colMissingStrategy === 'drop_rows') {
       rows = rows.filter(r => r[c] !== null && r[c] !== undefined && r[c] !== "");
       transformationsApplied.push(`Dropped rows with missing values in column '${c}'`);
       continue;
     }
 
-    if (opts.missingValueStrategy === 'mean' || (opts.missingValueStrategy === 'auto' && isNumericCol)) {
+    if (colMissingStrategy === 'knn_median' && isNumericCol) {
+      for (const idx of nullIndices) {
+        rows[idx][c] = knnMedianImpute(c, idx, rows, activeNumericCols, 3);
+      }
+      transformationsApplied.push(`Applied K-Nearest Neighbors (KNN k=3) median imputation on column '${c}'`);
+      continue;
+    }
+
+    if (colMissingStrategy === 'mean' || (colMissingStrategy === 'auto' && isNumericCol)) {
       fillVal = parseFloat(mean(nonNullVals.map(Number)).toFixed(4));
-    } else if (opts.missingValueStrategy === 'median') {
+    } else if (colMissingStrategy === 'median') {
       fillVal = parseFloat(median(nonNullVals.map(Number)).toFixed(4));
-    } else if (opts.missingValueStrategy === 'mode' || (opts.missingValueStrategy === 'auto' && !isNumericCol)) {
+    } else if (colMissingStrategy === 'mode' || (colMissingStrategy === 'auto' && !isNumericCol)) {
       fillVal = mode(nonNullVals);
-    } else if (opts.missingValueStrategy === 'ffill') {
+    } else if (colMissingStrategy === 'ffill') {
       let lastVal: any = nonNullVals[0] || 'N/A';
       for (let i = 0; i < rows.length; i++) {
         if (rows[i][c] === null || rows[i][c] === undefined || rows[i][c] === "") {
@@ -571,7 +721,7 @@ export function cleanDataset(
       }
       transformationsApplied.push(`Applied Forward Fill imputation on column '${c}'`);
       continue;
-    } else if (opts.missingValueStrategy === 'bfill') {
+    } else if (colMissingStrategy === 'bfill') {
       let nextVal: any = nonNullVals[nonNullVals.length - 1] || 'N/A';
       for (let i = rows.length - 1; i >= 0; i--) {
         if (rows[i][c] === null || rows[i][c] === undefined || rows[i][c] === "") {
@@ -582,7 +732,7 @@ export function cleanDataset(
       }
       transformationsApplied.push(`Applied Backward Fill imputation on column '${c}'`);
       continue;
-    } else if (opts.missingValueStrategy === 'interpolate' && isNumericCol) {
+    } else if (colMissingStrategy === 'interpolate' && isNumericCol) {
       // Linear interpolation
       for (let i = 0; i < rows.length; i++) {
         if (rows[i][c] === null || rows[i][c] === undefined || rows[i][c] === "") {
@@ -615,38 +765,73 @@ export function cleanDataset(
     }
   }
 
-  // 6. Detect and Handle Outliers using Python Math Engine
+  // 6. Detect and Handle Outliers (IQR + MAD Z-score + Winsorize 99% + Overrides)
   let initialOutlierCount = 0;
   let finalOutlierCount = 0;
+  const outliersTreatedByCol: Record<string, number> = {};
 
   for (const c of cols) {
+    const override = opts.columnOverrides?.[c];
+    const colTreatment = override?.outlierTreatment || opts.outlierTreatment;
+    if (colTreatment === 'none') continue;
+
     const validRows = rows.filter(r => r[c] !== null && r[c] !== undefined && String(r[c]).trim() !== "");
     const numArr = validRows.map(r => Number(r[c])).filter(n => !isNaN(n));
-    if (numArr.length < 10) continue;
-
-    const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
-    const lowerFence = parseFloat((stats.q25 - 1.5 * stats.iqr).toFixed(4));
-    const upperFence = parseFloat((stats.q75 + 1.5 * stats.iqr).toFixed(4));
+    if (numArr.length < 8) continue;
 
     let outlierIndices: number[] = [];
-    rows.forEach((r, idx) => {
-      if (r[c] === null || r[c] === undefined || String(r[c]).trim() === "") return;
-      const val = Number(r[c]);
-      if (!isNaN(val) && (val < lowerFence || val > upperFence)) {
-        outlierIndices.push(idx);
-      }
-    });
+
+    if (opts.outlierMethod === 'mad_zscore') {
+      // Median Absolute Deviation (MAD) robust outlier detection
+      const med = median(numArr);
+      const absDevs = numArr.map(x => Math.abs(x - med));
+      const mad = median(absDevs);
+
+      rows.forEach((r, idx) => {
+        if (r[c] === null || r[c] === undefined || String(r[c]).trim() === "") return;
+        const val = Number(r[c]);
+        if (!isNaN(val)) {
+          let modifiedZ = 0;
+          if (mad > 0) {
+            modifiedZ = (0.6745 * Math.abs(val - med)) / mad;
+          } else {
+            const meanDev = mean(absDevs);
+            modifiedZ = (0.6745 * Math.abs(val - med)) / (1.2533 * meanDev + 1e-6);
+          }
+          if (modifiedZ > 3.5) {
+            outlierIndices.push(idx);
+          }
+        }
+      });
+    } else {
+      // Standard Tukey's IQR rule
+      const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
+      const lowerFence = parseFloat((stats.q25 - 1.5 * stats.iqr).toFixed(4));
+      const upperFence = parseFloat((stats.q75 + 1.5 * stats.iqr).toFixed(4));
+
+      rows.forEach((r, idx) => {
+        if (r[c] === null || r[c] === undefined || String(r[c]).trim() === "") return;
+        const val = Number(r[c]);
+        if (!isNaN(val) && (val < lowerFence || val > upperFence)) {
+          outlierIndices.push(idx);
+        }
+      });
+    }
 
     initialOutlierCount += outlierIndices.length;
+    outliersTreatedByCol[c] = outlierIndices.length;
 
-    if (outlierIndices.length > 0 && opts.outlierTreatment === 'cap') {
+    if (outlierIndices.length > 0 && colTreatment === 'cap') {
+      const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
+      const lowerFence = parseFloat((stats.q25 - 1.5 * stats.iqr).toFixed(4));
+      const upperFence = parseFloat((stats.q75 + 1.5 * stats.iqr).toFixed(4));
       for (const idx of outlierIndices) {
         const val = Number(rows[idx][c]);
         if (val < lowerFence) rows[idx][c] = lowerFence;
         else if (val > upperFence) rows[idx][c] = upperFence;
       }
       transformationsApplied.push(`Capped ${outlierIndices.length} outlier(s) in column '${c}' to IQR bounds [${lowerFence}, ${upperFence}]`);
-    } else if (outlierIndices.length > 0 && opts.outlierTreatment === 'winsorize') {
+    } else if (outlierIndices.length > 0 && colTreatment === 'winsorize') {
       const sortedNums = [...numArr].sort((a, b) => a - b);
       const p5 = parseFloat((sortedNums[Math.floor(sortedNums.length * 0.05)] || sortedNums[0]).toFixed(4));
       const p95 = parseFloat((sortedNums[Math.floor(sortedNums.length * 0.95)] || sortedNums[sortedNums.length - 1]).toFixed(4));
@@ -656,10 +841,20 @@ export function cleanDataset(
         else if (val > p95) rows[idx][c] = p95;
       }
       transformationsApplied.push(`Winsorized ${outlierIndices.length} outlier(s) in column '${c}' to 5th-95th percentiles [${p5}, ${p95}]`);
-    } else if (outlierIndices.length > 0 && opts.outlierTreatment === 'remove') {
+    } else if (outlierIndices.length > 0 && colTreatment === 'winsorize_99') {
+      const sortedNums = [...numArr].sort((a, b) => a - b);
+      const p1 = parseFloat(quantile(sortedNums, 0.01).toFixed(4));
+      const p99 = parseFloat(quantile(sortedNums, 0.99).toFixed(4));
+      for (const idx of outlierIndices) {
+        const val = Number(rows[idx][c]);
+        if (val < p1) rows[idx][c] = p1;
+        else if (val > p99) rows[idx][c] = p99;
+      }
+      transformationsApplied.push(`Winsorized (99th percentile) ${outlierIndices.length} outlier(s) in column '${c}' to [${p1}, ${p99}]`);
+    } else if (outlierIndices.length > 0 && colTreatment === 'remove') {
       rows = rows.filter((_, idx) => !outlierIndices.includes(idx));
       transformationsApplied.push(`Removed ${outlierIndices.length} outlier row(s) based on column '${c}'`);
-    } else if (outlierIndices.length > 0 && opts.outlierTreatment === 'flag') {
+    } else if (outlierIndices.length > 0 && colTreatment === 'flag') {
       const flagCol = `${c}_is_outlier`;
       cols.push(flagCol);
       columnsAdded.push(flagCol);
@@ -670,7 +865,7 @@ export function cleanDataset(
     }
   }
 
-  // 7. Feature Scaling (Standard / MinMax / Robust / Log) with Python stats
+  // 7. Feature Scaling (Standard / MinMax / Robust / Log)
   if (opts.scalingStrategy && opts.scalingStrategy !== 'none') {
     for (const c of cols) {
       const nums = rows.map(r => Number(r[c])).filter(n => !isNaN(n));
@@ -702,18 +897,49 @@ export function cleanDataset(
     transformationsApplied.push(`Applied '${opts.scalingStrategy}' Feature Scaling across numeric variables`);
   }
 
-  // Calculate final nulls
+  // Calculate final nulls & compute distribution statistical deltas
   let finalNullCount = 0;
-  for (const r of rows) {
-    for (const c of cols) {
-      const v = r[c];
-      if (v === null || v === undefined || v === "") finalNullCount++;
+  const statisticalDeltas: StatisticalDelta[] = [];
+
+  for (const c of cols) {
+    const rawVals = rows.map(r => r[c]);
+    const nullsAfter = rawVals.filter(v => v === null || v === undefined || v === "").length;
+    finalNullCount += nullsAfter;
+
+    const numsAfter = rawVals.map(Number).filter(n => !isNaN(n));
+    const isNum = numsAfter.length > 0 && numsAfter.length >= (rawVals.length - nullsAfter) * 0.8;
+    const meanAfter = isNum && numsAfter.length > 0 ? parseFloat(mean(numsAfter).toFixed(4)) : undefined;
+    const stdAfter = isNum && numsAfter.length > 1 ? parseFloat(stdDev(numsAfter).toFixed(4)) : undefined;
+
+    // Map before stats using reverse mapping
+    const originalCol = Object.keys(colNameMap).find(k => colNameMap[k] === c) || c;
+    const init = initialStats[originalCol] || { nulls: 0, isNumeric: isNum };
+
+    let varianceDeltaPct: number | undefined = undefined;
+    if (init.std !== undefined && stdAfter !== undefined && init.std > 0) {
+      const varBefore = init.std * init.std;
+      const varAfter = stdAfter * stdAfter;
+      varianceDeltaPct = parseFloat((((varAfter - varBefore) / varBefore) * 100).toFixed(2));
     }
+
+    statisticalDeltas.push({
+      column: c,
+      dataType: isNum ? 'numeric' : 'categorical',
+      meanBefore: init.mean !== undefined ? parseFloat(init.mean.toFixed(4)) : undefined,
+      meanAfter,
+      stdBefore: init.std !== undefined ? parseFloat(init.std.toFixed(4)) : undefined,
+      stdAfter,
+      nullsBefore: init.nulls,
+      nullsAfter,
+      outliersTreated: outliersTreatedByCol[c] || 0,
+      varianceDeltaPct
+    });
   }
 
-  // Quality score before & after
+  // Quality scores and gain
   const qualityScoreBefore = Math.max(0, Math.min(100, Math.round(100 - (initialNullCount / (initialRowCount * initialColCount || 1)) * 60 - (duplicateRowsRemoved / initialRowCount) * 30)));
   const qualityScoreAfter = Math.max(0, Math.min(100, Math.round(100 - (finalNullCount / (rows.length * cols.length || 1)) * 60)));
+  const qualityScoreGain = Math.max(0, qualityScoreAfter - qualityScoreBefore);
 
   const detectedIssues = detectCleaningIssues(rawRows);
 
@@ -733,7 +959,9 @@ export function cleanDataset(
     transformationsApplied,
     detectedIssues,
     qualityScoreBefore,
-    qualityScoreAfter
+    qualityScoreAfter,
+    qualityScoreGain,
+    statisticalDeltas
   };
 
   const dataDictionary = cols.map(c => {
@@ -745,7 +973,9 @@ export function cleanDataset(
       nullCount: rows.length - vals.length,
       uniqueValues: new Set(vals.map(v => String(v))).size,
       sample: vals[0] ?? 'N/A',
-      description: isNum ? `Numeric feature (range: ${Math.min(...vals.map(Number))} to ${Math.max(...vals.map(Number))})` : `Categorical feature with ${new Set(vals.map(v => String(v))).size} unique category levels`
+      description: isNum
+        ? `Numeric feature (range: ${Math.min(...vals.map(Number))} to ${Math.max(...vals.map(Number))})`
+        : `Categorical feature with ${new Set(vals.map(v => String(v))).size} unique category levels`
     };
   });
 
@@ -756,3 +986,150 @@ export function cleanDataset(
     dataDictionary
   };
 }
+
+/**
+ * Generates and downloads an ExcelJS multi-sheet workbook containing:
+ * 1. Cleaned_Data: The prepared dataset
+ * 2. Cleaning_Audit: Key metrics, transformation logs, and statistical distribution deltas
+ * 3. Data_Dictionary: Machine schema and column profiles
+ */
+export async function exportCleanedDatasetPack(
+  result: CleanedDatasetResult,
+  datasetName: string = "dataset"
+): Promise<void> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Vivexa Enterprise Analytics";
+  workbook.created = new Date();
+
+  // 1. Cleaned_Data Sheet
+  const cleanSheet = workbook.addWorksheet("Cleaned_Data");
+  const headers = result.columns;
+  cleanSheet.columns = headers.map(header => ({
+    header,
+    key: header,
+    width: Math.max(16, Math.min(36, header.length + 6))
+  }));
+
+  const cleanHeaderRow = cleanSheet.getRow(1);
+  cleanHeaderRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  cleanHeaderRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF1E293B" } // Slate-800
+  };
+
+  for (const row of result.cleanedRows) {
+    cleanSheet.addRow(row);
+  }
+
+  // 2. Cleaning_Audit Sheet
+  const auditSheet = workbook.addWorksheet("Cleaning_Audit");
+  auditSheet.columns = [
+    { header: "Metric / Column", key: "metric", width: 28 },
+    { header: "Before Cleaning", key: "before", width: 20 },
+    { header: "After Cleaning", key: "after", width: 20 },
+    { header: "Improvement / Delta", key: "delta", width: 24 }
+  ];
+
+  const auditHeaderRow = auditSheet.getRow(1);
+  auditHeaderRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  auditHeaderRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF0F172A" } // Dark Slate
+  };
+
+  const audit = result.auditLog;
+  auditSheet.addRow({
+    metric: "Data Quality Score",
+    before: `${audit.qualityScoreBefore}%`,
+    after: `${audit.qualityScoreAfter}%`,
+    delta: `+${audit.qualityScoreGain}% lift`
+  });
+  auditSheet.addRow({
+    metric: "Total Rows",
+    before: audit.initialRowCount,
+    after: audit.finalRowCount,
+    delta: audit.duplicateRowsRemoved > 0 ? `-${audit.duplicateRowsRemoved} duplicates` : "No row loss"
+  });
+  auditSheet.addRow({
+    metric: "Total Missing Values (Nulls)",
+    before: audit.initialNullCount,
+    after: audit.finalNullCount,
+    delta: `${audit.initialNullCount - audit.finalNullCount} resolved`
+  });
+  auditSheet.addRow({
+    metric: "Treated Outliers",
+    before: audit.initialOutlierCount,
+    after: audit.finalOutlierCount,
+    delta: `${audit.initialOutlierCount} adjusted`
+  });
+  auditSheet.addRow({
+    metric: "Columns Maintained",
+    before: audit.initialColCount,
+    after: audit.finalColCount,
+    delta: audit.columnsDropped.length > 0 ? `Dropped: ${audit.columnsDropped.join(", ")}` : "All preserved"
+  });
+
+  // Empty separator
+  auditSheet.addRow({});
+  const transHeader = auditSheet.addRow({ metric: "APPLIED TRANSFORMATIONS PIPELINE", before: "", after: "", delta: "" });
+  transHeader.font = { bold: true, color: { argb: "FF3B82F6" } };
+
+  audit.transformationsApplied.forEach((t, i) => {
+    auditSheet.addRow({ metric: `Step ${i + 1}`, before: t, after: "", delta: "Verified" });
+  });
+
+  // Empty separator & Statistical Deltas
+  auditSheet.addRow({});
+  const deltaHeader = auditSheet.addRow({ metric: "STATISTICAL DISTRIBUTION DELTAS", before: "Mean (Pre -> Post)", after: "Std Dev (Pre -> Post)", delta: "Variance Delta %" });
+  deltaHeader.font = { bold: true, color: { argb: "FF10B981" } };
+
+  audit.statisticalDeltas.forEach(d => {
+    auditSheet.addRow({
+      metric: d.column,
+      before: d.meanBefore !== undefined ? `${d.meanBefore} -> ${d.meanAfter}` : "N/A (Categorical)",
+      after: d.stdBefore !== undefined ? `${d.stdBefore} -> ${d.stdAfter}` : "N/A",
+      delta: d.varianceDeltaPct !== undefined ? `${d.varianceDeltaPct > 0 ? "+" : ""}${d.varianceDeltaPct}%` : "0% null delta"
+    });
+  });
+
+  // 3. Data_Dictionary Sheet
+  const dictSheet = workbook.addWorksheet("Data_Dictionary");
+  dictSheet.columns = [
+    { header: "Column Name", key: "columnName", width: 24 },
+    { header: "Inferred Data Type", key: "dataType", width: 18 },
+    { header: "Distinct Values", key: "uniqueValues", width: 16 },
+    { header: "Null Count", key: "nullCount", width: 14 },
+    { header: "Sample Value", key: "sample", width: 22 },
+    { header: "Description / Range", key: "description", width: 38 }
+  ];
+
+  const dictHeaderRow = dictSheet.getRow(1);
+  dictHeaderRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  dictHeaderRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF334155" }
+  };
+
+  result.dataDictionary.forEach(item => {
+    dictSheet.addRow(item);
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+  const safeFilename = `${datasetName.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}_cleaned_pack.xlsx`;
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = safeFilename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+

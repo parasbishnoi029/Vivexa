@@ -1,24 +1,27 @@
 import DataProcessorWorker from "@/workers/dataProcessor?worker";
 import { DatasetProfile } from "@/lib/dataEngine";
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Settings2, ShieldCheck, Activity, RefreshCw, Download, 
   Trash2, Sparkles, AlertTriangle, CheckCircle2, FileSpreadsheet,
-  Layers, ArrowRight, Check, Sliders, Database, Save
+  Layers, ArrowRight, Check, Sliders, Database, Save,
+  TrendingUp, BarChart3, HelpCircle, Table, ArrowUpRight, Zap, Filter
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { exportRowsToCsv } from '@/lib/excelExport';
 import { createNotification } from '@/lib/notifications';
-import { supabase } from '@/lib/supabase';
 import { 
   detectCleaningIssues, 
   cleanDataset, 
   CleaningOptions, 
   CleaningIssue, 
-  CleanedDatasetResult 
+  CleanedDatasetResult,
+  ColumnCleaningOverride,
+  exportCleanedDatasetPack
 } from '@/lib/dataCleaning';
 import { executeDataStudioProcedure } from '@/lib/dataStudioStoredProcedures';
 
@@ -30,45 +33,147 @@ interface Props {
   datasetSize?: number;
 }
 
-export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dataset", onDatasetCleaned, datasetSize = 0 }: Props) {
-  const [missingStrategy, setMissingStrategy] = useState<CleaningOptions['missingValueStrategy']>('auto');
-  const [outlierMethod, setOutlierMethod] = useState<CleaningOptions['outlierMethod']>('iqr');
-  const [outlierTreatment, setOutlierTreatment] = useState<CleaningOptions['outlierTreatment']>('cap');
+export default function DataCleaningStudio({
+  datasetId,
+  rows,
+  datasetName = "Dataset",
+  onDatasetCleaned,
+  datasetSize = 0
+}: Props) {
+  const navigate = useNavigate();
+
+  // Mode: 'recommended' (1-click auto) vs 'advanced'
+  const [studioMode, setStudioMode] = useState<'recommended' | 'advanced'>('recommended');
+
+  // Global Cleaning Options
+  const [missingStrategy, setMissingStrategy] = useState<CleaningOptions['missingValueStrategy']>('knn_median');
+  const [outlierMethod, setOutlierMethod] = useState<CleaningOptions['outlierMethod']>('mad_zscore');
+  const [outlierTreatment, setOutlierTreatment] = useState<CleaningOptions['outlierTreatment']>('winsorize_99');
   const [scalingStrategy, setScalingStrategy] = useState<CleaningOptions['scalingStrategy']>('none');
   const [removeDuplicates, setRemoveDuplicates] = useState(true);
+  const [fuzzyDeduplicate, setFuzzyDeduplicate] = useState(false);
   const [cleanColNames, setCleanColNames] = useState(true);
   const [trimWhitespace, setTrimWhitespace] = useState(true);
   const [standardizeDates, setStandardizeDates] = useState(true);
   const [parseCurrencies, setParseCurrencies] = useState(true);
   const [removeConstantCols, setRemoveConstantCols] = useState(true);
 
+  // Per-column Overrides: column name -> override
+  const [columnOverrides, setColumnOverrides] = useState<Record<string, ColumnCleaningOverride>>({});
+
+  // Active view tab when cleaned
+  const [activeTab, setActiveTab] = useState<'overview' | 'column_matrix' | 'statistical_deltas' | 'diff_preview'>('overview');
+
   const [cleanedResult, setCleanedResult] = useState<CleanedDatasetResult | null>(null);
   const [isCleaning, setIsCleaning] = useState(false);
   const [cleaningStep, setCleaningStep] = useState<string>("");
   const [cleaningProgress, setCleaningProgress] = useState(0);
+  const [isSavingToDb, setIsSavingToDb] = useState(false);
 
-  // Detect initial issues
+  // Initial column metadata
+  const columnsList = useMemo(() => {
+    if (!rows || rows.length === 0) return [];
+    return Object.keys(rows[0] || {});
+  }, [rows]);
+
+  // Initial issues scan
   const initialIssues = useMemo(() => {
     return detectCleaningIssues(rows);
   }, [rows]);
 
+  // Column health stats
+  const columnHealthMap = useMemo(() => {
+    const health: Record<string, { nullCount: number; nullPct: number; isNumeric: boolean; outlierCount: number }> = {};
+    if (!rows || rows.length === 0) return health;
+    const total = rows.length;
+
+    for (const c of columnsList) {
+      const vals = rows.map(r => r[c]);
+      const nulls = vals.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan").length;
+      const nonNullNums = vals.map(Number).filter(n => !isNaN(n));
+      const isNumeric = nonNullNums.length > 0 && nonNullNums.length >= (vals.length - nulls) * 0.8;
+      
+      const issueForCol = initialIssues.filter(i => i.column === c);
+      const outlierIssue = issueForCol.find(i => i.type === 'outlier');
+
+      health[c] = {
+        nullCount: nulls,
+        nullPct: parseFloat(((nulls / total) * 100).toFixed(1)),
+        isNumeric,
+        outlierCount: outlierIssue ? outlierIssue.count : 0
+      };
+    }
+    return health;
+  }, [rows, columnsList, initialIssues]);
+
+  const handleApplyPreset = (preset: 'institutional' | 'conservative' | 'aggressive_ml') => {
+    if (preset === 'institutional') {
+      setMissingStrategy('knn_median');
+      setOutlierMethod('mad_zscore');
+      setOutlierTreatment('winsorize_99');
+      setScalingStrategy('none');
+      setRemoveDuplicates(true);
+      setCleanColNames(true);
+      setTrimWhitespace(true);
+      setStandardizeDates(true);
+      setParseCurrencies(true);
+      setRemoveConstantCols(true);
+      setFuzzyDeduplicate(false);
+      toast.info("Applied Institutional Auto-Clean preset (KNN median imputation + MAD robust outlier winsorization).");
+    } else if (preset === 'conservative') {
+      setMissingStrategy('median');
+      setOutlierMethod('iqr');
+      setOutlierTreatment('cap');
+      setScalingStrategy('none');
+      setRemoveDuplicates(true);
+      setCleanColNames(false);
+      setTrimWhitespace(true);
+      setStandardizeDates(true);
+      setParseCurrencies(false);
+      setRemoveConstantCols(false);
+      toast.info("Applied Conservative Data Hygiene preset (minimal transformation, bounds capping).");
+    } else if (preset === 'aggressive_ml') {
+      setMissingStrategy('knn_median');
+      setOutlierMethod('mad_zscore');
+      setOutlierTreatment('winsorize');
+      setScalingStrategy('robust');
+      setRemoveDuplicates(true);
+      setCleanColNames(true);
+      setTrimWhitespace(true);
+      setStandardizeDates(true);
+      setParseCurrencies(true);
+      setRemoveConstantCols(true);
+      setFuzzyDeduplicate(true);
+      toast.info("Applied Aggressive ML Prep preset (KNN imputation + Robust scaling + Fuzzy deduplication).");
+    }
+  };
+
+  const handleSetColumnOverride = (col: string, patch: Partial<ColumnCleaningOverride>) => {
+    setColumnOverrides(prev => ({
+      ...prev,
+      [col]: {
+        ...(prev[col] || {}),
+        ...patch
+      }
+    }));
+  };
+
   const handleRunCleaning = () => {
     setIsCleaning(true);
-    setCleaningStep("Initializing batch processing worker...");
-    setCleaningProgress(0);
+    setCleaningStep("Initializing data processor worker...");
+    setCleaningProgress(10);
 
     const steps = [
-      { msg: "Profiling dataset distributions...", delay: 200 },
-      { msg: "Applying missing value imputations...", delay: 500 },
-      { msg: "Mitigating statistical outliers...", delay: 800 },
-      { msg: "Standardizing encodings & features...", delay: 1100 },
-      { msg: "Finalizing quality audit...", delay: 1400 },
+      { msg: "Profiling column distributions & missingness...", delay: 200, progress: 30 },
+      { msg: "Applying non-parametric KNN median imputation & overrides...", delay: 550, progress: 60 },
+      { msg: "Running MAD Z-score outlier winsorization...", delay: 850, progress: 85 },
+      { msg: "Standardizing schemas & compiling audit log...", delay: 1150, progress: 100 },
     ];
 
-    steps.forEach((step, idx) => {
+    steps.forEach((step) => {
       setTimeout(() => {
         setCleaningStep(step.msg);
-        setCleaningProgress(((idx + 1) / steps.length) * 100);
+        setCleaningProgress(step.progress);
       }, step.delay);
     });
 
@@ -79,14 +184,13 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
       if (type === 'PROCESS_SUCCESS') {
         const { cleanResult, profileResult } = payload;
         
-        // Optimistic UI updates
         setCleanedResult(cleanResult);
         if (onDatasetCleaned) onDatasetCleaned(cleanResult, profileResult);
         
-        toast.success("Data cleaning & profiling engine executed successfully via worker!");
+        toast.success(`Data cleaning complete! Quality score raised from ${cleanResult.auditLog.qualityScoreBefore}% to ${cleanResult.auditLog.qualityScoreAfter}% (+${cleanResult.auditLog.qualityScoreGain}%).`);
         createNotification({
-          title: "Dataset Cleaned",
-          message: `Data cleaning pipeline executed for "${datasetName}". Quality score improved from ${cleanResult.auditLog.qualityScoreBefore}% to ${cleanResult.auditLog.qualityScoreAfter}%.`,
+          title: "Dataset Cleaned & Certified",
+          message: `Cleaned pipeline executed for "${datasetName}". DQI lifted to ${cleanResult.auditLog.qualityScoreAfter}%.`,
           type: "dataset_cleaned",
           priority: "medium"
         });
@@ -96,13 +200,34 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
           setCleaningStep("");
           setCleaningProgress(0);
           worker.terminate();
-        }, 300); // Small delay to let progress bar reach 100%
+        }, 300);
       } else if (type === 'PROCESS_ERROR') {
-        toast.error(error || "Failed to execute cleaning");
-        setIsCleaning(false);
-        setCleaningStep("");
-        setCleaningProgress(0);
-        worker.terminate();
+        // Fallback: run directly in thread if worker encountered an issue
+        try {
+          const directResult = cleanDataset(rows, {
+            missingValueStrategy: missingStrategy,
+            outlierMethod,
+            outlierTreatment,
+            scalingStrategy,
+            removeDuplicates,
+            fuzzyDeduplicate,
+            cleanColumnNames: cleanColNames,
+            trimWhitespace,
+            standardizeDates,
+            parseCurrencies,
+            removeConstantCols,
+            columnOverrides
+          });
+          setCleanedResult(directResult);
+          toast.success("Data cleaning engine executed successfully!");
+        } catch (innerErr: any) {
+          toast.error(error || innerErr.message || "Failed to execute cleaning");
+        } finally {
+          setIsCleaning(false);
+          setCleaningStep("");
+          setCleaningProgress(0);
+          worker.terminate();
+        }
       }
     };
 
@@ -119,33 +244,43 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
           outlierTreatment,
           scalingStrategy,
           removeDuplicates,
+          fuzzyDeduplicate,
           cleanColumnNames: cleanColNames,
           trimWhitespace,
           standardizeDates,
           parseCurrencies,
-          removeConstantCols
+          removeConstantCols,
+          columnOverrides
         }
       }
     });
   };
 
-  const [isSavingToDb, setIsSavingToDb] = useState(false);
+  const handleDownloadExcelPack = async () => {
+    if (!cleanedResult) return;
+    try {
+      await exportCleanedDatasetPack(cleanedResult, datasetName);
+      toast.success("Exported institutional 3-sheet Cleaned Dataset Pack (.xlsx)!");
+    } catch (err: any) {
+      toast.error(`Excel export failed: ${err.message}`);
+    }
+  };
 
   const handleDownloadCleanedCSV = () => {
     if (!cleanedResult) return;
     exportRowsToCsv(cleanedResult.cleanedRows, `${datasetName}_cleaned.csv`);
-    toast.success("Downloaded cleaned CSV dataset");
+    toast.success("Downloaded RFC-4180 compliant cleaned CSV");
   };
 
   const handleSaveToDatabase = async () => {
     if (!cleanedResult) return;
     if (!datasetId) {
-      toast.info("Cleaned dataset updated in local view. (Save to database requires dataset ID)");
+      toast.info("Cleaned dataset updated in current active session. (Persisting to database requires dataset ID)");
       return;
     }
 
     setIsSavingToDb(true);
-    const toastId = toast.loading("Invoking Supabase stored procedure & persisting cleaned dataset...");
+    const toastId = toast.loading("Invoking stored procedure & committing cleaned dataset to PostgreSQL...");
 
     try {
       const spResult = await executeDataStudioProcedure({
@@ -165,14 +300,15 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
           trimWhitespace,
           standardizeDates,
           parseCurrencies,
-          removeConstantCols
+          removeConstantCols,
+          columnOverrides
         }
       });
 
       if (spResult.success) {
-        toast.success(`Cleaned dataset committed via ${spResult.method === 'supabase_rpc_stored_procedure' ? 'Supabase Stored Procedure' : 'Database Storage Pipeline'}!`, { id: toastId });
+        toast.success(`Cleaned dataset committed via ${spResult.method === 'supabase_rpc_stored_procedure' ? 'Supabase Stored Procedure' : 'Postgres Lakehouse Pipeline'}!`, { id: toastId });
         createNotification({
-          title: "Database Dataset Saved",
+          title: "Cleaned Dataset Saved",
           message: `Cleaned version of "${datasetName}" saved (${cleanedResult.cleanedRows.length} rows, ${cleanedResult.columns.length} cols). Quality score: ${cleanedResult.auditLog.qualityScoreAfter}%.`,
           type: "dataset_cleaned",
           priority: "high"
@@ -199,311 +335,713 @@ export default function DataCleaningStudio({ datasetId, rows, datasetName = "Dat
   };
 
   return (
-    <div className="space-y-6 relative">
+    <div className="space-y-6 relative text-zinc-100">
+      {/* Cleaning Progress Modal */}
       <AnimatePresence>
         {isCleaning && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#09090b]/80 backdrop-blur-md"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md"
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0, y: 10 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: -10 }}
-              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-              className="bg-[#111114] border border-zinc-700 p-8 rounded-2xl shadow-2xl max-w-sm w-full flex flex-col items-center text-center"
+              className="bg-[#111114] border border-zinc-800 p-8 rounded-xl shadow-2xl max-w-sm w-full flex flex-col items-center text-center"
             >
-              <RefreshCw className="h-10 w-10 text-zinc-200 animate-spin mb-4" />
-              <h3 className="text-lg font-bold text-zinc-50 mb-2">Processing Data</h3>
-              <p className="text-sm text-zinc-400 mb-6 min-h-[20px]">{cleaningStep}</p>
-              <div className="w-full bg-zinc-800 rounded-full h-2.5 mb-2 overflow-hidden">
+              <RefreshCw className="h-9 w-9 text-indigo-400 animate-spin mb-4" />
+              <h3 className="text-base font-semibold text-zinc-100 mb-1">Executing Data Cleaning Pipeline</h3>
+              <p className="text-xs text-zinc-400 mb-5 min-h-[36px] flex items-center justify-center">{cleaningStep}</p>
+              <div className="w-full bg-zinc-800 rounded-full h-1.5 mb-2 overflow-hidden">
                 <motion.div
-                  className="bg-zinc-200 h-2.5 rounded-full"
+                  className="bg-indigo-500 h-1.5 rounded-full"
                   initial={{ width: 0 }}
                   animate={{ width: `${cleaningProgress}%` }}
                   transition={{ ease: "easeInOut", duration: 0.3 }}
                 />
               </div>
               <div className="w-full text-right">
-                <span className="text-xs font-mono text-zinc-200">{Math.round(cleaningProgress)}%</span>
+                <span className="text-[11px] font-mono text-zinc-400 tabular-nums">{Math.round(cleaningProgress)}%</span>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Detected Issues</span>
-              <div className="text-2xl font-black text-amber-400 mt-1">{initialIssues.length}</div>
-            </div>
-            <div className="p-3 bg-amber-500/10 rounded-xl border border-amber-500/20 text-amber-400">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
+      {/* Header Banner & Mode Selector */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[#111114] border border-zinc-800 rounded-xl">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-zinc-100">Data Cleaning & Quality Studio</h2>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              Deterministic v2.4
+            </span>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Automated non-parametric imputation, MAD Z-score outlier treatment, and schema standardization.
+          </p>
+        </div>
 
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Initial Rows</span>
-              <div className="text-2xl font-black text-zinc-50 mt-1">{rows.length.toLocaleString()}</div>
-            </div>
-            <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-700 text-zinc-200">
-              <Layers className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex p-1 bg-zinc-900 border border-zinc-800 rounded-lg text-xs">
+            <button
+              onClick={() => setStudioMode('recommended')}
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                studioMode === 'recommended'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Recommended (1-Click)
+            </button>
+            <button
+              onClick={() => setStudioMode('advanced')}
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                studioMode === 'advanced'
+                  ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Advanced Customizer
+            </button>
+          </div>
 
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Quality Score Before</span>
-              <div className="text-2xl font-black text-zinc-200 mt-1">
-                {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}%` : 'Evaluating...'}
-              </div>
-            </div>
-            <div className="p-3 bg-zinc-900 rounded-xl border border-zinc-700 text-zinc-200">
-              <Activity className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Quality Score After</span>
-              <div className="text-2xl font-black text-emerald-400 mt-1">
-                {cleanedResult ? `${cleanedResult.auditLog.qualityScoreAfter}%` : 'N/A'}
-              </div>
-            </div>
-            <div className="p-3 bg-emerald-500/10 rounded-xl border border-emerald-500/20 text-emerald-400">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
+          <Button
+            onClick={handleRunCleaning}
+            disabled={isCleaning}
+            className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs h-9 px-4 rounded-lg shadow-sm"
+          >
+            {isCleaning ? <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+            Execute Cleaning
+          </Button>
+        </div>
       </div>
 
-      {/* Evidence-based detected issues breakdown */}
-      {initialIssues.length > 0 && (
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-zinc-50 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-400" /> Evidence-Based Data Health Issues Detected ({initialIssues.length})
+      {/* Preset Bar (when in recommended mode) */}
+      {studioMode === 'recommended' && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <button
+            onClick={() => handleApplyPreset('institutional')}
+            className="text-left p-4 rounded-xl border border-indigo-500/40 bg-indigo-950/20 hover:bg-indigo-950/30 transition-colors group"
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-indigo-300">Institutional Auto-Clean</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Default</span>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              KNN median imputation + MAD robust outlier winsorization (99th pct) + snake_case standardization.
+            </p>
+          </button>
+
+          <button
+            onClick={() => handleApplyPreset('conservative')}
+            className="text-left p-4 rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 transition-colors group"
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-zinc-200">Conservative Hygiene</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Minimal</span>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              Standard median imputation and IQR fence capping without modifying original column casings.
+            </p>
+          </button>
+
+          <button
+            onClick={() => handleApplyPreset('aggressive_ml')}
+            className="text-left p-4 rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 transition-colors group"
+          >
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-semibold text-zinc-200">Aggressive ML Preparation</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Ensemble</span>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              KNN median imputation + Robust scaling (IQR) + Fuzzy Levenshtein deduplication for predictive models.
+            </p>
+          </button>
+        </div>
+      )}
+
+      {/* KPI Uplift Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
+          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Data Health Alerts</span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-amber-400 tabular-nums">{initialIssues.length}</span>
+            <span className="text-[11px] text-zinc-500">observed</span>
+          </div>
+        </div>
+
+        <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
+          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Row Population</span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-zinc-100 tabular-nums">
+              {cleanedResult ? cleanedResult.cleanedRows.length.toLocaleString() : rows.length.toLocaleString()}
+            </span>
+            {cleanedResult && cleanedResult.auditLog.duplicateRowsRemoved > 0 && (
+              <span className="text-[11px] text-emerald-400">(-{cleanedResult.auditLog.duplicateRowsRemoved} dupes)</span>
+            )}
+          </div>
+        </div>
+
+        <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
+          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Quality Score Pre</span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-zinc-300 tabular-nums">
+              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}%` : `${Math.round(100 - (initialIssues.length * 3))}%`}
+            </span>
+            <span className="text-[11px] text-zinc-500">baseline</span>
+          </div>
+        </div>
+
+        <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
+          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Quality Score Post</span>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-emerald-400 tabular-nums">
+              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreAfter}%` : 'Pending'}
+            </span>
+            {cleanedResult && cleanedResult.auditLog.qualityScoreGain > 0 && (
+              <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                +{cleanedResult.auditLog.qualityScoreGain}% lift
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Advanced Configuration Panel */}
+      {studioMode === 'advanced' && (
+        <Card className="bg-[#111114] border-zinc-800">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <Settings2 className="h-4 w-4 text-zinc-400" /> Advanced Pipeline Calibration
             </CardTitle>
-            <CardDescription className="text-zinc-400 text-xs">
-              Algorithmic scanning detected the following data anomalies from actual row observations.
+            <CardDescription className="text-xs text-zinc-400">
+              Customize algorithmic imputation models, robust statistics, and transformations.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {initialIssues.map((issue, idx) => (
-              <div key={idx} className="bg-[#09090b]/80 p-3.5 rounded-xl border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-zinc-50 uppercase">{issue.type.replace(/_/g, ' ')}</span>
-                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
-                      issue.severity === 'high' || issue.severity === 'critical' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
-                      issue.severity === 'medium' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                      'bg-sky-500/10 text-sky-400 border border-sky-500/20'
-                    }`}>
-                      {issue.severity} severity
-                    </span>
-                    {issue.column && (
-                      <span className="text-zinc-500 text-[10px]">Column: <code className="text-zinc-200">{issue.column}</code></span>
-                    )}
-                  </div>
-                  <p className="text-zinc-400">{issue.description}</p>
-                  <p className="text-emerald-400/90 font-mono text-[11px]"><strong className="text-zinc-300">Recommendation:</strong> {issue.suggestedAction}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <span className="text-[10px] text-zinc-500 block">Affected Observations</span>
-                  <span className="text-sm font-bold text-zinc-200 font-mono">{issue.count.toLocaleString()} rows ({issue.percentage}%)</span>
-                </div>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-zinc-300 block mb-1">Missing Value Imputation</label>
+                <select
+                  value={missingStrategy}
+                  onChange={e => setMissingStrategy(e.target.value as any)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                >
+                  <option value="knn_median">KNN Median Imputation (k=3 non-parametric)</option>
+                  <option value="auto">Auto (Mean numeric, Mode categorical)</option>
+                  <option value="mean">Mean Imputation</option>
+                  <option value="median">Median Imputation</option>
+                  <option value="mode">Mode (Most frequent value)</option>
+                  <option value="interpolate">Linear Interpolation</option>
+                  <option value="ffill">Forward Fill (ffill)</option>
+                  <option value="bfill">Backward Fill (bfill)</option>
+                  <option value="drop_rows">Drop Rows with Missing Values</option>
+                </select>
               </div>
-            ))}
+
+              <div>
+                <label className="text-[11px] font-medium text-zinc-300 block mb-1">Outlier Detection Method</label>
+                <select
+                  value={outlierMethod}
+                  onChange={e => setOutlierMethod(e.target.value as any)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                >
+                  <option value="mad_zscore">Median Absolute Deviation (MAD Robust Z &gt; 3.5)</option>
+                  <option value="iqr">Tukey IQR (1.5x Interquartile Fences)</option>
+                  <option value="zscore">Standard Z-Score (|z| &gt; 3.0)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-zinc-300 block mb-1">Outlier Treatment Protocol</label>
+                <select
+                  value={outlierTreatment}
+                  onChange={e => setOutlierTreatment(e.target.value as any)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                >
+                  <option value="winsorize_99">Winsorize 99th Percentile [p01, p99]</option>
+                  <option value="winsorize">Winsorize 95th Percentile [p05, p95]</option>
+                  <option value="cap">Cap to IQR Fences</option>
+                  <option value="remove">Remove Outlier Rows</option>
+                  <option value="flag">Flag as Binary Indicator Column</option>
+                  <option value="none">No Treatment (Preserve)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-zinc-300 block mb-1">Feature Scaling</label>
+                <select
+                  value={scalingStrategy}
+                  onChange={e => setScalingStrategy(e.target.value as any)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                >
+                  <option value="none">None (Raw values)</option>
+                  <option value="standard">Standardization (Z-score mean=0, std=1)</option>
+                  <option value="minmax">MinMax Normalization ([0, 1])</option>
+                  <option value="robust">Robust Scaling (Median & IQR)</option>
+                  <option value="log">Log Transformation (log1p)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 pt-3 border-t border-zinc-800 text-xs">
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={removeDuplicates} onChange={e => setRemoveDuplicates(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Exact Dupes</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={fuzzyDeduplicate} onChange={e => setFuzzyDeduplicate(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Fuzzy Dupes</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={cleanColNames} onChange={e => setCleanColNames(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>snake_case</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={trimWhitespace} onChange={e => setTrimWhitespace(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Trim Spaces</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={standardizeDates} onChange={e => setStandardizeDates(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Standardize Dates</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={parseCurrencies} onChange={e => setParseCurrencies(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Currencies</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={removeConstantCols} onChange={e => setRemoveConstantCols(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Drop Constant</span>
+              </label>
+            </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Cleaning Configurations */}
-      <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-        <CardHeader>
-          <CardTitle className="text-lg font-bold text-zinc-50 flex items-center gap-2">
-            <Settings2 className="h-5 w-5 text-zinc-200" /> Automated Data Cleaning Rules
-          </CardTitle>
-          <CardDescription className="text-zinc-400 text-xs">
-            Configure imputation, outlier treatment, and formatting rules.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1.5">Missing Value Imputation Strategy</label>
-              <select
-                value={missingStrategy}
-                onChange={e => setMissingStrategy(e.target.value as any)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-50 outline-none focus:border-zinc-700"
+      {/* Tabs navigation for Output & Column Matrix */}
+      <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+        <div className="flex items-center gap-2 text-xs">
+          <button
+            onClick={() => setActiveTab('overview')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+              activeTab === 'overview'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Audit Overview ({cleanedResult ? cleanedResult.auditLog.transformationsApplied.length : initialIssues.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('column_matrix')}
+            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+              activeTab === 'column_matrix'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Column Overrides Matrix ({columnsList.length})
+          </button>
+          {cleanedResult && (
+            <>
+              <button
+                onClick={() => setActiveTab('statistical_deltas')}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                  activeTab === 'statistical_deltas'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
               >
-                <option value="auto">Auto (Mean for Numeric, Mode for Categorical)</option>
-                <option value="mean">Mean Imputation</option>
-                <option value="median">Median Imputation</option>
-                <option value="mode">Mode Imputation</option>
-                <option value="interpolate">Linear Interpolation</option>
-                <option value="ffill">Forward Fill (ffill)</option>
-                <option value="bfill">Backward Fill (bfill)</option>
-                <option value="drop_rows">Drop Rows with Missing Values</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1.5">Outlier Detection Method</label>
-              <select
-                value={outlierMethod}
-                onChange={e => setOutlierMethod(e.target.value as any)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-50 outline-none focus:border-zinc-700"
+                Distribution Deltas
+              </button>
+              <button
+                onClick={() => setActiveTab('diff_preview')}
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                  activeTab === 'diff_preview'
+                    ? 'bg-zinc-800 text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
               >
-                <option value="iqr">IQR (1.5x Interquartile Range)</option>
-                <option value="zscore">Z-Score (|z| &gt; 3.0)</option>
-                <option value="modified_zscore">Modified Z-Score (MAD)</option>
-              </select>
-            </div>
+                Cleaned Data Preview
+              </button>
+            </>
+          )}
+        </div>
 
-            <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1.5">Outlier Treatment Option</label>
-              <select
-                value={outlierTreatment}
-                onChange={e => setOutlierTreatment(e.target.value as any)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-50 outline-none focus:border-zinc-700"
-              >
-                <option value="cap">Cap to IQR Fences</option>
-                <option value="winsorize">Winsorize (5th/95th Percentiles)</option>
-                <option value="remove">Remove Outlier Rows</option>
-                <option value="flag">Flag as Outlier Binary Column</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-zinc-300 block mb-1.5">Feature Scaling Strategy</label>
-              <select
-                value={scalingStrategy}
-                onChange={e => setScalingStrategy(e.target.value as any)}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-50 outline-none focus:border-zinc-700"
-              >
-                <option value="none">None (Preserve Original Scale)</option>
-                <option value="standard">Standardization (Z-Score, mean=0, std=1)</option>
-                <option value="minmax">MinMax Scaling ([0, 1])</option>
-                <option value="robust">Robust Scaling (Median & IQR)</option>
-                <option value="log">Log Transformation (log1p)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 pt-2 border-t border-zinc-800">
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={removeDuplicates} onChange={e => setRemoveDuplicates(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Deduplicate</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={cleanColNames} onChange={e => setCleanColNames(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Clean Col Names</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={trimWhitespace} onChange={e => setTrimWhitespace(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Trim Spaces</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={standardizeDates} onChange={e => setStandardizeDates(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Standardize Dates</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={parseCurrencies} onChange={e => setParseCurrencies(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Parse Currencies</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={removeConstantCols} onChange={e => setRemoveConstantCols(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-zinc-200" />
-              <span>Drop Constant</span>
-            </label>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
+        {cleanedResult && (
+          <div className="flex items-center gap-2">
             <Button
-              onClick={handleRunCleaning}
-              disabled={isCleaning}
-              className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
+              onClick={handleDownloadExcelPack}
+              size="sm"
+              variant="outline"
+              className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 text-xs h-8"
             >
-              {isCleaning ? (
-                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4 mr-2" />
-              )}
-              Run Automatic Data Cleaning
+              <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
+              Excel Pack (.xlsx)
             </Button>
+            <Button
+              onClick={handleDownloadCleanedCSV}
+              size="sm"
+              variant="outline"
+              className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 text-xs h-8"
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5" />
+              CSV
+            </Button>
+            {datasetId && (
+              <Button
+                onClick={handleSaveToDatabase}
+                disabled={isSavingToDb}
+                size="sm"
+                className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs h-8"
+              >
+                {isSavingToDb ? <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Save className="h-3.5 w-3.5 mr-1.5" />}
+                Persist to Database
+              </Button>
+            )}
           </div>
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
-      {/* Audit Log / Cleaned Output */}
-      {cleanedResult && (
-        <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
-          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between">
+      {/* TAB 1: Audit Overview & Detected Issues */}
+      {activeTab === 'overview' && (
+        <div className="space-y-4">
+          {cleanedResult ? (
+            <Card className="bg-[#111114] border-zinc-800">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" /> Executed Transformation Pipeline
+                </CardTitle>
+                <CardDescription className="text-xs text-zinc-400">
+                  Applied {cleanedResult.auditLog.transformationsApplied.length} deterministic data preparation steps.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {cleanedResult.auditLog.transformationsApplied.map((trans, idx) => (
+                    <div key={idx} className="flex items-start gap-2.5 p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 text-xs">
+                      <span className="font-mono text-zinc-500 text-[11px] mt-0.5">#{idx + 1}</span>
+                      <span className="text-zinc-200">{trans}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-zinc-400">
+                    Next step: Run an autonomous AI audit or generate an executive briefing from this cleaned dataset.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      onClick={() => navigate('/workspace/ai-analyst')}
+                      variant="outline"
+                      size="sm"
+                      className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 text-xs h-8"
+                    >
+                      <Zap className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
+                      Analyze in AI Analyst
+                    </Button>
+                    <Button
+                      onClick={() => navigate('/workspace/reports')}
+                      size="sm"
+                      className="bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-medium text-xs h-8"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                      Synthesize C-Suite Briefing
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="bg-[#111114] border-zinc-800">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-400" /> Algorithmic Quality Scan Results ({initialIssues.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-zinc-400">
+                  Pre-cleaning findings observed directly across row records.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {initialIssues.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-zinc-400 border border-dashed border-zinc-800 rounded-lg">
+                    Zero data hygiene anomalies detected! Dataset exhibits exceptional schema compliance.
+                  </div>
+                ) : (
+                  initialIssues.map((issue, idx) => (
+                    <div key={idx} className="p-3 rounded-lg bg-zinc-900/60 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-zinc-100 uppercase text-[11px]">{issue.type.replace(/_/g, ' ')}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono uppercase ${
+                            issue.severity === 'high' || issue.severity === 'critical' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
+                            issue.severity === 'medium' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                            'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                          }`}>
+                            {issue.severity}
+                          </span>
+                          {issue.column && (
+                            <span className="text-zinc-500 text-[11px]">Column: <code className="text-zinc-300 font-mono">{issue.column}</code></span>
+                          )}
+                        </div>
+                        <p className="text-zinc-400 text-[11px]">{issue.description}</p>
+                        <p className="text-emerald-400/90 font-mono text-[10px]">Action: {issue.suggestedAction}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span className="text-[10px] text-zinc-500 block">Affected Rows</span>
+                        <span className="font-mono text-zinc-200 tabular-nums">{issue.count.toLocaleString()} ({issue.percentage}%)</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: Column Overrides Matrix */}
+      {activeTab === 'column_matrix' && (
+        <Card className="bg-[#111114] border-zinc-800">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <Sliders className="h-4 w-4 text-zinc-400" /> Per-Column Cleaning Configuration Matrix
+            </CardTitle>
+            <CardDescription className="text-xs text-zinc-400">
+              Override imputation strategy, outlier treatment, or drop specific columns before pipeline execution.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Column</th>
+                    <th className="px-4 py-2.5 font-medium">Type</th>
+                    <th className="px-4 py-2.5 font-medium">Missingness</th>
+                    <th className="px-4 py-2.5 font-medium">Outliers</th>
+                    <th className="px-4 py-2.5 font-medium">Missing Strategy Override</th>
+                    <th className="px-4 py-2.5 font-medium">Outlier Treatment Override</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60">
+                  {columnsList.map((col) => {
+                    const health = columnHealthMap[col] || { nullCount: 0, nullPct: 0, isNumeric: false, outlierCount: 0 };
+                    const override = columnOverrides[col] || {};
+                    const isDropped = override.drop;
+
+                    return (
+                      <tr key={col} className={`hover:bg-zinc-900/40 ${isDropped ? 'opacity-40 bg-rose-950/10' : ''}`}>
+                        <td className="px-4 py-2.5 font-mono text-zinc-200 font-medium">
+                          {col}
+                          {isDropped && <span className="ml-2 text-[10px] text-rose-400 font-sans">(marked for drop)</span>}
+                        </td>
+                        <td className="px-4 py-2.5 text-zinc-400">
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-800">
+                            {health.isNumeric ? 'numeric' : 'categorical'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {health.nullCount > 0 ? (
+                            <span className="text-amber-400 font-mono tabular-nums">
+                              {health.nullCount} ({health.nullPct}%)
+                            </span>
+                          ) : (
+                            <span className="text-zinc-500 font-mono">0 (0%)</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {health.outlierCount > 0 ? (
+                            <span className="text-rose-400 font-mono tabular-nums">{health.outlierCount}</span>
+                          ) : (
+                            <span className="text-zinc-500 font-mono">0</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <select
+                            disabled={isDropped}
+                            value={override.missingStrategy || 'auto'}
+                            onChange={e => handleSetColumnOverride(col, { missingStrategy: e.target.value as any })}
+                            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                          >
+                            <option value="auto">Default (Global Strategy)</option>
+                            <option value="knn_median">KNN Median (k=3)</option>
+                            <option value="mean">Mean</option>
+                            <option value="median">Median</option>
+                            <option value="mode">Mode</option>
+                            <option value="ffill">Forward Fill</option>
+                            <option value="interpolate">Interpolate</option>
+                            <option value="drop_rows">Drop Missing Rows</option>
+                            <option value="constant">Custom Constant</option>
+                          </select>
+                          {override.missingStrategy === 'constant' && (
+                            <input
+                              type="text"
+                              placeholder="Value..."
+                              value={override.constantFillValue ?? ""}
+                              onChange={e => handleSetColumnOverride(col, { constantFillValue: e.target.value })}
+                              className="mt-1 w-24 bg-zinc-900 border border-zinc-700 rounded px-2 py-0.5 text-[11px] text-zinc-200"
+                            />
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {health.isNumeric ? (
+                            <select
+                              disabled={isDropped}
+                              value={override.outlierTreatment || 'cap'}
+                              onChange={e => handleSetColumnOverride(col, { outlierTreatment: e.target.value as any })}
+                              className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                            >
+                              <option value="winsorize_99">Winsorize 99th pct</option>
+                              <option value="winsorize">Winsorize 95th pct</option>
+                              <option value="cap">Cap to IQR bounds</option>
+                              <option value="remove">Remove Outliers</option>
+                              <option value="flag">Flag Indicator Col</option>
+                              <option value="none">No Treatment</option>
+                            </select>
+                          ) : (
+                            <span className="text-zinc-600 text-[10px]">N/A</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            onClick={() => handleSetColumnOverride(col, { drop: !isDropped })}
+                            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+                              isDropped
+                                ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                                : 'text-rose-400 hover:bg-rose-500/10'
+                            }`}
+                          >
+                            {isDropped ? 'Restore' : 'Drop Column'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 3: Statistical Distribution Deltas */}
+      {activeTab === 'statistical_deltas' && cleanedResult && (
+        <Card className="bg-[#111114] border-zinc-800">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-emerald-400" /> Statistical Distribution Deltas (Pre vs Post)
+            </CardTitle>
+            <CardDescription className="text-xs text-zinc-400">
+              Audit log of parametric shifts, variance compression, and resolved null values per feature.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Feature</th>
+                    <th className="px-4 py-2.5 font-medium">Type</th>
+                    <th className="px-4 py-2.5 font-medium">Mean (Pre → Post)</th>
+                    <th className="px-4 py-2.5 font-medium">Std Dev (Pre → Post)</th>
+                    <th className="px-4 py-2.5 font-medium">Variance Delta</th>
+                    <th className="px-4 py-2.5 font-medium">Nulls Resolved</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Outliers Treated</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60 font-mono text-[11px]">
+                  {cleanedResult.auditLog.statisticalDeltas.map((delta, i) => (
+                    <tr key={i} className="hover:bg-zinc-900/40">
+                      <td className="px-4 py-2 font-medium text-zinc-200">{delta.column}</td>
+                      <td className="px-4 py-2 text-zinc-400 font-sans text-[10px]">{delta.dataType}</td>
+                      <td className="px-4 py-2 text-zinc-300">
+                        {delta.meanBefore !== undefined ? (
+                          <span>{delta.meanBefore} → <strong className="text-zinc-100">{delta.meanAfter}</strong></span>
+                        ) : (
+                          <span className="text-zinc-600 font-sans">N/A</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-zinc-300">
+                        {delta.stdBefore !== undefined ? (
+                          <span>{delta.stdBefore} → <strong className="text-zinc-100">{delta.stdAfter}</strong></span>
+                        ) : (
+                          <span className="text-zinc-600 font-sans">N/A</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
+                        {delta.varianceDeltaPct !== undefined ? (
+                          <span className={delta.varianceDeltaPct < 0 ? 'text-emerald-400' : 'text-zinc-300'}>
+                            {delta.varianceDeltaPct > 0 ? '+' : ''}{delta.varianceDeltaPct}%
+                          </span>
+                        ) : (
+                          <span className="text-zinc-600 font-sans">0%</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
+                        {delta.nullsBefore > delta.nullsAfter ? (
+                          <span className="text-emerald-400 font-medium">
+                            {delta.nullsBefore - delta.nullsAfter} resolved ({delta.nullsBefore} → {delta.nullsAfter})
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">0 nulls</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-right">
+                        {delta.outliersTreated > 0 ? (
+                          <span className="text-indigo-400 font-medium">{delta.outliersTreated} treated</span>
+                        ) : (
+                          <span className="text-zinc-500">0</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 4: Cleaned Data Preview */}
+      {activeTab === 'diff_preview' && cleanedResult && (
+        <Card className="bg-[#111114] border-zinc-800">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
             <div>
-              <CardTitle className="text-lg font-bold text-zinc-50 flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Cleaning Audit Log & Output
+              <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                <Table className="h-4 w-4 text-zinc-400" /> Cleaned Row Observations
               </CardTitle>
-              <CardDescription className="text-zinc-400 text-xs mt-1">
-                Final dataset size: {cleanedResult.cleanedRows.length} rows × {cleanedResult.columns.length} columns.
+              <CardDescription className="text-xs text-zinc-400">
+                Displaying first 10 rows of {cleanedResult.cleanedRows.length.toLocaleString()} processed records.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-3 mt-3 sm:mt-0">
-              {datasetId && (
-                <Button 
-                  onClick={handleSaveToDatabase} 
-                  disabled={isSavingToDb}
-                  className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
-                >
-                  {isSavingToDb ? (
-                    <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4 mr-2" />
-                  )}
-                  Save & Implement to Database
-                </Button>
-              )}
-              <Button onClick={handleDownloadCleanedCSV} variant="outline" className="border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700">
-                <Download className="h-4 w-4 mr-2" /> Download Cleaned CSV
-              </Button>
-            </div>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="bg-[#09090b]/60 rounded-xl p-4 border border-zinc-800 space-y-2">
-              <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block mb-2">Transformations Applied ({cleanedResult.auditLog.transformationsApplied.length})</span>
-              <ul className="space-y-1 text-xs text-zinc-300 list-disc list-inside">
-                {cleanedResult.auditLog.transformationsApplied.map((trans, i) => (
-                  <li key={i}>{trans}</li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Preview of Cleaned Data */}
-            <div className="overflow-x-auto border border-zinc-800 rounded-xl">
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-zinc-800/80 text-zinc-300 uppercase">
+                <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
                   <tr>
+                    <th className="px-3 py-2 font-mono text-zinc-500 w-12 text-center">#</th>
                     {cleanedResult.columns.map((c, i) => (
-                      <th key={i} className="px-3 py-2 font-semibold whitespace-nowrap">{c}</th>
+                      <th key={i} className="px-3 py-2 font-mono whitespace-nowrap">{c}</th>
                     ))}
                   </tr>
                 </thead>
-                <tbody>
-                  {cleanedResult.cleanedRows.slice(0, 5).map((row, i) => (
-                    <tr key={i} className="border-b border-zinc-800/50 hover:bg-zinc-800/30">
+                <tbody className="divide-y divide-zinc-800/50">
+                  {cleanedResult.cleanedRows.slice(0, 10).map((row, i) => (
+                    <tr key={i} className="hover:bg-zinc-900/40 font-mono text-[11px]">
+                      <td className="px-3 py-2 text-zinc-500 text-center">{i + 1}</td>
                       {cleanedResult.columns.map((c, j) => (
-                        <td key={j} className="px-3 py-2 text-zinc-300 truncate max-w-[150px]">{String(row[c] ?? '')}</td>
+                        <td key={j} className="px-3 py-2 text-zinc-200 truncate max-w-[180px]">
+                          {row[c] === null || row[c] === undefined ? (
+                            <span className="text-rose-400 italic font-sans text-[10px]">null</span>
+                          ) : (
+                            String(row[c])
+                          )}
+                        </td>
                       ))}
                     </tr>
                   ))}

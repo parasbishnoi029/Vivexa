@@ -7,7 +7,7 @@ import {
   Cpu, Activity, Target, Layers, PieChart as PieChartIcon,
   Users, Scale, Database, LineChart as LineChartIcon, AlertTriangle,
   Copy, Check, Download, ExternalLink, Filter, ChevronRight, Blocks,
-  Save, Trash2, Edit3, MessageSquare
+  Save, Trash2, Edit3, MessageSquare, Award, Code2, SlidersHorizontal
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AgentActionVerificationModal, AgentActionProposal } from "@/components/workspace/AgentActionVerificationModal";
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
+import { HypothesisCausalLab } from "@/components/workspace/HypothesisCausalLab";
+import { cleanDataset } from "@/lib/dataCleaning";
+import { issueSignedAuditCertificate, SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell
 } from "recharts";
@@ -48,7 +51,7 @@ const STORAGE_KEY_PREFIX = "vivexa_ai_analyst_";
 
 interface SavedAnalystState {
   datasetId?: string;
-  activeTab?: "executive" | "consensus" | "ml_eda" | "domain" | "features" | "audit";
+  activeTab?: "executive" | "consensus" | "ml_eda" | "domain" | "features" | "audit" | "hypothesis";
   selectedFeatureCol?: string;
   analystNotes?: string;
   customHypothesis?: string;
@@ -57,6 +60,7 @@ interface SavedAnalystState {
   enterpriseIntelligence?: any;
   twoStepPipeline?: TwoStepPipelineData | null;
   dataEntryCheck?: DataEntryErrorCheckResult | null;
+  dataMode?: "raw" | "cleaned";
   savedAt: string;
 }
 
@@ -76,11 +80,23 @@ export default function AIAnalyst() {
   });
 
   // Local storage autosaved fields
-  const [activeTab, setActiveTab] = useState<"executive" | "consensus" | "ml_eda" | "domain" | "features" | "audit">("executive");
+  const [activeTab, setActiveTab] = useState<"executive" | "consensus" | "ml_eda" | "domain" | "features" | "audit" | "hypothesis">("executive");
   const [selectedFeatureCol, setSelectedFeatureCol] = useState<string>("");
   const [analystNotes, setAnalystNotes] = useState<string>("");
   const [customHypothesis, setCustomHypothesis] = useState<string>("");
   const [showScratchpad, setShowScratchpad] = useState<boolean>(true);
+
+  // Data Mode: Raw vs Cleaned Dataset
+  const [dataMode, setDataMode] = useState<"raw" | "cleaned">("raw");
+  const [cleaningQualityDelta, setCleaningQualityDelta] = useState<{ before: number; after: number; gain: number } | null>(null);
+
+  // Hypothesis & Causal Lab state
+  const [hypoTarget, setHypoTarget] = useState<string>("");
+  const [hypoFactor, setHypoFactor] = useState<string>("");
+  const [hypoTestType, setHypoTestType] = useState<"welch" | "anova" | "correlation" | "fdr">("welch");
+  const [issuedCertificate, setIssuedCertificate] = useState<SignedAuditCertificateInfo | null>(null);
+  const [isMintingCert, setIsMintingCert] = useState(false);
+  const [activeRawRows, setActiveRawRows] = useState<Record<string, any>[]>([]);
 
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [dataEntryCheck, setDataEntryCheck] = useState<DataEntryErrorCheckResult | null>(null);
@@ -371,6 +387,26 @@ export default function AIAnalyst() {
         setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
       }
 
+      if (dataMode === 'cleaned') {
+        setStatusText("Executing KNN median imputation & MAD robust outlier winsorization...");
+        const cleanRes = cleanDataset(rawRows, {
+          missingValueStrategy: 'knn_median',
+          outlierMethod: 'mad_zscore',
+          outlierTreatment: 'winsorize_99',
+          removeDuplicates: true,
+          cleanColumnNames: false
+        });
+        rawRows = cleanRes.cleanedRows;
+        setCleaningQualityDelta({
+          before: cleanRes.auditLog.qualityScoreBefore,
+          after: cleanRes.auditLog.qualityScoreAfter,
+          gain: cleanRes.auditLog.qualityScoreGain
+        });
+      } else {
+        setCleaningQualityDelta(null);
+      }
+      setActiveRawRows(rawRows);
+
       setStatusText("Calculating multivariate statistics & quality scores via Web Worker...");
       
       const profile = await new Promise<DatasetProfile>((resolve, reject) => {
@@ -544,6 +580,39 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
                 <option key={d.id} value={d.id}>{d.name} ({(d.row_count ?? d.rows ?? d.metadata?.row_count ?? 0).toLocaleString()} rows)</option>
               ))}
             </select>
+          </div>
+
+          {/* Data Pipeline Mode Toggle */}
+          <div className="w-full sm:w-auto text-left">
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Pipeline Mode</label>
+              {cleaningQualityDelta && (
+                <span className="text-[10px] font-mono text-emerald-400">
+                  +{cleaningQualityDelta.gain}% DQI
+                </span>
+              )}
+            </div>
+            <div className="inline-flex p-1 bg-[#09090b] border border-zinc-800 rounded-xl h-[38px] items-center">
+              <button
+                type="button"
+                onClick={() => setDataMode("raw")}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  dataMode === "raw" ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Raw Data
+              </button>
+              <button
+                type="button"
+                onClick={() => setDataMode("cleaned")}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                  dataMode === "cleaned" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                Cleaned Data
+              </button>
+            </div>
           </div>
 
           {/* Assessment Trigger Button */}
@@ -849,6 +918,15 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
                 className={`text-xs ${activeTab === "audit" ? "bg-zinc-100 text-zinc-950 font-bold" : "border-zinc-800 text-zinc-400 hover:bg-zinc-800"}`}
               >
                 <Activity className="h-3.5 w-3.5 mr-1.5 text-amber-400" /> Multi-Pass Audit
+              </Button>
+
+              <Button
+                variant={activeTab === "hypothesis" ? "default" : "outline"}
+                size="sm"
+                onClick={() => setActiveTab("hypothesis")}
+                className={`text-xs ${activeTab === "hypothesis" ? "bg-zinc-100 text-zinc-950 font-bold" : "border-zinc-800 text-zinc-400 hover:bg-zinc-800"}`}
+              >
+                <Scale className="h-3.5 w-3.5 mr-1.5 text-indigo-400" /> Hypothesis & Causal Lab
               </Button>
             </div>
 
@@ -1585,6 +1663,23 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
               ) : (
                 <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl p-8 text-center text-zinc-400 text-xs">
                   Run assessment above to generate multi-pass statistical validation audit report.
+                </Card>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5: HYPOTHESIS & CAUSAL LAB */}
+          {activeTab === "hypothesis" && (
+            <div className="space-y-6">
+              {computedProfile ? (
+                <HypothesisCausalLab
+                  rows={activeRawRows.length > 0 ? activeRawRows : (datasetCache[selectedDatasetId] || [])}
+                  profile={computedProfile}
+                  datasetName={computedProfile.datasetName || currentDataset?.name || "Dataset"}
+                />
+              ) : (
+                <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl p-8 text-center text-zinc-400 text-xs">
+                  Run assessment above to activate the Hypothesis & Causal Lab on active row observations.
                 </Card>
               )}
             </div>
