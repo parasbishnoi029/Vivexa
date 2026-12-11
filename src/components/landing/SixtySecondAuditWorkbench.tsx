@@ -30,13 +30,15 @@ interface AuditMetricLineage {
   interpretation: string;
 }
 
+const PREVIEW_ROW_CAP = 5000;
+
 const SAMPLE_DATASETS: Record<
   string,
   { name: string; tableName: string; rows: Record<string, any>[] }
 > = {
   saas_revenue: {
-    name: "saas_q1_q4_revenue.csv",
-    tableName: "saas_q1_q4_revenue",
+    name: "sample_saas_revenue.csv",
+    tableName: "sample_saas_revenue",
     rows: [
       { month: "2025-01", region: "North America", paid_spend: 42000, net_revenue: 186000, churn_pct: 2.1, active_seats: 1240 },
       { month: "2025-02", region: "North America", paid_spend: 48000, net_revenue: 209000, churn_pct: 1.9, active_seats: 1380 },
@@ -53,8 +55,8 @@ const SAMPLE_DATASETS: Record<
     ],
   },
   clinical_cohort: {
-    name: "operations_unit_economics.csv",
-    tableName: "operations_unit_economics",
+    name: "sample_unit_economics.csv",
+    tableName: "sample_unit_economics",
     rows: [
       { plant: "Austin", batch_size: 400, unit_cost: 28.4, defect_rate: 1.12, throughput_hrs: 18.2 },
       { plant: "Austin", batch_size: 520, unit_cost: 26.1, defect_rate: 0.98, throughput_hrs: 21.4 },
@@ -144,7 +146,6 @@ function regularizedIncompleteBeta(x: number, a: number, b: number): number {
 function twoTailedPFromT(tStat: number, df: number): number {
   if (!Number.isFinite(tStat) || df <= 0) return 1;
   if (Math.abs(tStat) === 0) return 1;
-  // Exact two-tailed Student-t p-value: I_{df / (df + t^2)}(df/2, 1/2) matching scipy.stats.t.sf
   const x = df / (df + tStat * tStat);
   const p = regularizedIncompleteBeta(x, df / 2, 0.5);
   return Math.max(0, Math.min(1, p));
@@ -164,21 +165,36 @@ function computeAuditableReport(
   numericCols: string[];
   rowCount: number;
   colCount: number;
+  duplicateRows: number;
+  missingCells: number;
 } {
   const rowCount = rows.length;
   const columns = rowCount > 0 ? Object.keys(rows[0]) : [];
   const colCount = columns.length;
 
-  let totalCells = rowCount * colCount;
+  const totalCells = rowCount * colCount;
   let nonNullCells = 0;
+  const seenSignatures = new Set<string>();
+  let duplicateRows = 0;
+
   for (const r of rows) {
+    const rowVals: string[] = [];
     for (const c of columns) {
       const v = r[c];
-      if (v !== null && v !== undefined && String(v).trim() !== "") {
+      const str = v !== null && v !== undefined ? String(v).trim() : "";
+      rowVals.push(str);
+      if (str !== "") {
         nonNullCells++;
       }
     }
+    const sig = rowVals.join("\u0001");
+    if (seenSignatures.has(sig)) {
+      duplicateRows++;
+    } else {
+      seenSignatures.add(sig);
+    }
   }
+  const missingCells = Math.max(0, totalCells - nonNullCells);
   const completenessPct = totalCells > 0 ? (nonNullCells / totalCells) * 100 : 100;
 
   // Identify numeric columns
@@ -286,19 +302,19 @@ function computeAuditableReport(
   const metrics: AuditMetricLineage[] = [
     {
       id: "completeness",
-      label: "Completeness",
+      label: "Data Hygiene",
       value: `${completenessPct.toFixed(1)}%`,
-      note: `${rowCount.toLocaleString()} rows · ${colCount} cols`,
+      note: `${missingCells} nulls · ${duplicateRows} duplicates`,
       formula: `Completeness = (Non-Null Cells / (N_rows × N_cols)) × 100 = (${nonNullCells} / ${totalCells}) × 100`,
-      pythonCode: `import pandas as pd\ndf = pd.read_csv("${datasetName}")\ncompleteness = (df.notna().sum().sum() / df.size) * 100\nprint(f"Completeness: {completeness:.2f}% ({len(df)} rows, {df.shape[1]} cols)")`,
+      pythonCode: `import pandas as pd\ndf = pd.read_csv("${datasetName}")\ncompleteness = (df.notna().sum().sum() / df.size) * 100\nduplicates = int(df.duplicated().sum())\nprint(f"Completeness: {completeness:.2f}%, Duplicates: {duplicates}")`,
       sqlQuery: `SELECT COUNT(*) AS total_rows,\n  ROUND(100.0 * COUNT(${pColSql}) / NULLIF(COUNT(*), 0), 2) AS col_completeness_pct\nFROM ${safeTable};`,
-      interpretation: `${nonNullCells.toLocaleString()} of ${totalCells.toLocaleString()} observed cells contain valid non-empty values.`,
+      interpretation: `${nonNullCells.toLocaleString()} of ${totalCells.toLocaleString()} cells contain valid values (${missingCells.toLocaleString()} missing, ${duplicateRows.toLocaleString()} exact duplicate rows).`,
     },
     {
       id: "primary_mean",
       label: `Mean (${primaryCol})`,
       value: fmtNum(mean),
-      note: `SD = ${fmtNum(std)}`,
+      note: `Sample SD = ${fmtNum(std)}`,
       formula: `x̄ = (1 / n) Σ x_i = ${fmtNum(mean)}   |   s = √[ Σ(x_i - x̄)² / (n - 1) ] = ${fmtNum(std)}`,
       pythonCode: `import numpy as np\nvals = df["${primaryCol}"].dropna().to_numpy(dtype=float)\nmean_val, std_val = np.mean(vals), np.std(vals, ddof=1)\nprint(f"Mean={mean_val:.4f}, SD={std_val:.4f}, n={len(vals)}")`,
       sqlQuery: `SELECT AVG(${pColSql}) AS mean_val,\n  STDDEV_SAMP(${pColSql}) AS sample_sd,\n  COUNT(${pColSql}) AS n\nFROM ${safeTable};`,
@@ -324,20 +340,20 @@ function computeAuditableReport(
       id: "outliers",
       label: `Outliers (${primaryCol})`,
       value: `${outlierPct.toFixed(1)}%`,
-      note: `${outlierCount} Tukey IQR flags`,
+      note: `${outlierCount} Tukey 1.5×IQR flags`,
       formula: `IQR = Q3 (${fmtNum(q3)}) - Q1 (${fmtNum(q1)}) = ${fmtNum(iqr)}   |   Fences = [Q1 - 1.5·IQR, Q3 + 1.5·IQR]`,
       pythonCode: `q1, q3 = df["${primaryCol}"].quantile([0.25, 0.75])\niqr = q3 - q1\noutliers = df[(df["${primaryCol}"] < q1 - 1.5 * iqr) | (df["${primaryCol}"] > q3 + 1.5 * iqr)]\nprint(f"Outliers: {len(outliers)} ({len(outliers)/len(df)*100:.2f}%)")`,
       sqlQuery: `WITH q AS (\n  SELECT QUANTILE_CONT(${pColSql}, 0.25) AS q1,\n         QUANTILE_CONT(${pColSql}, 0.75) AS q3\n  FROM ${safeTable}\n)\nSELECT COUNT(*) AS outlier_rows\nFROM ${safeTable}, q\nWHERE ${pColSql} < q.q1 - 1.5*(q.q3 - q.q1)\n   OR ${pColSql} > q.q3 + 1.5*(q.q3 - q.q1);`,
-      interpretation: `Tukey 1.5×IQR fence audit on ${primaryCol} detected ${outlierCount} extreme observations outside [${fmtNum(q1 - 1.5 * iqr)}, ${fmtNum(q3 + 1.5 * iqr)}].`,
+      interpretation: `Tukey 1.5×IQR fence audit on ${primaryCol} detected ${outlierCount} observations outside [${fmtNum(q1 - 1.5 * iqr)}, ${fmtNum(q3 + 1.5 * iqr)}].`,
     },
   ];
 
   const summaryText =
     bestPair.n >= 3
-      ? `Across ${rowCount.toLocaleString()} audited rows in ${datasetName} (${completenessPct.toFixed(1)}% completeness), ${bestPair.xCol} and ${bestPair.yCol} show the strongest linear relationship (r = ${bestPair.r.toFixed(3)}, R² = ${(bestPair.r2 * 100).toFixed(1)}%, p ${bestPair.pValue < 0.001 ? "< 0.001" : `= ${bestPair.pValue.toFixed(3)}`}). Click any number above to inspect its exact formula, Python code, and DuckDB SQL query.`
-      : `Audited ${rowCount.toLocaleString()} rows across ${colCount} columns in ${datasetName} with ${completenessPct.toFixed(1)}% completeness. Click any figure above to verify its exact formula, Python code, and SQL query.`;
+      ? `Across ${rowCount.toLocaleString()} audited rows in ${datasetName} (${completenessPct.toFixed(1)}% completeness, ${duplicateRows} duplicates), ${bestPair.xCol} and ${bestPair.yCol} show the strongest linear association (r = ${bestPair.r.toFixed(3)}, R² = ${(bestPair.r2 * 100).toFixed(1)}%, exact two-sided Student-t p ${bestPair.pValue < 0.001 ? "< 0.001" : `= ${bestPair.pValue.toFixed(3)}`}). Click any card above to inspect its mathematical formula and reproducible Python / SQL.`
+      : `Audited ${rowCount.toLocaleString()} rows across ${colCount} columns in ${datasetName} with ${completenessPct.toFixed(1)}% completeness and ${duplicateRows} duplicate rows. Click any figure above to inspect its formula and reproducible Python / SQL.`;
 
-  return { metrics, summaryText, numericCols, rowCount, colCount };
+  return { metrics, summaryText, numericCols, rowCount, colCount, duplicateRows, missingCells };
 }
 
 export function SixtySecondAuditWorkbench() {
@@ -346,6 +362,7 @@ export function SixtySecondAuditWorkbench() {
   const [datasetName, setDatasetName] = useState<string>(SAMPLE_DATASETS.saas_revenue.name);
   const [tableName, setTableName] = useState<string>(SAMPLE_DATASETS.saas_revenue.tableName);
   const [rows, setRows] = useState<Record<string, any>[]>(SAMPLE_DATASETS.saas_revenue.rows);
+  const [sourceTotalRows, setSourceTotalRows] = useState<number>(SAMPLE_DATASETS.saas_revenue.rows.length);
   const [selectedMetricId, setSelectedMetricId] = useState<string>("top_corr");
   const [lineageView, setLineageView] = useState<"formula" | "python" | "sql">("python");
   const [isParsing, setIsParsing] = useState(false);
@@ -359,9 +376,9 @@ export function SixtySecondAuditWorkbench() {
   useEffect(() => {
     let active = true;
     issueSignedAuditCertificate({
-      reportTitle: `Verified Executive Audit Memo — ${datasetName}`,
+      reportTitle: `Verified Browser Audit Preview — ${datasetName}`,
       datasetName,
-      pythonVersion: "Python 3.11 (SciPy / DuckDB Exact Student-t)",
+      pythonVersion: "In-Browser Exact Student-t Engine (SciPy 1e-12 formula parity)",
       codeSnippets: report.metrics.map((m) => m.pythonCode),
       sqlQueries: report.metrics.map((m) => m.sqlQuery),
       verifiedMetrics: Object.fromEntries(report.metrics.map((m) => [m.id, m.value])),
@@ -384,6 +401,7 @@ export function SixtySecondAuditWorkbench() {
     setDatasetName(sample.name);
     setTableName(sample.tableName);
     setRows(sample.rows);
+    setSourceTotalRows(sample.rows.length);
     setSelectedMetricId("top_corr");
   };
 
@@ -395,6 +413,7 @@ export function SixtySecondAuditWorkbench() {
         toast.error("No rows detected in uploaded file.");
         return;
       }
+      const auditedRows = parsed.rows.slice(0, PREVIEW_ROW_CAP);
       setActiveSample("custom");
       setDatasetName(file.name);
       setTableName(
@@ -403,13 +422,21 @@ export function SixtySecondAuditWorkbench() {
           .toLowerCase()
           .replace(/[^a-z0-9_]/g, "_")
       );
-      setRows(parsed.rows.slice(0, 5000));
+      setRows(auditedRows);
+      setSourceTotalRows(parsed.rows.length);
       setSelectedMetricId("top_corr");
-      toast.success(
-        `Audited ${parsed.rows.length.toLocaleString()} rows from ${file.name} via ExcelJS / PapaParse.`
-      );
+
+      if (parsed.rows.length > PREVIEW_ROW_CAP) {
+        toast.success(
+          `Audited the first ${auditedRows.length.toLocaleString()} of ${parsed.rows.length.toLocaleString()} rows locally in your browser (5,000-row public preview cap).`
+        );
+      } else {
+        toast.success(
+          `Audited ${auditedRows.length.toLocaleString()} rows from ${file.name} locally in your browser.`
+        );
+      }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse file. Upload a CSV or Excel (.xlsx) file.");
+      toast.error(err?.message || "Failed to parse file. Upload a CSV, TSV, Excel (.xlsx), or JSON file.");
     } finally {
       setIsParsing(false);
     }
@@ -421,27 +448,32 @@ export function SixtySecondAuditWorkbench() {
     });
   };
 
+  const certificateHeading =
+    certificate?.mode === "server_signed"
+      ? "Signed Audit Certificate (Server HMAC-SHA256)"
+      : "Client-Side SHA-256 Preview Digest (WebCrypto)";
+
   const handleExportMemo = () => {
     const md = [
-      `# Verified Executive Audit Memo — ${datasetName}`,
+      `# Verified Audit Memo — ${datasetName}`,
       `Generated: ${new Date().toISOString()}`,
       certificate
-        ? `Signed Audit Certificate: \`${certificate.id}\` | SHA-256: \`${certificate.sha256Hash}\``
+        ? `${certificateHeading}: \`${certificate.id}\` | SHA-256: \`${certificate.sha256Hash}\``
         : "",
       ``,
       `## Executive Summary`,
       report.summaryText,
       ``,
-      `## Verified Metrics & Full Code Lineage`,
+      `## Verified Metrics & Reproducible Code Lineage`,
       ...report.metrics.flatMap((m) => [
         `### ${m.label}: ${m.value} (${m.note})`,
         `- **Formula**: \`${m.formula}\``,
         `- **Interpretation**: ${m.interpretation}`,
-        `- **Python (scipy / pandas)**:`,
+        `- **Reproducible Python (pandas / scipy)**:`,
         "```python",
         m.pythonCode,
         "```",
-        `- **DuckDB SQL**:`,
+        `- **Equivalent Analytical SQL (DuckDB)**:`,
         "```sql",
         m.sqlQuery,
         "```",
@@ -449,11 +481,11 @@ export function SixtySecondAuditWorkbench() {
       ]),
       ...(certificate
         ? [
-            `## Cryptographic Audit Certificate`,
-            `- **Certificate ID**: \`${certificate.id}\``,
+            `## ${certificateHeading}`,
+            `- **Digest ID**: \`${certificate.id}\``,
             `- **SHA-256 Digest**: \`${certificate.sha256Hash}\``,
             `- **Dataset Snapshot Hash**: \`${certificate.datasetHash}\``,
-            `- **Runtime**: ${certificate.pythonVersion}`,
+            `- **Compute Runtime**: ${certificate.pythonVersion}`,
             `- **Issued At (UTC)**: ${certificate.issuedAt}`,
             ``,
           ]
@@ -471,7 +503,7 @@ export function SixtySecondAuditWorkbench() {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success("Downloaded signed Executive Memo (.md).");
+    toast.success("Downloaded Audit Memo (.md).");
   };
 
   const handleExportWorkbook = async () => {
@@ -488,14 +520,15 @@ export function SixtySecondAuditWorkbench() {
           })),
         },
         {
-          name: "Audit_Certificate",
+          name: "Audit_Digest",
           rows: [
             {
-              Certificate_ID: certificate?.id || "pending",
+              Mode: certificate?.mode === "server_signed" ? "Server HMAC-SHA256 Signed" : "Browser Client SHA-256 Preview",
+              Digest_ID: certificate?.id || "pending",
               SHA256_Digest: certificate?.sha256Hash || "pending",
               Dataset_Hash: certificate?.datasetHash || "pending",
               Dataset_Name: datasetName,
-              Python_Runtime: certificate?.pythonVersion || "Python 3.11 (SciPy / DuckDB)",
+              Runtime: certificate?.pythonVersion || "In-Browser Exact Student-t Engine",
               Issued_At_UTC: certificate?.issuedAt || new Date().toISOString(),
             },
           ],
@@ -507,7 +540,7 @@ export function SixtySecondAuditWorkbench() {
       ],
       `${tableName}_verified_audit.xlsx`
     );
-    toast.success("Exported signed ExcelJS workbook (.xlsx) with Audit Certificate sheet.");
+    toast.success("Exported ExcelJS workbook (.xlsx) with Audit Digest sheet.");
   };
 
   const handleExportPdf = () => {
@@ -531,7 +564,7 @@ export function SixtySecondAuditWorkbench() {
       doc.setTextColor(250, 250, 250);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(16);
-      doc.text("Vivexa Verified Executive Audit Report", margin, 36);
+      doc.text("Vivexa Verified Audit Preview", margin, 36);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9.5);
       doc.setTextColor(180, 185, 195);
@@ -612,17 +645,23 @@ export function SixtySecondAuditWorkbench() {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(9.5);
         doc.setTextColor(52, 211, 153);
-        doc.text("SIGNED AUDIT CERTIFICATE (SHA-256 TAMPER-EVIDENT SEAL)", margin + 10, y + 18);
+        doc.text(
+          certificate.mode === "server_signed"
+            ? "SIGNED AUDIT CERTIFICATE (SERVER HMAC-SHA256)"
+            : "CLIENT-SIDE SHA-256 PAYLOAD DIGEST (PUBLIC PREVIEW)",
+          margin + 10,
+          y + 18
+        );
         doc.setFont("courier", "normal");
         doc.setFontSize(7.5);
         doc.setTextColor(226, 232, 240);
-        doc.text(`Certificate ID: ${certificate.id}   |   Issued: ${certificate.issuedAt}`, margin + 10, y + 33);
+        doc.text(`Digest ID:      ${certificate.id}   |   Issued: ${certificate.issuedAt}`, margin + 10, y + 33);
         doc.text(`SHA-256 Digest: ${certificate.sha256Hash}`, margin + 10, y + 46);
         doc.text(`Dataset Hash:   ${certificate.datasetHash}`, margin + 10, y + 59);
       }
 
-      doc.save(`${tableName}_verified_executive_report.pdf`);
-      toast.success("Downloaded Signed Executive Report (.pdf) with SHA-256 Audit Certificate.");
+      doc.save(`${tableName}_verified_audit_preview.pdf`);
+      toast.success("Downloaded PDF audit preview with SHA-256 payload digest.");
     } catch (err: any) {
       toast.error(err?.message || "Could not generate PDF report.");
     }
@@ -637,39 +676,39 @@ export function SixtySecondAuditWorkbench() {
 
   return (
     <div id="workflow" className="mt-14 rounded-xl border border-zinc-800 bg-[#111114] overflow-hidden">
-      {/* Top Workbench Bar: Source Selection + Real File Drop */}
+      {/* Top Workbench Bar: Illustrative Samples + Local File Drop */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 px-5 py-3.5 bg-[#0d0d10]">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => handleLoadSample("saas_revenue")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeSample === "saas_revenue"
                 ? "bg-zinc-800 text-zinc-50"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            SaaS Revenue Sample
+            Sample: SaaS Revenue (12 rows)
           </button>
           <button
             type="button"
             onClick={() => handleLoadSample("clinical_cohort")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeSample === "clinical_cohort"
                 ? "bg-zinc-800 text-zinc-50"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Unit Economics Sample
+            Sample: Unit Economics (10 rows)
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isParsing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-950 hover:bg-white transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-950 hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>{isParsing ? "Parsing..." : "Drop CSV or Excel (.xlsx)"}</span>
+            <span>{isParsing ? "Parsing locally..." : "Test your CSV or Excel (.xlsx)"}</span>
           </button>
           <input
             ref={fileInputRef}
@@ -684,21 +723,24 @@ export function SixtySecondAuditWorkbench() {
           />
         </div>
 
-        <div className="text-xs font-mono text-zinc-400 tabular-nums truncate max-w-[260px]">
-          {datasetName} &middot; {report.rowCount.toLocaleString()} rows
+        <div className="text-xs font-mono text-zinc-400 tabular-nums truncate max-w-[320px]">
+          {datasetName} &middot;{" "}
+          {sourceTotalRows > report.rowCount
+            ? `${report.rowCount.toLocaleString()} / ${sourceTotalRows.toLocaleString()} rows (preview cap)`
+            : `${report.rowCount.toLocaleString()} rows · ${report.colCount} cols`}
         </div>
       </div>
 
-      {/* Main 60-Second Audit Body */}
+      {/* Main Browser Audit Body */}
       <div className="p-6 space-y-6">
         {/* Step 1: Clickable Verified Metrics */}
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span className="text-xs font-medium text-zinc-400">
-              Step 1 &middot; Click any computed number to inspect exact formula, Python, and DuckDB SQL
+              1. Click any audited number to inspect its exact formula and reproducible Python / SQL
             </span>
-            <span className="text-xs font-mono text-emerald-400">
-              Deterministic math locked
+            <span className="text-xs text-emerald-400">
+              Runs locally in-browser &middot; Zero server upload
             </span>
           </div>
 
@@ -734,13 +776,13 @@ export function SixtySecondAuditWorkbench() {
           </div>
         </div>
 
-        {/* Step 2 + Step 3: Executive Briefing & Clickable Lineage Inspector */}
+        {/* Step 2 + Step 3: Briefing & Clickable Lineage Inspector */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-zinc-800/80">
-          {/* Left: Verified Narrative & 1-Click Exports */}
+          {/* Left: Deterministic Summary & 1-Click Exports */}
           <div className="lg:col-span-5 flex flex-col justify-between gap-5">
             <div className="space-y-3">
               <div className="text-xs font-medium text-zinc-400">
-                Step 2 &middot; Reconciled Executive Briefing
+                2. Audited Summary &amp; Direct Exports
               </div>
               <p className="text-sm text-zinc-200 leading-relaxed">
                 {report.summaryText}
@@ -752,7 +794,9 @@ export function SixtySecondAuditWorkbench() {
                 </li>
                 <li className="flex items-start gap-2 text-xs text-zinc-300">
                   <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>Every figure maps 1-to-1 to reproducible Python and DuckDB SQL.</span>
+                  <span>
+                    Browser preview audits up to 5,000 rows locally via ExcelJS &amp; PapaParse; workspace accounts unlock Data Cleaning diffs, Python/Pyodide notebooks, forecasting, PowerPoint decks, and server-signed HMAC audit certificates.
+                  </span>
                 </li>
               </ul>
             </div>
@@ -761,7 +805,7 @@ export function SixtySecondAuditWorkbench() {
               <button
                 type="button"
                 onClick={handleExportPdf}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5" />
                 <span>Export PDF</span>
@@ -769,7 +813,7 @@ export function SixtySecondAuditWorkbench() {
               <button
                 type="button"
                 onClick={handleExportMemo}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Memo (.md)</span>
@@ -777,16 +821,16 @@ export function SixtySecondAuditWorkbench() {
               <button
                 type="button"
                 onClick={handleExportWorkbook}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 <span>Excel (.xlsx)</span>
               </button>
               <Link
                 to="/register"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 hover:bg-white px-3.5 py-2 text-xs font-medium text-zinc-950 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 hover:bg-white px-3.5 py-2 text-xs font-medium text-zinc-950 transition-colors whitespace-nowrap shrink-0"
               >
-                <span>Open Full Audit</span>
+                <span>Open Full Workspace</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -796,14 +840,16 @@ export function SixtySecondAuditWorkbench() {
           <div className="lg:col-span-7 lg:border-l lg:border-zinc-800/80 lg:pl-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-medium text-zinc-300">
-                Lineage for <span className="font-mono text-zinc-50">{selectedMetric.label}</span> ({selectedMetric.value})
+                Reproducible lineage for{" "}
+                <span className="font-mono text-zinc-50">{selectedMetric.label}</span> (
+                <span className="font-mono tabular-nums">{selectedMetric.value}</span>)
               </div>
 
               <div className="flex items-center gap-1 bg-[#09090b] p-0.5 rounded-lg border border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setLineageView("python")}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     lineageView === "python"
                       ? "bg-zinc-800 text-zinc-50"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -815,7 +861,7 @@ export function SixtySecondAuditWorkbench() {
                 <button
                   type="button"
                   onClick={() => setLineageView("sql")}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     lineageView === "sql"
                       ? "bg-zinc-800 text-zinc-50"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -827,7 +873,7 @@ export function SixtySecondAuditWorkbench() {
                 <button
                   type="button"
                   onClick={() => setLineageView("formula")}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     lineageView === "formula"
                       ? "bg-zinc-800 text-zinc-50"
                       : "text-zinc-400 hover:text-zinc-200"
@@ -858,14 +904,18 @@ export function SixtySecondAuditWorkbench() {
               <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-zinc-400 shrink-0">Audit Certificate SHA-256:</span>
-                  <span className="font-mono text-zinc-200 truncate">
+                  <span className="text-zinc-400 shrink-0">
+                    {certificate.mode === "server_signed"
+                      ? "Signed Audit Certificate SHA-256:"
+                      : "Browser SHA-256 Preview Digest:"}
+                  </span>
+                  <span className="font-mono text-zinc-200 truncate tabular-nums">
                     {certificate.sha256Hash.slice(0, 28)}&hellip;
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleCopySnippet(certificate.sha256Hash, "SHA-256 Audit Hash")}
+                  onClick={() => handleCopySnippet(certificate.sha256Hash, "SHA-256 Digest")}
                   className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-100 font-mono transition-colors cursor-pointer shrink-0"
                 >
                   <Copy className="h-3 w-3" />

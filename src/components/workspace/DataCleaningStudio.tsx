@@ -50,6 +50,7 @@ export default function DataCleaningStudio({
   const [outlierMethod, setOutlierMethod] = useState<CleaningOptions['outlierMethod']>('mad_zscore');
   const [outlierTreatment, setOutlierTreatment] = useState<CleaningOptions['outlierTreatment']>('winsorize_99');
   const [scalingStrategy, setScalingStrategy] = useState<CleaningOptions['scalingStrategy']>('none');
+  const [encodingStrategy, setEncodingStrategy] = useState<NonNullable<CleaningOptions['encodingStrategy']>>('none');
   const [removeDuplicates, setRemoveDuplicates] = useState(true);
   const [fuzzyDeduplicate, setFuzzyDeduplicate] = useState(false);
   const [cleanColNames, setCleanColNames] = useState(true);
@@ -57,12 +58,14 @@ export default function DataCleaningStudio({
   const [standardizeDates, setStandardizeDates] = useState(true);
   const [parseCurrencies, setParseCurrencies] = useState(true);
   const [removeConstantCols, setRemoveConstantCols] = useState(true);
+  const [removeLowVarianceCols, setRemoveLowVarianceCols] = useState(false);
 
   // Per-column Overrides: column name -> override
   const [columnOverrides, setColumnOverrides] = useState<Record<string, ColumnCleaningOverride>>({});
 
-  // Active view tab when cleaned
+  // Active view tab when cleaned & diff filter
   const [activeTab, setActiveTab] = useState<'overview' | 'column_matrix' | 'statistical_deltas' | 'diff_preview'>('overview');
+  const [showChangedOnly, setShowChangedOnly] = useState(false);
 
   const [cleanedResult, setCleanedResult] = useState<CleanedDatasetResult | null>(null);
   const [isCleaning, setIsCleaning] = useState(false);
@@ -112,12 +115,14 @@ export default function DataCleaningStudio({
       setOutlierMethod('mad_zscore');
       setOutlierTreatment('winsorize_99');
       setScalingStrategy('none');
+      setEncodingStrategy('none');
       setRemoveDuplicates(true);
       setCleanColNames(true);
       setTrimWhitespace(true);
       setStandardizeDates(true);
       setParseCurrencies(true);
       setRemoveConstantCols(true);
+      setRemoveLowVarianceCols(false);
       setFuzzyDeduplicate(false);
       toast.info("Applied Institutional Auto-Clean preset (KNN median imputation + MAD robust outlier winsorization).");
     } else if (preset === 'conservative') {
@@ -125,26 +130,30 @@ export default function DataCleaningStudio({
       setOutlierMethod('iqr');
       setOutlierTreatment('cap');
       setScalingStrategy('none');
+      setEncodingStrategy('none');
       setRemoveDuplicates(true);
       setCleanColNames(false);
       setTrimWhitespace(true);
       setStandardizeDates(true);
       setParseCurrencies(false);
       setRemoveConstantCols(false);
+      setRemoveLowVarianceCols(false);
       toast.info("Applied Conservative Data Hygiene preset (minimal transformation, bounds capping).");
     } else if (preset === 'aggressive_ml') {
       setMissingStrategy('knn_median');
       setOutlierMethod('mad_zscore');
       setOutlierTreatment('winsorize');
       setScalingStrategy('robust');
+      setEncodingStrategy('label');
       setRemoveDuplicates(true);
       setCleanColNames(true);
       setTrimWhitespace(true);
       setStandardizeDates(true);
       setParseCurrencies(true);
       setRemoveConstantCols(true);
+      setRemoveLowVarianceCols(true);
       setFuzzyDeduplicate(true);
-      toast.info("Applied Aggressive ML Prep preset (KNN imputation + Robust scaling + Fuzzy deduplication).");
+      toast.info("Applied Aggressive ML Prep preset (KNN imputation + Robust scaling + Label encoding + Low-variance purge).");
     }
   };
 
@@ -185,6 +194,19 @@ export default function DataCleaningStudio({
         const { cleanResult, profileResult } = payload;
         
         setCleanedResult(cleanResult);
+        try {
+          sessionStorage.setItem(
+            'vivexa_last_cleaned_audit',
+            JSON.stringify({
+              datasetId: datasetId || null,
+              datasetName,
+              auditLog: cleanResult.auditLog,
+              cleanedAt: new Date().toISOString(),
+            })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
         if (onDatasetCleaned) onDatasetCleaned(cleanResult, profileResult);
         
         toast.success(`Data cleaning complete! Quality score raised from ${cleanResult.auditLog.qualityScoreBefore}% to ${cleanResult.auditLog.qualityScoreAfter}% (+${cleanResult.auditLog.qualityScoreGain}%).`);
@@ -209,6 +231,7 @@ export default function DataCleaningStudio({
             outlierMethod,
             outlierTreatment,
             scalingStrategy,
+            encodingStrategy,
             removeDuplicates,
             fuzzyDeduplicate,
             cleanColumnNames: cleanColNames,
@@ -216,6 +239,7 @@ export default function DataCleaningStudio({
             standardizeDates,
             parseCurrencies,
             removeConstantCols,
+            removeLowVarianceCols,
             columnOverrides
           });
           setCleanedResult(directResult);
@@ -243,6 +267,7 @@ export default function DataCleaningStudio({
           outlierMethod,
           outlierTreatment,
           scalingStrategy,
+          encodingStrategy,
           removeDuplicates,
           fuzzyDeduplicate,
           cleanColumnNames: cleanColNames,
@@ -250,6 +275,7 @@ export default function DataCleaningStudio({
           standardizeDates,
           parseCurrencies,
           removeConstantCols,
+          removeLowVarianceCols,
           columnOverrides
         }
       }
@@ -295,12 +321,15 @@ export default function DataCleaningStudio({
           outlierMethod,
           outlierTreatment,
           scalingStrategy,
+          encodingStrategy,
           removeDuplicates,
+          fuzzyDeduplicate,
           cleanColNames,
           trimWhitespace,
           standardizeDates,
           parseCurrencies,
           removeConstantCols,
+          removeLowVarianceCols,
           columnOverrides
         }
       });
@@ -373,22 +402,21 @@ export default function DataCleaningStudio({
       {/* Header Banner & Mode Selector */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-[#111114] border border-zinc-800 rounded-xl">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
             <h2 className="text-base font-semibold text-zinc-100">Data Cleaning & Quality Studio</h2>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              Deterministic v2.4
-            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-zinc-400">{rows.length.toLocaleString()} rows × {columnsList.length} cols</span>
           </div>
           <p className="text-xs text-zinc-400">
             Automated non-parametric imputation, MAD Z-score outlier treatment, and schema standardization.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="inline-flex p-1 bg-zinc-900 border border-zinc-800 rounded-lg text-xs">
             <button
               onClick={() => setStudioMode('recommended')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 studioMode === 'recommended'
                   ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -398,7 +426,7 @@ export default function DataCleaningStudio({
             </button>
             <button
               onClick={() => setStudioMode('advanced')}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                 studioMode === 'advanced'
                   ? 'bg-zinc-800 text-zinc-100 shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -411,10 +439,10 @@ export default function DataCleaningStudio({
           <Button
             onClick={handleRunCleaning}
             disabled={isCleaning}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs h-9 px-4 rounded-lg shadow-sm"
+            className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs h-9 px-4 rounded-lg shadow-sm whitespace-nowrap shrink-0"
           >
             {isCleaning ? <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
-            Execute Cleaning
+            Run Cleaning
           </Button>
         </div>
       </div>
@@ -426,9 +454,9 @@ export default function DataCleaningStudio({
             onClick={() => handleApplyPreset('institutional')}
             className="text-left p-4 rounded-xl border border-indigo-500/40 bg-indigo-950/20 hover:bg-indigo-950/30 transition-colors group"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-semibold text-indigo-300">Institutional Auto-Clean</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Default</span>
+            <div className="flex items-center justify-between mb-1 text-xs">
+              <span className="font-semibold text-indigo-300">Institutional Auto-Clean</span>
+              <span className="text-[11px] font-mono text-indigo-400">Default</span>
             </div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
               KNN median imputation + MAD robust outlier winsorization (99th pct) + snake_case standardization.
@@ -439,9 +467,9 @@ export default function DataCleaningStudio({
             onClick={() => handleApplyPreset('conservative')}
             className="text-left p-4 rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 transition-colors group"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-semibold text-zinc-200">Conservative Hygiene</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Minimal</span>
+            <div className="flex items-center justify-between mb-1 text-xs">
+              <span className="font-semibold text-zinc-200">Conservative Hygiene</span>
+              <span className="text-[11px] font-mono text-zinc-400">Minimal</span>
             </div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
               Standard median imputation and IQR fence capping without modifying original column casings.
@@ -452,12 +480,12 @@ export default function DataCleaningStudio({
             onClick={() => handleApplyPreset('aggressive_ml')}
             className="text-left p-4 rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 transition-colors group"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-semibold text-zinc-200">Aggressive ML Preparation</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">Ensemble</span>
+            <div className="flex items-center justify-between mb-1 text-xs">
+              <span className="font-semibold text-zinc-200">Aggressive ML Preparation</span>
+              <span className="text-[11px] font-mono text-zinc-400">Ensemble</span>
             </div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              KNN median imputation + Robust scaling (IQR) + Fuzzy Levenshtein deduplication for predictive models.
+              KNN median imputation + Robust scaling + Label encoding + Low-variance purge + Fuzzy deduplication.
             </p>
           </button>
         </div>
@@ -466,43 +494,51 @@ export default function DataCleaningStudio({
       {/* KPI Uplift Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
-          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Data Health Alerts</span>
+          <span className="text-xs text-zinc-400 font-medium">
+            {cleanedResult ? 'Cells Modified & Outliers' : 'Data Health Alerts'}
+          </span>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-amber-400 tabular-nums">{initialIssues.length}</span>
-            <span className="text-[11px] text-zinc-500">observed</span>
+            <span className="text-2xl font-bold font-mono text-amber-400 tabular-nums">
+              {cleanedResult ? cleanedResult.auditLog.cellsModified.toLocaleString() : initialIssues.length}
+            </span>
+            <span className="text-[11px] text-zinc-400 font-mono tabular-nums">
+              {cleanedResult
+                ? `· ${cleanedResult.auditLog.initialOutlierCount}→${cleanedResult.auditLog.finalOutlierCount} outliers`
+                : 'observed'}
+            </span>
           </div>
         </div>
 
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
-          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Row Population</span>
+          <span className="text-xs text-zinc-400 font-medium">Row Population</span>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-zinc-100 tabular-nums">
               {cleanedResult ? cleanedResult.cleanedRows.length.toLocaleString() : rows.length.toLocaleString()}
             </span>
             {cleanedResult && cleanedResult.auditLog.duplicateRowsRemoved > 0 && (
-              <span className="text-[11px] text-emerald-400">(-{cleanedResult.auditLog.duplicateRowsRemoved} dupes)</span>
+              <span className="text-[11px] text-emerald-400 font-mono tabular-nums">(-{cleanedResult.auditLog.duplicateRowsRemoved} dupes)</span>
             )}
           </div>
         </div>
 
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
-          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Quality Score Pre</span>
+          <span className="text-xs text-zinc-400 font-medium">Quality Score Pre</span>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-zinc-300 tabular-nums">
-              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}%` : `${Math.round(100 - (initialIssues.length * 3))}%`}
+              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}%` : `${Math.max(40, Math.round(100 - (initialIssues.length * 3)))}%`}
             </span>
             <span className="text-[11px] text-zinc-500">baseline</span>
           </div>
         </div>
 
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
-          <span className="text-[11px] text-zinc-400 uppercase tracking-wider font-mono">Quality Score Post</span>
+          <span className="text-xs text-zinc-400 font-medium">Quality Score Post</span>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-emerald-400 tabular-nums">
               {cleanedResult ? `${cleanedResult.auditLog.qualityScoreAfter}%` : 'Pending'}
             </span>
             {cleanedResult && cleanedResult.auditLog.qualityScoreGain > 0 && (
-              <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <span className="text-xs font-mono text-emerald-400 tabular-nums">
                 +{cleanedResult.auditLog.qualityScoreGain}% lift
               </span>
             )}
@@ -522,7 +558,7 @@ export default function DataCleaningStudio({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
                 <label className="text-[11px] font-medium text-zinc-300 block mb-1">Missing Value Imputation</label>
                 <select
@@ -585,9 +621,23 @@ export default function DataCleaningStudio({
                   <option value="log">Log Transformation (log1p)</option>
                 </select>
               </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-zinc-300 block mb-1">Categorical Encoding</label>
+                <select
+                  value={encodingStrategy}
+                  onChange={e => setEncodingStrategy(e.target.value as any)}
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                >
+                  <option value="none">None (Preserve Labels)</option>
+                  <option value="onehot">One-Hot Binary Columns</option>
+                  <option value="label">Label Encoding (0..K-1)</option>
+                  <option value="ordinal">Ordinal Integer Mapping</option>
+                </select>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 pt-3 border-t border-zinc-800 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 pt-3 border-t border-zinc-800 text-xs">
               <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
                 <input type="checkbox" checked={removeDuplicates} onChange={e => setRemoveDuplicates(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
                 <span>Exact Dupes</span>
@@ -615,6 +665,10 @@ export default function DataCleaningStudio({
               <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
                 <input type="checkbox" checked={removeConstantCols} onChange={e => setRemoveConstantCols(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
                 <span>Drop Constant</span>
+              </label>
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input type="checkbox" checked={removeLowVarianceCols} onChange={e => setRemoveLowVarianceCols(e.target.checked)} className="rounded bg-zinc-800 border-zinc-700 accent-indigo-500" />
+                <span>Low Variance</span>
               </label>
             </div>
           </CardContent>
@@ -658,13 +712,13 @@ export default function DataCleaningStudio({
               </button>
               <button
                 onClick={() => setActiveTab('diff_preview')}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-md font-medium transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'diff_preview'
                     ? 'bg-zinc-800 text-zinc-100'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Cleaned Data Preview
+                Before → After Diff ({cleanedResult.auditLog.cellsModified.toLocaleString()} cells)
               </button>
             </>
           )}
@@ -730,22 +784,32 @@ export default function DataCleaningStudio({
 
                 <div className="mt-4 pt-4 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-zinc-400">
-                    Next step: Run an autonomous AI audit or generate an executive briefing from this cleaned dataset.
+                    Next step: Run an autonomous statistical audit or generate an executive briefing from this cleaned dataset.
                   </div>
                   <div className="flex items-center gap-2">
                     <Button
-                      onClick={() => navigate('/workspace/ai-analyst')}
+                      onClick={() => {
+                        const params = new URLSearchParams();
+                        if (datasetId) params.set('datasetId', datasetId);
+                        params.set('cleaned', '1');
+                        navigate(`/workspace/ai-analyst?${params.toString()}`);
+                      }}
                       variant="outline"
                       size="sm"
-                      className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 text-xs h-8"
+                      className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 text-xs h-8 whitespace-nowrap shrink-0"
                     >
                       <Zap className="h-3.5 w-3.5 mr-1.5 text-amber-400" />
                       Analyze in AI Analyst
                     </Button>
                     <Button
-                      onClick={() => navigate('/workspace/reports')}
+                      onClick={() => {
+                        const params = new URLSearchParams();
+                        if (datasetId) params.set('datasetId', datasetId);
+                        params.set('cleaned', '1');
+                        navigate(`/workspace/reports?${params.toString()}`);
+                      }}
                       size="sm"
-                      className="bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-medium text-xs h-8"
+                      className="bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-medium text-xs h-8 whitespace-nowrap shrink-0"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
                       Synthesize C-Suite Briefing
@@ -819,7 +883,8 @@ export default function DataCleaningStudio({
                 <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Column</th>
-                    <th className="px-4 py-2.5 font-medium">Type</th>
+                    <th className="px-4 py-2.5 font-medium">Detected Type</th>
+                    <th className="px-4 py-2.5 font-medium">Coerce Schema</th>
                     <th className="px-4 py-2.5 font-medium">Missingness</th>
                     <th className="px-4 py-2.5 font-medium">Outliers</th>
                     <th className="px-4 py-2.5 font-medium">Missing Strategy Override</th>
@@ -839,10 +904,26 @@ export default function DataCleaningStudio({
                           {col}
                           {isDropped && <span className="ml-2 text-[10px] text-rose-400 font-sans">(marked for drop)</span>}
                         </td>
-                        <td className="px-4 py-2.5 text-zinc-400">
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-800">
-                            {health.isNumeric ? 'numeric' : 'categorical'}
-                          </span>
+                        <td className="px-4 py-2.5 text-zinc-400 font-mono text-[11px]">
+                          {health.isNumeric ? 'numeric' : 'categorical'}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <select
+                            disabled={isDropped}
+                            value={override.targetType || 'auto'}
+                            onChange={e =>
+                              handleSetColumnOverride(col, {
+                                targetType: e.target.value === 'auto' ? undefined : (e.target.value as any)
+                              })
+                            }
+                            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                          >
+                            <option value="auto">Auto-detect</option>
+                            <option value="numeric">Numeric</option>
+                            <option value="string">Text / String</option>
+                            <option value="date">ISO Date</option>
+                            <option value="boolean">Boolean (Yes/No)</option>
+                          </select>
                         </td>
                         <td className="px-4 py-2.5">
                           {health.nullCount > 0 ? (
@@ -850,14 +931,14 @@ export default function DataCleaningStudio({
                               {health.nullCount} ({health.nullPct}%)
                             </span>
                           ) : (
-                            <span className="text-zinc-500 font-mono">0 (0%)</span>
+                            <span className="text-zinc-500 font-mono tabular-nums">0 (0%)</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5">
                           {health.outlierCount > 0 ? (
                             <span className="text-rose-400 font-mono tabular-nums">{health.outlierCount}</span>
                           ) : (
-                            <span className="text-zinc-500 font-mono">0</span>
+                            <span className="text-zinc-500 font-mono tabular-nums">0</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5">
@@ -888,7 +969,7 @@ export default function DataCleaningStudio({
                           )}
                         </td>
                         <td className="px-4 py-2.5">
-                          {health.isNumeric ? (
+                          {health.isNumeric || override.targetType === 'numeric' ? (
                             <select
                               disabled={isDropped}
                               value={override.outlierTreatment || 'cap'}
@@ -909,7 +990,7 @@ export default function DataCleaningStudio({
                         <td className="px-4 py-2.5 text-right">
                           <button
                             onClick={() => handleSetColumnOverride(col, { drop: !isDropped })}
-                            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+                            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                               isDropped
                                 ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
                                 : 'text-rose-400 hover:bg-rose-500/10'
@@ -1006,51 +1087,109 @@ export default function DataCleaningStudio({
         </Card>
       )}
 
-      {/* TAB 4: Cleaned Data Preview */}
-      {activeTab === 'diff_preview' && cleanedResult && (
-        <Card className="bg-[#111114] border-zinc-800">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                <Table className="h-4 w-4 text-zinc-400" /> Cleaned Row Observations
-              </CardTitle>
-              <CardDescription className="text-xs text-zinc-400">
-                Displaying first 10 rows of {cleanedResult.cleanedRows.length.toLocaleString()} processed records.
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
-                  <tr>
-                    <th className="px-3 py-2 font-mono text-zinc-500 w-12 text-center">#</th>
-                    {cleanedResult.columns.map((c, i) => (
-                      <th key={i} className="px-3 py-2 font-mono whitespace-nowrap">{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800/50">
-                  {cleanedResult.cleanedRows.slice(0, 10).map((row, i) => (
-                    <tr key={i} className="hover:bg-zinc-900/40 font-mono text-[11px]">
-                      <td className="px-3 py-2 text-zinc-500 text-center">{i + 1}</td>
-                      {cleanedResult.columns.map((c, j) => (
-                        <td key={j} className="px-3 py-2 text-zinc-200 truncate max-w-[180px]">
-                          {row[c] === null || row[c] === undefined ? (
-                            <span className="text-rose-400 italic font-sans text-[10px]">null</span>
-                          ) : (
-                            String(row[c])
-                          )}
-                        </td>
+      {/* TAB 4: Before -> After Cell Diff Viewer */}
+      {activeTab === 'diff_preview' && cleanedResult && (() => {
+        const colNameMap = cleanedResult.auditLog.colNameMap || {};
+        const reverseColMap: Record<string, string> = {};
+        Object.entries(colNameMap).forEach(([orig, mapped]) => {
+          reverseColMap[mapped] = orig;
+        });
+
+        const diffRows = cleanedResult.cleanedRows
+          .map((cleanedRow, idx) => {
+            const origRow = rows[idx] || {};
+            const changedCols = cleanedResult.columns.filter((col) => {
+              const origKey = reverseColMap[col] || col;
+              if (!(origKey in origRow)) return false;
+              return String(origRow[origKey] ?? "") !== String(cleanedRow[col] ?? "");
+            });
+            return { idx, cleanedRow, origRow, changedCols };
+          })
+          .filter(item => (!showChangedOnly ? true : item.changedCols.length > 0))
+          .slice(0, 25);
+
+        return (
+          <Card className="bg-[#111114] border-zinc-800">
+            <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <Table className="h-4 w-4 text-zinc-400" /> Before → After Cell Diff Viewer
+                </CardTitle>
+                <CardDescription className="text-xs text-zinc-400">
+                  Showing {diffRows.length} rows of {cleanedResult.cleanedRows.length.toLocaleString()} records · {cleanedResult.auditLog.cellsModified.toLocaleString()} cell values modified.
+                </CardDescription>
+              </div>
+              <button
+                onClick={() => setShowChangedOnly(!showChangedOnly)}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  showChangedOnly
+                    ? 'bg-indigo-600/20 border-indigo-500/40 text-indigo-300'
+                    : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                {showChangedOnly ? 'Showing Changed Rows Only' : 'Filter Changed Rows'}
+              </button>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-zinc-900 border-y border-zinc-800 text-zinc-400 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="px-3 py-2 font-mono text-zinc-500 w-12 text-center">#</th>
+                      {cleanedResult.columns.map((c, i) => (
+                        <th key={i} className="px-3 py-2 font-mono whitespace-nowrap">{c}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/50">
+                    {diffRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={cleanedResult.columns.length + 1} className="px-4 py-8 text-center text-xs text-zinc-400">
+                          No modified cells found in overlapping row indices. Toggle filter off to inspect all cleaned rows.
+                        </td>
+                      </tr>
+                    ) : (
+                      diffRows.map(({ idx, cleanedRow, origRow, changedCols }) => (
+                        <tr key={idx} className="hover:bg-zinc-900/40 font-mono text-[11px] tabular-nums">
+                          <td className="px-3 py-2 text-zinc-500 text-center">{idx + 1}</td>
+                          {cleanedResult.columns.map((c, j) => {
+                            const origKey = reverseColMap[c] || c;
+                            const isChanged = changedCols.includes(c);
+                            const oldVal = origRow[origKey];
+                            const newVal = cleanedRow[c];
+                            return (
+                              <td
+                                key={j}
+                                className={`px-3 py-2 max-w-[220px] truncate ${
+                                  isChanged ? 'bg-indigo-500/10 text-zinc-100' : 'text-zinc-200'
+                                }`}
+                                title={isChanged ? `${String(oldVal ?? 'null')} → ${String(newVal ?? 'null')}` : String(newVal ?? 'null')}
+                              >
+                                {isChanged ? (
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    <span className="line-through text-zinc-500">{oldVal === null || oldVal === undefined || oldVal === '' ? 'null' : String(oldVal)}</span>
+                                    <span className="text-indigo-400">→</span>
+                                    <span className="text-emerald-400 font-semibold">{newVal === null || newVal === undefined ? 'null' : String(newVal)}</span>
+                                  </span>
+                                ) : newVal === null || newVal === undefined ? (
+                                  <span className="text-rose-400 italic font-sans text-[10px]">null</span>
+                                ) : (
+                                  String(newVal)
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
     </div>
   );
 }

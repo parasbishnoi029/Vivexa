@@ -32,7 +32,6 @@ import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWo
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
 import { HypothesisCausalLab } from "@/components/workspace/HypothesisCausalLab";
 import { cleanDataset } from "@/lib/dataCleaning";
-import { issueSignedAuditCertificate, SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell
 } from "recharts";
@@ -69,8 +68,13 @@ export default function AIAnalyst() {
   const { getActivePluginsForHook } = usePlugins();
   const activeAiPlugins = getActivePluginsForHook("dataset_ai_analyst");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const urlDatasetId = searchParams.get("datasetId") || "";
+  const urlCleanedFlag = searchParams.get("cleaned") === "1";
+
   const [datasets, setDatasets] = useState<any[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>(() => {
+    if (urlDatasetId) return urlDatasetId;
     try {
       const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}active_dataset_id`);
       return saved || "";
@@ -87,15 +91,30 @@ export default function AIAnalyst() {
   const [showScratchpad, setShowScratchpad] = useState<boolean>(true);
 
   // Data Mode: Raw vs Cleaned Dataset
-  const [dataMode, setDataMode] = useState<"raw" | "cleaned">("raw");
-  const [cleaningQualityDelta, setCleaningQualityDelta] = useState<{ before: number; after: number; gain: number } | null>(null);
+  const [dataMode, setDataMode] = useState<"raw" | "cleaned">(urlCleanedFlag ? "cleaned" : "raw");
+  const [cleaningQualityDelta, setCleaningQualityDelta] = useState<{ before: number; after: number; gain: number } | null>(() => {
+    if (!urlCleanedFlag) return null;
+    try {
+      const raw = sessionStorage.getItem("vivexa_last_cleaned_audit");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (!urlDatasetId || !parsed?.datasetId || parsed.datasetId === urlDatasetId) {
+          const al = parsed?.auditLog;
+          if (al) {
+            return {
+              before: al.qualityScoreBefore,
+              after: al.qualityScoreAfter,
+              gain: al.qualityScoreGain
+            };
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
 
-  // Hypothesis & Causal Lab state
-  const [hypoTarget, setHypoTarget] = useState<string>("");
-  const [hypoFactor, setHypoFactor] = useState<string>("");
-  const [hypoTestType, setHypoTestType] = useState<"welch" | "anova" | "correlation" | "fdr">("welch");
-  const [issuedCertificate, setIssuedCertificate] = useState<SignedAuditCertificateInfo | null>(null);
-  const [isMintingCert, setIsMintingCert] = useState(false);
   const [activeRawRows, setActiveRawRows] = useState<Record<string, any>[]>([]);
 
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -136,6 +155,7 @@ export default function AIAnalyst() {
         if (parsed.activeTab) setActiveTab(parsed.activeTab);
         if (parsed.selectedFeatureCol) setSelectedFeatureCol(parsed.selectedFeatureCol);
         if (parsed.dataEntryCheck) setDataEntryCheck(parsed.dataEntryCheck);
+        if (parsed.dataMode && !urlCleanedFlag) setDataMode(parsed.dataMode);
         if (parsed.savedAt) setLastAutosavedAt(new Date(parsed.savedAt));
         return true;
       }
@@ -143,7 +163,7 @@ export default function AIAnalyst() {
       console.warn("[AIAnalyst] Failed to hydrate autosaved state:", err);
     }
     return false;
-  }, []);
+  }, [urlCleanedFlag]);
 
   // Save current state to localStorage
   const saveStateToLocalStorage = useCallback(() => {
@@ -170,6 +190,7 @@ export default function AIAnalyst() {
         enterpriseIntelligence,
         twoStepPipeline,
         dataEntryCheck,
+        dataMode,
         savedAt: now.toISOString()
       };
 
@@ -192,7 +213,8 @@ export default function AIAnalyst() {
     computedProfile,
     enterpriseIntelligence,
     twoStepPipeline,
-    dataEntryCheck
+    dataEntryCheck,
+    dataMode
   ]);
 
   // Debounced autosave effect
@@ -224,6 +246,7 @@ export default function AIAnalyst() {
     enterpriseIntelligence,
     twoStepPipeline,
     dataEntryCheck,
+    dataMode,
     saveStateToLocalStorage
   ]);
 
@@ -260,13 +283,13 @@ export default function AIAnalyst() {
     }));
 
     async function loadDatasets() {
-      let activeId = selectedDatasetId;
+      let activeId = urlDatasetId || selectedDatasetId;
       if (!user) {
         setDatasets(sampleList);
         if (!activeId || !sampleList.some(s => s.id === activeId)) {
           activeId = sampleList[0].id;
-          setSelectedDatasetId(activeId);
         }
+        setSelectedDatasetId(activeId);
       } else {
         try {
           const { data } = await supabase.from('datasets').select('*').eq('user_id', user.id);
@@ -275,21 +298,21 @@ export default function AIAnalyst() {
             setDatasets(combined);
             if (!activeId || !combined.some(d => d.id === activeId)) {
               activeId = combined[0].id;
-              setSelectedDatasetId(activeId);
             }
+            setSelectedDatasetId(activeId);
           } else {
             setDatasets(sampleList);
             if (!activeId || !sampleList.some(s => s.id === activeId)) {
               activeId = sampleList[0].id;
-              setSelectedDatasetId(activeId);
             }
+            setSelectedDatasetId(activeId);
           }
         } catch {
           setDatasets(sampleList);
           if (!activeId || !sampleList.some(s => s.id === activeId)) {
             activeId = sampleList[0].id;
-            setSelectedDatasetId(activeId);
           }
+          setSelectedDatasetId(activeId);
         }
       }
 
@@ -297,10 +320,13 @@ export default function AIAnalyst() {
       if (activeId) {
         loadSavedState(activeId);
       }
+      if (urlCleanedFlag) {
+        setDataMode("cleaned");
+      }
       hasHydratedRef.current = true;
     }
     loadDatasets();
-  }, [user, loadSavedState]);
+  }, [user, loadSavedState, urlDatasetId, urlCleanedFlag]);
 
   // When selectedDatasetId changes from UI selector
   const handleDatasetChange = (newDatasetId: string) => {
@@ -496,8 +522,12 @@ export default function AIAnalyst() {
 
   const handleCopySummary = () => {
     if (!analysisResult?.summary) return;
-    const summaryText = `# Executive C-Suite Briefing: ${computedProfile?.datasetName || 'Dataset'}
+    const hygieneSection = cleaningQualityDelta
+      ? `\n## Data Hygiene Audit\n- Pipeline Mode: Cleaned (KNN Median + MAD Z-Score Winsorization)\n- Quality Lift: ${cleaningQualityDelta.before}% -> ${cleaningQualityDelta.after}% (+${cleaningQualityDelta.gain}%)\n`
+      : `\n## Data Pipeline Mode\n- Mode: ${dataMode === "cleaned" ? "Cleaned" : "Raw"}\n`;
 
+    const summaryText = `# Executive C-Suite Briefing: ${computedProfile?.datasetName || 'Dataset'}
+${hygieneSection}
 ## Executive Summary
 ${analysisResult.summary.executive_summary || ''}
 
@@ -522,6 +552,8 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
     const exportData = {
       timestamp: new Date().toISOString(),
       datasetName: computedProfile?.datasetName,
+      dataMode,
+      cleaningQualityDelta,
       scores: computedProfile?.scores,
       scoreExplanations: computedProfile?.scoreExplanations,
       executiveSummary: analysisResult?.summary,
@@ -1720,7 +1752,9 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
             icon: FileText,
             color: "text-blue-400",
             bg: "bg-blue-500/10 border-blue-500/20",
-            link: "/workspace/reports"
+            link: selectedDatasetId
+              ? `/workspace/reports?datasetId=${selectedDatasetId}${dataMode === "cleaned" ? "&cleaned=1" : ""}`
+              : "/workspace/reports"
           }
         ].map((feature, i) => {
           const FeatureIcon = feature.icon;

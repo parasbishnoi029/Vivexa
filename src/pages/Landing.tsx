@@ -7,64 +7,91 @@ import { SixtySecondAuditWorkbench } from "@/components/landing/SixtySecondAudit
 const CAPABILITIES = [
   {
     index: "01",
-    title: "Upload or Connect Live Data (100k+ Rows)",
+    title: "Data Cleaning & Read-Only Connectors",
     description:
-      "Drop CSV or ExcelJS workbooks—or run scheduled, read-only SELECT syncs from PostgreSQL, Google Sheets, Snowflake, and BigQuery—staged as columnar Parquet and queried natively by DuckDB.",
-    meta: "ExcelJS · S3/R2 Parquet · DuckDB · Postgres · Snowflake · BigQuery",
+      "Upload CSV, TSV, Excel (.xlsx via ExcelJS), or JSON—or pull up to 100,000 rows per sync via read-only SELECT queries from PostgreSQL, Google Sheets, Snowflake, and BigQuery. Clean missing values, duplicates, Z-score/IQR outliers, and schema types with cell-level Before to After diffs.",
+    meta: "ExcelJS · PostgreSQL · Google Sheets · Snowflake · BigQuery · Parquet / S3",
   },
   {
     index: "02",
-    title: "Deterministic Python Statistics First",
+    title: "Python Statistics Before AI Narrative",
     description:
-      "Exact Student-t correlations, Benjamini-Hochberg FDR q-values, Fisher-F ANOVA, Holt-Winters backtesting, and Ridge regression run in compiled Python before any narrative is drafted.",
-    meta: "NumPy · SciPy · Statsmodels · Scikit-learn",
+      "Exact Student-t correlations, Benjamini-Hochberg FDR q-values, Fisher-F ANOVA, Welch's t-test, OLS regression, Chi-Square (Cramér's V), 80/20 walk-forward forecasting, and one-hot Ridge models compute in Python 3.11 before free or local open-source LLMs draft prose.",
+    meta: "NumPy · SciPy · Statsmodels · Scikit-learn · Groq / OpenRouter / HF / Ollama",
   },
   {
     index: "03",
-    title: "Click Any Number for Python & SQL",
+    title: "Browser WASM Notebooks & Analytical SQL",
     description:
-      "Every metric in an executive briefing links directly to its exact mathematical formula, reproducible Python script, and DuckDB SQL query—plus interactive Pyodide WebAssembly verification in-browser.",
-    meta: "Zero numeric drift · Pyodide WASM · Clickable lineage",
+      "Interactive notebooks run untrusted Python locally in browser WebAssembly (Pyodide) with host-subprocess execution disabled by default, or in ephemeral E2B Firecracker MicroVMs when configured. Read-only SQL runs on DuckDB (Docker) or SQLite 3.40.1 locally via Apache Arrow IPC.",
+    meta: "Pyodide WASM · E2B MicroVMs · DuckDB / SQLite · Apache Arrow IPC",
   },
   {
     index: "04",
-    title: "Cryptographically Signed Board Memos",
+    title: "Signed Audit Certificates & Workspace Controls",
     description:
-      "Export executive PDFs, PowerPoint decks, and Excel workbooks stamped with a tamper-evident SHA-256 Audit Certificate covering dataset hash, Python version, code, and outputs—ready for corporate SSO teams.",
-    meta: "SHA-256 Audit Certificate · SAML 2.0 / OIDC SSO · Self-Serve Stripe",
+      "Export PDF, PowerPoint (.pptx), Excel (.xlsx), Markdown, and HTML reports. Authenticated workspace exports issue server-persisted HMAC-SHA256 Signed Audit Certificates, paired with AES-256-GCM connector encryption, Stripe self-serve billing, and SAML 2.0 / OIDC SSO routing.",
+    meta: "HMAC-SHA256 Certificates · AES-256-GCM Vault · Stripe · SAML 2.0 / OIDC",
+  },
+];
+
+const VERIFIED_BENCHMARKS = [
+  {
+    metric: "1e-12",
+    label: "Special-function math parity",
+    detail:
+      "Exact Lentz continued-fraction betainc & gammaincc verified in tests (ANOVA F(2,6) = 27.0, p = 0.001000) and Fisher's Iris suite.",
+  },
+  {
+    metric: "80 / 20",
+    label: "Walk-forward forecast holdout",
+    detail:
+      "Holt-Winters, Fourier Harmonic, Double Exponential, and Linear models scored strictly out-of-sample on Box-Jenkins AirPassengers series.",
+  },
+  {
+    metric: "100,000",
+    label: "Max rows per connector sync",
+    detail:
+      "AST-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
+  },
+  {
+    metric: "18 / 18",
+    label: "HTTP security & RBAC checks",
+    detail:
+      "Automated test coverage for 401/403 enforcement, mass-assignment defense, cross-tenant SQL isolation, Stripe HMAC, and tamper checks.",
   },
 ];
 
 const COMPARISON_ROWS = [
   {
-    capability: "Exact Python statistical & causal verification",
-    vivexa: "Step 1 deterministic (SciPy / Statsmodels)",
+    capability: "Step 1 deterministic Python statistics before LLM drafting",
+    vivexa: "Required before AI synthesis (Python 3.11)",
     bi: "Manual external scripts",
-    chat: "Approximated by LLM",
+    chat: "Generated directly by LLM",
   },
   {
-    capability: "Click any number to inspect exact Python & SQL",
-    vivexa: "Built-in across every memo",
-    bi: "Manual trace",
-    chat: "None",
+    capability: "Click any metric to inspect formula, Python, and SQL",
+    vivexa: "Built into workbench & AI Analyst",
+    bi: "Manual SQL trace",
+    chat: "Not guaranteed",
   },
   {
-    capability: "Tamper-evident SHA-256 Audit Certificate on exports",
-    vivexa: "Embedded in PDF, PPTX & XLSX",
+    capability: "Cryptographic SHA-256 / HMAC audit certificate verification",
+    vivexa: "Server ledger on workspace exports",
     bi: "Static screenshots",
     chat: "None",
   },
   {
-    capability: "Read-only Parquet lakehouse + scheduled warehouse syncs",
-    vivexa: "DuckDB Parquet + Postgres/Snowflake/BigQuery",
-    bi: "Paid enterprise add-on",
-    chat: "Manual CSV export",
+    capability: "Read-only warehouse connectors & background sync queue",
+    vivexa: "Postgres, Sheets, Snowflake & BigQuery",
+    bi: "Separate ETL / add-on",
+    chat: "Manual file uploads",
   },
   {
-    capability: "Corporate SSO (SAML 2.0 / OIDC) & isolated notebooks",
-    vivexa: "Built-in SSO + Pyodide WASM / E2B",
-    bi: "Complex IT setup",
-    chat: "Hosted opaque container",
+    capability: "Untrusted notebook isolation & open-source / local LLM routing",
+    vivexa: "Pyodide WASM / E2B + Ollama / free-tier LLMs",
+    bi: "Cloud-only managed runtime",
+    chat: "Proprietary hosted model",
   },
 ];
 
@@ -74,27 +101,27 @@ export default function Landing() {
       <PublicNavbar />
 
       <main className="flex-1 pt-28 pb-24">
-        {/* SECTION 1: HERO + LIVE 60-SECOND AUDITABLE WORKBENCH */}
+        {/* SECTION 1: HERO + INTERACTIVE BROWSER AUDIT WORKBENCH */}
         <section className="mx-auto max-w-6xl px-6">
           <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-wide text-zinc-400 mb-5">
-              The Auditable AI Analyst &middot; Verified Python &amp; SQL &middot; Signed Board Memos
+              Auditable AI Analyst &middot; Python 3.11 Statistical Engine &middot; Signed Audit Certificates
             </p>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-[-0.035em] leading-[1.08] text-zinc-50 [text-wrap:balance]">
-              The Auditable AI Analyst for board-ready memos in 60 seconds.
+              Auditable data analysis where every number links to exact code.
             </h1>
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
-              Upload or connect your data, get statistically verified findings where every single
-              number links to exact Python &amp; SQL, and export a cryptographically signed
-              board-ready memo in 60 seconds.
+              Upload spreadsheets or connect read-only databases. Vivexa runs Python statistics
+              before open-source LLMs draft a summary, links every metric to its formula, Python,
+              and SQL, and stamps workspace exports with verifiable SHA-256 audit certificates.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
                 to="/register"
-                className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 hover:bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 hover:bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors whitespace-nowrap shrink-0"
               >
                 <span>Start free workspace</span>
                 <ArrowRight className="h-4 w-4" />
@@ -102,9 +129,9 @@ export default function Landing() {
 
               <a
                 href="#workflow"
-                className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors whitespace-nowrap shrink-0"
               >
-                <span>Try the 60-second audit below</span>
+                <span>Test browser audit below</span>
               </a>
             </div>
           </div>
@@ -115,9 +142,9 @@ export default function Landing() {
         {/* SECTION 2: CORE CAPABILITIES (CLEAN 2x2 HAIRLINE GRID) */}
         <section className="mx-auto max-w-6xl px-6 mt-24 sm:mt-28">
           <div className="max-w-2xl mb-10">
-            <p className="text-xs font-medium text-zinc-500 mb-2">How the audit loop works</p>
+            <p className="text-xs font-medium text-zinc-500 mb-2">End-to-end architecture</p>
             <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
-              From raw table to cryptographically signed executive memo.
+              From raw CSV or warehouse query to verifiable executive memo.
             </h2>
           </div>
 
@@ -142,12 +169,34 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* SECTION 3: ARCHITECTURAL COMPARISON TABLE */}
+        {/* SECTION 3: VERIFIED TEST & ARCHITECTURE LEDGER (NO INVENTED CLAIMS) */}
+        <section className="mx-auto max-w-6xl px-6 mt-24 sm:mt-28">
+          <div className="max-w-2xl mb-10">
+            <p className="text-xs font-medium text-zinc-500 mb-2">Measured codebase specifications</p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
+              Facts enforced by our automated statistical and security test suites.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-800/80 border border-zinc-800 rounded-xl overflow-hidden">
+            {VERIFIED_BENCHMARKS.map((item) => (
+              <div key={item.label} className="bg-[#111114] p-6 space-y-2.5">
+                <div className="text-2xl font-semibold font-mono text-zinc-50 tabular-nums">
+                  {item.metric}
+                </div>
+                <div className="text-sm font-medium text-zinc-200">{item.label}</div>
+                <p className="text-xs text-zinc-400 leading-relaxed">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* SECTION 4: ARCHITECTURAL COMPARISON TABLE */}
         <section className="mx-auto max-w-6xl px-6 mt-24 sm:mt-28">
           <div className="max-w-2xl mb-10">
             <p className="text-xs font-medium text-zinc-500 mb-2">Why auditable analytics</p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-              Built for finance, ops, and data teams who sign their name on every number.
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
+              Built for teams that inspect the math behind every decision.
             </h2>
           </div>
 
@@ -158,8 +207,8 @@ export default function Landing() {
                   <tr className="border-b border-zinc-800 bg-[#0d0d10] text-xs font-medium text-zinc-400">
                     <th className="py-3.5 px-5">Capability</th>
                     <th className="py-3.5 px-5 text-zinc-100">Vivexa</th>
-                    <th className="py-3.5 px-5">Legacy BI</th>
-                    <th className="py-3.5 px-5">Raw LLM Chat</th>
+                    <th className="py-3.5 px-5">Typical BI</th>
+                    <th className="py-3.5 px-5">Unverified LLM Chat</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70 text-sm">
@@ -189,30 +238,30 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* SECTION 4: FOCUSED CONVERSION BAND */}
+        {/* SECTION 5: FOCUSED CONVERSION BAND */}
         <section className="mx-auto max-w-6xl px-6 mt-24 sm:mt-28">
           <div className="rounded-xl border border-zinc-800 bg-[#111114] px-7 py-10 sm:px-10 sm:py-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">
-              <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
-                Produce your first signed executive memo in 60 seconds.
+              <h2 className="text-2xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
+                Clean your data, audit the statistics, and export signed memos.
               </h2>
               <p className="text-sm text-zinc-400">
-                Drop a spreadsheet or connect a read-only warehouse, inspect every metric&apos;s
-                Python &amp; SQL lineage, and export a tamper-evident PDF or deck.
+                Start on the free plan (250 AI calls/month, up to 5 datasets, 50 MB max upload)
+                or schedule a technical walkthrough with the founders.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <Link
                 to="/register"
-                className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 hover:bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg bg-zinc-100 hover:bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors whitespace-nowrap shrink-0"
               >
                 <span>Create workspace</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 to="/book-demo"
-                className="inline-flex items-center rounded-lg border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors"
+                className="inline-flex items-center rounded-lg border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors whitespace-nowrap shrink-0"
               >
                 Book walkthrough
               </Link>

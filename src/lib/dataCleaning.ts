@@ -75,6 +75,8 @@ export interface CleaningAuditLog {
   qualityScoreBefore: number;
   qualityScoreAfter: number;
   qualityScoreGain: number;
+  cellsModified: number;
+  colNameMap?: Record<string, string>;
   statisticalDeltas: StatisticalDelta[];
 }
 
@@ -385,6 +387,7 @@ export function cleanDataset(
     parseCurrencies: options.parseCurrencies ?? true,
     removeConstantCols: options.removeConstantCols ?? true,
     removeLowVarianceCols: options.removeLowVarianceCols ?? false,
+    lowVarianceThreshold: options.lowVarianceThreshold ?? 0.01,
     encodingStrategy: options.encodingStrategy || 'none',
     scalingStrategy: options.scalingStrategy || 'none',
     targetColumn: options.targetColumn,
@@ -627,28 +630,77 @@ export function cleanDataset(
     }
   }
 
-  // 4. Remove Constant Columns
-  if (opts.removeConstantCols) {
+  // 4. Remove Constant & Optional Low-Variance Columns
+  if (opts.removeConstantCols || opts.removeLowVarianceCols) {
     const colsToKeep: string[] = [];
+    const droppedInStep: string[] = [];
+    const lowVarThreshold = opts.lowVarianceThreshold ?? 0.01;
+
     for (const c of cols) {
-      const nonNulls = rows.map(r => r[c]).filter(v => v !== null && v !== undefined);
+      if (opts.targetColumn && c === opts.targetColumn) {
+        colsToKeep.push(c);
+        continue;
+      }
+      const nonNulls = rows.map(r => r[c]).filter(v => v !== null && v !== undefined && String(v).trim() !== "");
       const uniqueCount = new Set(nonNulls.map(v => String(v))).size;
 
-      if (nonNulls.length === 0 || uniqueCount <= 1) {
+      if (opts.removeConstantCols && (nonNulls.length === 0 || uniqueCount <= 1)) {
         columnsDropped.push(c);
-      } else {
-        colsToKeep.push(c);
+        droppedInStep.push(c);
+        continue;
       }
+
+      if (opts.removeLowVarianceCols && nonNulls.length > 5) {
+        const nums = nonNulls.map(Number).filter(n => !isNaN(n));
+        if (nums.length === nonNulls.length) {
+          const avg = mean(nums);
+          const s = stdDev(nums, avg);
+          const cv = Math.abs(avg) > 1e-6 ? s / Math.abs(avg) : s;
+          if (cv < lowVarThreshold) {
+            columnsDropped.push(c);
+            droppedInStep.push(c);
+            continue;
+          }
+        }
+      }
+
+      colsToKeep.push(c);
     }
 
-    if (columnsDropped.length > 0) {
+    if (droppedInStep.length > 0) {
       cols = colsToKeep;
       rows = rows.map(r => {
         const filtered: Record<string, any> = {};
         for (const c of cols) filtered[c] = r[c];
         return filtered;
       });
-      transformationsApplied.push(`Dropped ${columnsDropped.length} zero-variance/constant column(s): ${columnsDropped.join(', ')}`);
+      transformationsApplied.push(`Dropped ${droppedInStep.length} constant/low-variance column(s): ${droppedInStep.join(', ')}`);
+    }
+  }
+
+  // 4b. Apply Manual Target Type Coercion Overrides (numeric | string | date | boolean)
+  if (opts.columnOverrides) {
+    for (const c of cols) {
+      const targetType = opts.columnOverrides[c]?.targetType;
+      if (!targetType) continue;
+      rows.forEach(r => {
+        const v = r[c];
+        if (v === null || v === undefined || v === "") return;
+        if (targetType === 'numeric') {
+          const parsed = Number(String(v).replace(/[$€£₹₽,\s]/g, ''));
+          r[c] = isNaN(parsed) ? null : parsed;
+        } else if (targetType === 'string') {
+          r[c] = String(v).trim();
+        } else if (targetType === 'boolean') {
+          const s = String(v).trim().toLowerCase();
+          r[c] = (s === 'true' || s === 'yes' || s === '1' || s === 'y') ? 'Yes' :
+                 (s === 'false' || s === 'no' || s === '0' || s === 'n') ? 'No' : null;
+        } else if (targetType === 'date') {
+          const ts = Date.parse(String(v));
+          r[c] = !isNaN(ts) ? new Date(ts).toISOString().split('T')[0] : null;
+        }
+      });
+      transformationsApplied.push(`Coerced column '${c}' values to '${targetType}' schema`);
     }
   }
 
@@ -781,7 +833,7 @@ export function cleanDataset(
 
     let outlierIndices: number[] = [];
 
-    if (opts.outlierMethod === 'mad_zscore') {
+    if (opts.outlierMethod === 'mad_zscore' || opts.outlierMethod === 'modified_zscore') {
       // Median Absolute Deviation (MAD) robust outlier detection
       const med = median(numArr);
       const absDevs = numArr.map(x => Math.abs(x - med));
@@ -803,6 +855,19 @@ export function cleanDataset(
           }
         }
       });
+    } else if (opts.outlierMethod === 'zscore') {
+      // Standard parametric Z-score (|z| > 3.0)
+      const avg = mean(numArr);
+      const sd = stdDev(numArr, avg);
+      if (sd > 1e-9) {
+        rows.forEach((r, idx) => {
+          if (r[c] === null || r[c] === undefined || String(r[c]).trim() === "") return;
+          const val = Number(r[c]);
+          if (!isNaN(val) && Math.abs((val - avg) / sd) > 3.0) {
+            outlierIndices.push(idx);
+          }
+        });
+      }
     } else {
       // Standard Tukey's IQR rule
       const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
@@ -865,9 +930,70 @@ export function cleanDataset(
     }
   }
 
-  // 7. Feature Scaling (Standard / MinMax / Robust / Log)
+  // Re-verify remaining outlier count after treatment
+  for (const c of cols) {
+    if (c.endsWith('_is_outlier')) continue;
+    const numArr = rows.map(r => Number(r[c])).filter(n => !isNaN(n));
+    if (numArr.length < 8) continue;
+    const stats = PythonCalculationClient.solveNumericStatsLocal(numArr);
+    const lowerFence = parseFloat((stats.q25 - 1.5 * stats.iqr).toFixed(4));
+    const upperFence = parseFloat((stats.q75 + 1.5 * stats.iqr).toFixed(4));
+    finalOutlierCount += numArr.filter(v => v < lowerFence || v > upperFence).length;
+  }
+
+  // 7. Categorical Encoding (One-Hot / Label / Ordinal)
+  if (opts.encodingStrategy && opts.encodingStrategy !== 'none') {
+    const encodedColsCount = { count: 0 };
+    const currentCols = [...cols];
+    for (const c of currentCols) {
+      if (opts.targetColumn && c === opts.targetColumn) continue;
+      if (c.endsWith('_is_outlier')) continue;
+
+      const vals = rows.map(r => r[c]).filter(v => v !== null && v !== undefined && String(v).trim() !== "");
+      const isNum = vals.length > 0 && vals.every(v => !isNaN(Number(v)));
+      if (isNum) continue;
+
+      const distinct = Array.from(new Set(vals.map(v => String(v))));
+      if (distinct.length < 2 || distinct.length > 15) continue; // Guard against ID/free-text explosion
+
+      if (opts.encodingStrategy === 'label' || opts.encodingStrategy === 'ordinal') {
+        const sortedCats = [...distinct].sort();
+        const mapping: Record<string, number> = {};
+        sortedCats.forEach((cat, idx) => { mapping[cat] = idx; });
+        rows.forEach(r => {
+          if (r[c] !== null && r[c] !== undefined) {
+            const key = String(r[c]);
+            if (mapping[key] !== undefined) r[c] = mapping[key];
+          }
+        });
+        encodedColsCount.count++;
+      } else if (opts.encodingStrategy === 'onehot') {
+        const newFeatureNames: string[] = [];
+        distinct.forEach(cat => {
+          const safeCat = sanitizeColumnName(cat);
+          const colName = `${c}_${safeCat}`;
+          if (!cols.includes(colName)) {
+            cols.push(colName);
+            columnsAdded.push(colName);
+            newFeatureNames.push(colName);
+            rows.forEach(r => {
+              r[colName] = String(r[c]) === cat ? 1 : 0;
+            });
+          }
+        });
+        encodedColsCount.count++;
+      }
+    }
+    if (encodedColsCount.count > 0) {
+      transformationsApplied.push(`Applied '${opts.encodingStrategy}' encoding across ${encodedColsCount.count} categorical column(s)`);
+    }
+  }
+
+  // 8. Feature Scaling (Standard / MinMax / Robust / Log)
   if (opts.scalingStrategy && opts.scalingStrategy !== 'none') {
     for (const c of cols) {
+      if (opts.targetColumn && c === opts.targetColumn) continue;
+      if (c.endsWith('_is_outlier')) continue;
       const nums = rows.map(r => Number(r[c])).filter(n => !isNaN(n));
       if (nums.length < 5) continue;
 
@@ -936,9 +1062,46 @@ export function cleanDataset(
     });
   }
 
-  // Quality scores and gain
-  const qualityScoreBefore = Math.max(0, Math.min(100, Math.round(100 - (initialNullCount / (initialRowCount * initialColCount || 1)) * 60 - (duplicateRowsRemoved / initialRowCount) * 30)));
-  const qualityScoreAfter = Math.max(0, Math.min(100, Math.round(100 - (finalNullCount / (rows.length * cols.length || 1)) * 60)));
+  // Count cell modifications compared against original rows (up to overlapping row count)
+  let cellsModified = 0;
+  const compareLen = Math.min(rawRows.length, rows.length);
+  for (let i = 0; i < compareLen; i++) {
+    for (const c of cols) {
+      const origKey = Object.keys(colNameMap).find(k => colNameMap[k] === c) || c;
+      if (rawRows[i] && origKey in rawRows[i]) {
+        const oldVal = rawRows[i][origKey];
+        const newVal = rows[i][c];
+        if (String(oldVal ?? "") !== String(newVal ?? "")) {
+          cellsModified++;
+        }
+      }
+    }
+  }
+
+  // Quality scores and gain factoring in nulls, duplicates, and outliers
+  const qualityScoreBefore = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        100 -
+          (initialNullCount / (initialRowCount * initialColCount || 1)) * 55 -
+          (duplicateRowsRemoved / initialRowCount) * 25 -
+          (initialOutlierCount / (initialRowCount * initialColCount || 1)) * 20
+      )
+    )
+  );
+  const qualityScoreAfter = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        100 -
+          (finalNullCount / (rows.length * cols.length || 1)) * 55 -
+          (finalOutlierCount / (rows.length * cols.length || 1)) * 10
+      )
+    )
+  );
   const qualityScoreGain = Math.max(0, qualityScoreAfter - qualityScoreBefore);
 
   const detectedIssues = detectCleaningIssues(rawRows);
@@ -961,6 +1124,8 @@ export function cleanDataset(
     qualityScoreBefore,
     qualityScoreAfter,
     qualityScoreGain,
+    cellsModified,
+    colNameMap,
     statisticalDeltas
   };
 

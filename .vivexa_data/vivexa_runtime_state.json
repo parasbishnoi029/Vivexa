@@ -119,6 +119,18 @@
       "profile": {
         "full_name": "Security Tester"
       }
+    },
+    "local-206e75e8-fb8c-4c8b-89ba-207b5b124ac6": {
+      "updated_at": "2026-12-11T07:06:12.041Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
+    },
+    "local-8685baed-3399-454b-9bf0-6388e0fb61c2": {
+      "updated_at": "2026-12-11T07:17:26.171Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
     }
   },
   "userOverrides": {
@@ -209,10 +221,98 @@
       "company": "Security's Workspace",
       "role": "Member",
       "createdAt": "2026-12-11T05:30:34.791Z"
+    },
+    "sec_test_44952a75@example.com": {
+      "id": "local-206e75e8-fb8c-4c8b-89ba-207b5b124ac6",
+      "email": "sec_test_44952a75@example.com",
+      "passwordHash": "c148071cacd2fa2f30d833ad50d17c712058de66140d36a8a73a7a7e6a814c5c58c60c2c46c49400967101f91344ac97f124c165bc9399a147c37b89996c044a",
+      "passwordSalt": "ca33b7dda6982d56704147aabd1ed1b4",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-11T07:06:12.022Z"
+    },
+    "sec_test_7dab982b@example.com": {
+      "id": "local-8685baed-3399-454b-9bf0-6388e0fb61c2",
+      "email": "sec_test_7dab982b@example.com",
+      "passwordHash": "68d02b94b44ac3e1b1264450c0cd39e0e631dee460558c7fde2f79d1474d8db80771944c0f76b241e1719e4bbcb38210e689e18fe9036aafc39f96d654a270f2",
+      "passwordSalt": "18ed7f301ef7635594a5b4f53bc3a746",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-11T07:17:26.149Z"
     }
   },
   "dataConnectors": [],
   "auditCertificates": [
+    {
+      "id": "cert_mxinldks_42504eff",
+      "user_id": "local-8685baed-3399-454b-9bf0-6388e0fb61c2",
+      "dataset_name": "q4_revenue.csv",
+      "dataset_hash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+      "python_version": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+      "sha256_hash": "1049d4ba1b12edbce7b277cda69f499c6ef990f1b23230998d7b6a55bafdd194",
+      "signature": "8454cdac58da0940577bcbaac4d41ec44eb6a062fa4898e6391c5729be90edad",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/1.0",
+        "certificateId": "cert_mxinldks_42504eff",
+        "datasetName": "q4_revenue.csv",
+        "datasetHash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        "reportTitle": "Q4 Board Financial Audit",
+        "verifiedMetrics": [
+          {
+            "label": "pearson_r",
+            "value": "0.9912"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": "7bf1c9b5ee11afc59f813faa8a786001ad4d376bbb996b394a0dee43387587a4",
+        "pythonCodePreview": "stats.pearsonr(df['spend'], df['revenue'])",
+        "sqlQueries": [
+          "SELECT CORR(spend, revenue) FROM q4_revenue;"
+        ],
+        "generatedAt": "2026-12-11T07:17:26.909Z"
+      },
+      "created_at": "2026-12-11T07:17:26.909Z"
+    },
+    {
+      "id": "cert_mxin6x6v_91828337",
+      "user_id": "local-206e75e8-fb8c-4c8b-89ba-207b5b124ac6",
+      "dataset_name": "q4_revenue.csv",
+      "dataset_hash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+      "python_version": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+      "sha256_hash": "0a99dadbb48fd1f4a4b82a9e5ecccd0b39b7785b0b8dba43f45dc9bca4c7caf3",
+      "signature": "0f7f0e83e37eaa65b7ade6792fdbfad11262e0652793c2b0633a35b09d28de37",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/1.0",
+        "certificateId": "cert_mxin6x6v_91828337",
+        "datasetName": "q4_revenue.csv",
+        "datasetHash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        "reportTitle": "Q4 Board Financial Audit",
+        "verifiedMetrics": [
+          {
+            "label": "pearson_r",
+            "value": "0.9912"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": "7bf1c9b5ee11afc59f813faa8a786001ad4d376bbb996b394a0dee43387587a4",
+        "pythonCodePreview": "stats.pearsonr(df['spend'], df['revenue'])",
+        "sqlQueries": [
+          "SELECT CORR(spend, revenue) FROM q4_revenue;"
+        ],
+        "generatedAt": "2026-12-11T07:06:12.487Z"
+      },
+      "created_at": "2026-12-11T07:06:12.487Z"
+    },
     {
       "id": "cert_mxijrymg_a1f793e9",
       "user_id": "local-2304ad61-3098-4431-ae54-f65d77037674",

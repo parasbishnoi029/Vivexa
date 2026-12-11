@@ -28,9 +28,9 @@ import { toast } from "sonner";
 interface ExecutiveReportViewerProps {
   report: any;
   onClose: () => void;
-  onDownloadHTML: (report: any) => void;
-  onDownloadMD: (report: any) => void;
-  onDownloadPDF?: (report: any) => void;
+  onDownloadHTML: (report: any) => void | Promise<void>;
+  onDownloadMD: (report: any) => void | Promise<void>;
+  onDownloadPDF?: (report: any) => void | Promise<void>;
   onCopySummary: (report: any) => void;
   onOpenHistory?: () => void;
 }
@@ -1869,8 +1869,8 @@ export default function ExecutiveReportViewer({
                             <h3 className="text-base font-bold text-zinc-100">
                               Data Hygiene & Statistical Preparation Protocol
                             </h3>
-                            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
-                              Deterministic Engine v2.4
+                            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                              · Non-Parametric Audit
                             </span>
                           </div>
                           <p className="text-xs text-zinc-400">
