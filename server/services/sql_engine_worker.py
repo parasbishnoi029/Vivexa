@@ -185,6 +185,52 @@ def execute_sql(sql: str):
         conn.set_authorizer(None)
 
 
+import os
+
+ALLOWED_PARQUET_DIR = os.path.realpath(os.path.join(os.getcwd(), ".vivexa_data", "parquet_lake"))
+
+
+def _validate_confined_parquet_path(file_path: str) -> str:
+    os.makedirs(ALLOWED_PARQUET_DIR, exist_ok=True)
+    resolved = os.path.realpath(str(file_path or ""))
+    prefix = ALLOWED_PARQUET_DIR if ALLOWED_PARQUET_DIR.endswith(os.sep) else ALLOWED_PARQUET_DIR + os.sep
+    if not resolved.startswith(prefix) or not resolved.endswith(".parquet"):
+        raise ValueError("Security Policy: Parquet path must be a .parquet file inside the confined lake directory.")
+    return resolved
+
+
+def register_parquet(table_name: str, parquet_path: str):
+    safe_path = _validate_confined_parquet_path(parquet_path)
+    if not USE_DUCKDB:
+        raise ValueError("Native Parquet registration requires DuckDB runtime.")
+    if not os.path.exists(safe_path):
+        raise ValueError("Parquet file does not exist.")
+    duck_conn.execute(
+        f"CREATE OR REPLACE TABLE {safe_ident(table_name)} AS SELECT * FROM read_parquet(?)",
+        [safe_path],
+    )
+    rel = duck_conn.execute(f"SELECT COUNT(*) FROM {safe_ident(table_name)}")
+    row_count = int(rel.fetchone()[0])
+    desc = duck_conn.execute(f"SELECT * FROM {safe_ident(table_name)} LIMIT 0").description
+    cols = [d[0] for d in desc] if desc else []
+    return {
+        "tableName": table_name,
+        "rowCount": row_count,
+        "columns": cols,
+        "engine": ENGINE_NAME,
+        "format": "parquet",
+    }
+
+
+def export_parquet(table_name: str, parquet_path: str):
+    safe_path = _validate_confined_parquet_path(parquet_path)
+    if not USE_DUCKDB:
+        return {"exported": False, "reason": "duckdb_unavailable"}
+    escaped = safe_path.replace("'", "''")
+    duck_conn.execute(f"COPY {safe_ident(table_name)} TO '{escaped}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+    return {"exported": True, "parquetPath": safe_path, "engine": ENGINE_NAME}
+
+
 def main():
     for raw_line in sys.stdin:
         line = raw_line.strip()
@@ -199,6 +245,10 @@ def main():
 
             if action == "register_table":
                 res = register_table(str(payload.get("tableName")), payload.get("rows") or [])
+            elif action == "register_parquet":
+                res = register_parquet(str(payload.get("tableName")), str(payload.get("parquetPath") or ""))
+            elif action == "export_parquet":
+                res = export_parquet(str(payload.get("tableName")), str(payload.get("parquetPath") or ""))
             elif action == "query":
                 res = execute_sql(str(payload.get("sql") or ""))
             elif action == "engine_info":

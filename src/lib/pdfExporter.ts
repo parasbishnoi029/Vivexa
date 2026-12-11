@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
+import type { SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
 
-export function exportReportToPDF(report: any) {
+export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCertificateInfo | null) {
   const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
   const title = report.title || content.title || "Senior Data Scientist Executive C-Suite Briefing";
   const datasetName = content.dataset_name || report.dataset_name || "Enterprise Dataset";
@@ -714,6 +715,36 @@ export function exportReportToPDF(report: any) {
     const splitNotes = doc.splitTextToSize(savedNotes, pageWidth - (margin * 2) - 8);
     doc.text(splitNotes.slice(0, 3), margin + 4, y + 11);
     y += 24;
+  }
+
+  // 12. Cryptographic Signed Audit Certificate (Tamper-Evident Verification)
+  if (auditCertificate) {
+    checkPageOverflow(38);
+    doc.setFillColor(15, 23, 42);
+    doc.setDrawColor(16, 185, 129);
+    doc.roundedRect(margin, y, pageWidth - margin * 2, 32, 2, 2, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(52, 211, 153);
+    doc.text(
+      `SIGNED AUDIT CERTIFICATE (${auditCertificate.mode === "server_signed" ? "HMAC-SHA256 VERIFIED" : "SHA-256 FINGERPRINT"})`,
+      margin + 4,
+      y + 6
+    );
+
+    doc.setFont("courier", "normal");
+    doc.setFontSize(6.6);
+    doc.setTextColor(226, 232, 240);
+    doc.text(`Certificate ID:  ${auditCertificate.id}   |   Issued: ${auditCertificate.issuedAt}`, margin + 4, y + 12);
+    doc.text(`SHA-256 Digest:  ${auditCertificate.sha256Hash}`, margin + 4, y + 17);
+    doc.text(`Dataset Hash:    ${auditCertificate.datasetHash}`, margin + 4, y + 22);
+    doc.text(
+      `Runtime: ${auditCertificate.pythonVersion}   |   Verify: ${auditCertificate.verificationUrl}`,
+      margin + 4,
+      y + 27
+    );
+    y += 36;
   }
 
   // Save the complete document

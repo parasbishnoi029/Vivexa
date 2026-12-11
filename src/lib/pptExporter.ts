@@ -1,4 +1,5 @@
 import pptxgen from "pptxgenjs";
+import type { SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
 
 export interface PptExportOptions {
   theme?: "dark" | "indigo" | "light" | "emerald" | "crimson" | "cyberpunk";
@@ -15,6 +16,7 @@ export interface PptExportOptions {
   includeBootstrapCI?: boolean;
   companyName?: string;
   presenterName?: string;
+  auditCertificate?: SignedAuditCertificateInfo | null;
 }
 
 interface ThemeConfig {
@@ -1554,16 +1556,88 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       align: "center"
     });
 
-    slide12.addText("Generated with 4-Pass Mathematical Verification, Bootstrap Confidence Bounds, and Multi-Agent Consensus.\nFor inquiries and enterprise model deployment: support@vivexa.ai | www.vivexa.ai", {
+    slide12.addText("Generated with Deterministic Python Verification, Bootstrap Confidence Bounds, and Signed Audit Lineage.\nFor inquiries and enterprise model deployment: support@vivexa.ai | www.vivexa.ai", {
       x: 1.0,
       y: 3.4,
       w: 8.0,
-      h: 0.8,
+      h: 0.65,
       fontSize: 9.5,
       fontFace: "Arial",
       color: theme.textMuted,
       align: "center"
     });
+
+    if (options.auditCertificate) {
+      const cert = options.auditCertificate;
+      slide12.addShape(pptx.ShapeType.roundRect, {
+        x: 1.0,
+        y: 4.05,
+        w: 8.0,
+        h: 0.8,
+        rectRadius: 0.08,
+        fill: { color: isLight ? "ECFDF5" : "064E3B" },
+        line: { color: theme.accent, width: 1 }
+      });
+      slide12.addText(
+        `SIGNED AUDIT CERTIFICATE: ${cert.id}  |  ${cert.pythonVersion}\nSHA-256: ${cert.sha256Hash}\nDataset Hash: ${cert.datasetHash.slice(0, 32)}...  |  Verify: ${cert.verificationUrl}`,
+        {
+          x: 1.15,
+          y: 4.12,
+          w: 7.7,
+          h: 0.66,
+          fontSize: 7.5,
+          fontFace: "Courier New",
+          color: isLight ? "065F46" : "A7F3D0",
+          valign: "middle"
+        }
+      );
+    }
+  } else if (options.auditCertificate) {
+    const cert = options.auditCertificate;
+    const certSlide = pptx.addSlide();
+    certSlide.background = { fill: theme.bg };
+    addSlideHeader(certSlide, "Cryptographic Audit Certificate & Lineage Verification", "AUDIT SEAL");
+
+    certSlide.addShape(pptx.ShapeType.roundRect, {
+      x: 0.6,
+      y: 1.1,
+      w: 8.8,
+      h: 3.7,
+      rectRadius: 0.15,
+      fill: { color: theme.cardBg },
+      line: { color: theme.accent, width: 1.5 }
+    });
+    certSlide.addText("TAMPER-EVIDENT SHA-256 AUDIT CERTIFICATE", {
+      x: 0.9,
+      y: 1.35,
+      w: 8.2,
+      h: 0.35,
+      fontSize: 13,
+      fontFace: "Arial",
+      bold: true,
+      color: theme.accent
+    });
+    certSlide.addText(
+      [
+        `Certificate ID:   ${cert.id}`,
+        `Issued At (UTC):  ${cert.issuedAt}`,
+        `Dataset:          ${cert.datasetName}`,
+        `Runtime Version:  ${cert.pythonVersion}`,
+        `SHA-256 Digest:   ${cert.sha256Hash}`,
+        `Dataset Hash:     ${cert.datasetHash}`,
+        `Verify Endpoint:  ${cert.verificationUrl}`
+      ].join("\n\n"),
+      {
+        x: 0.9,
+        y: 1.85,
+        w: 8.2,
+        h: 2.7,
+        fontSize: 9.5,
+        fontFace: "Courier New",
+        color: theme.textBright,
+        valign: "top"
+      }
+    );
   }
 
   const fileName = `${title.replace(/[^a-zA-Z0-9]/g, "_")}_Presentation_Deck.pptx`;

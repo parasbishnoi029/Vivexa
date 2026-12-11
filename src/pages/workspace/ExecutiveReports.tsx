@@ -21,6 +21,7 @@ import ExecutiveReportViewer from "@/components/workspace/ExecutiveReportViewer"
 import { Skeleton } from "@/components/ui/skeleton";
 import { exportReportToPDF } from "@/lib/pdfExporter";
 import { exportReportToPPT } from "@/lib/pptExporter";
+import { issueSignedAuditCertificate } from "@/lib/auditCertificateClient";
 import { SynthesizeReportModal } from "@/components/workspace/SynthesizeReportModal";
 import { ExecutiveReportHistorySidebar } from "@/components/workspace/ExecutiveReportHistorySidebar";
 import { PptExportModal } from "@/components/workspace/PptExportModal";
@@ -492,13 +493,31 @@ export default function ExecutiveReports() {
     }
   };
 
-  const handleExportPDF = (report: any) => {
-    const toastId = toast.loading("Synthesizing enterprise PDF report document...");
+  const handleExportPDF = async (report: any) => {
+    const toastId = toast.loading("Signing audit certificate & synthesizing PDF report...");
     try {
-      exportReportToPDF(report);
+      const parsed = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
+      const token = useAuthStore.getState().session?.access_token || null;
+      const cert = await issueSignedAuditCertificate({
+        reportTitle: report.title || parsed.title || "Executive Audit Briefing",
+        datasetName: parsed.dataset_name || report.dataset_name || "Enterprise Dataset",
+        pythonVersion: "Python 3.11 (SciPy / Statsmodels / DuckDB)",
+        codeSnippets: Array.isArray(parsed.lineage_code) ? parsed.lineage_code : [],
+        sqlQueries: Array.isArray(parsed.lineage_sql) ? parsed.lineage_sql : [],
+        verifiedMetrics: {
+          accuracy: parsed.accuracy_rating || "2-Step Python + AI Grounded",
+          metricsCount: (parsed.c_suite_metrics || []).length,
+          findingsCount: (parsed.key_findings || []).length,
+        },
+        outputs: {
+          executiveSummary: String(parsed.executive_summary || "").slice(0, 600),
+        },
+        token,
+      });
+      exportReportToPDF(report, cert);
       setTimeout(() => {
-        toast.success("Enterprise PDF report document prepared successfully!", { id: toastId });
-      }, 700);
+        toast.success(`Signed PDF exported (${cert.id})`, { id: toastId });
+      }, 450);
     } catch (err) {
       console.error("PDF Export failed:", err);
       toast.error("Failed to generate PDF document.", { id: toastId });

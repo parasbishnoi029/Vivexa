@@ -11,8 +11,23 @@ services:
     volumes:
       - vivexa_pg_data:/var/lib/postgresql/data
       - ./migrations/001_unified_postgres_state.sql:/docker-entrypoint-initdb.d/001_unified_postgres_state.sql:ro
+      - ./migrations/002_normalized_enterprise_tables.sql:/docker-entrypoint-initdb.d/002_normalized_enterprise_tables.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vivexa -d vivexa"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - vivexa_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,20 +54,37 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       scientific-worker:
         condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 3000
+      APP_URL: ${APP_URL:-http://localhost:3000}
       DATABASE_URL: postgresql://vivexa:${POSTGRES_PASSWORD:-vivexa_local_dev_password}@postgres:5432/vivexa
+      REDIS_URL: redis://redis:6379
       PYTHON_SCIENTIFIC_SERVICE_URL: http://scientific-worker:8001
+      SCIENTIFIC_WORKER_URL: http://scientific-worker:8001
       ADMIN_EMAILS: ${ADMIN_EMAILS:-parasbishnoi012@gmail.com}
+      CONNECTOR_ENCRYPTION_KEY: ${CONNECTOR_ENCRYPTION_KEY:?Set CONNECTOR_ENCRYPTION_KEY in .env}
+      AUDIT_SIGNING_SECRET: ${AUDIT_SIGNING_SECRET:?Set AUDIT_SIGNING_SECRET in .env}
+      SESSION_SECRET: ${SESSION_SECRET:-change-this-32-byte-secret-in-prod}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
+      STRIPE_PRICE_TEAM: ${STRIPE_PRICE_TEAM:-}
+      STRIPE_PRICE_ENTERPRISE: ${STRIPE_PRICE_ENTERPRISE:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       HF_API_KEY: ${HF_API_KEY:-}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       E2B_API_KEY: ${E2B_API_KEY:-}
-      SESSION_SECRET: ${SESSION_SECRET:-change-this-32-byte-secret-in-prod}
     ports:
       - "3000:3000"
 
@@ -68,4 +100,5 @@ services:
 
 volumes:
   vivexa_pg_data:
+  vivexa_redis_data:
   vivexa_ollama_models:

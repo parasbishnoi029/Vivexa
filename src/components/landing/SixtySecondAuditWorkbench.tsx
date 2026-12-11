@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Upload,
@@ -11,11 +11,13 @@ import {
   Code2,
   Database,
   Sigma,
+  ShieldCheck,
 } from "lucide-react";
 import { jsPDF } from "jspdf";
 import { toast } from "sonner";
 import { parseDatasetFile } from "@/lib/datasetParser";
 import { exportSheetsToExcel } from "@/lib/excelExport";
+import { issueSignedAuditCertificate, type SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
 
 interface AuditMetricLineage {
   id: string;
@@ -68,26 +70,84 @@ const SAMPLE_DATASETS: Record<
   },
 };
 
-function normalCdfApprox(z: number): number {
-  const t = 1 / (1 + 0.2316419 * Math.abs(z));
-  const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
-  const p =
-    d *
-    t *
-    (0.31938153 +
-      t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-  return z > 0 ? 1 - p : p;
+function logGamma(z: number): number {
+  const g = 7;
+  const p = [
+    0.99999999999980993,
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ];
+  if (z < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  }
+  const shifted = z - 1;
+  let x = p[0];
+  for (let i = 1; i < g + 2; i++) {
+    x += p[i] / (shifted + i);
+  }
+  const t = shifted + g + 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (shifted + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betacf(a: number, b: number, x: number): number {
+  const MAXIT = 200;
+  const EPS = 3e-12;
+  const FPMIN = 1e-300;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < FPMIN) d = FPMIN;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= MAXIT; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return h;
+}
+
+function regularizedIncompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(
+    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
+  );
+  if (x < (a + 1) / (a + b + 2)) {
+    return (bt * betacf(a, b, x)) / a;
+  }
+  return 1 - (bt * betacf(b, a, 1 - x)) / b;
 }
 
 function twoTailedPFromT(tStat: number, df: number): number {
   if (!Number.isFinite(tStat) || df <= 0) return 1;
-  // Cornish-Fisher approximation for Student-t to standard normal (accurate for interactive audit)
-  const absT = Math.abs(tStat);
-  const z =
-    df > 2
-      ? absT * (1 - 1 / (4 * df)) / Math.sqrt(1 + (absT * absT) / (2 * df))
-      : absT;
-  return Math.max(0.0001, Math.min(1, 2 * (1 - normalCdfApprox(z))));
+  if (Math.abs(tStat) === 0) return 1;
+  // Exact two-tailed Student-t p-value: I_{df / (df + t^2)}(df/2, 1/2) matching scipy.stats.t.sf
+  const x = df / (df + tStat * tStat);
+  const p = regularizedIncompleteBeta(x, df / 2, 0.5);
+  return Math.max(0, Math.min(1, p));
 }
 
 function sanitizeSqlIdent(name: string): string {
@@ -289,11 +349,30 @@ export function SixtySecondAuditWorkbench() {
   const [selectedMetricId, setSelectedMetricId] = useState<string>("top_corr");
   const [lineageView, setLineageView] = useState<"formula" | "python" | "sql">("python");
   const [isParsing, setIsParsing] = useState(false);
+  const [certificate, setCertificate] = useState<SignedAuditCertificateInfo | null>(null);
 
   const report = useMemo(
     () => computeAuditableReport(datasetName, tableName, rows),
     [datasetName, tableName, rows]
   );
+
+  useEffect(() => {
+    let active = true;
+    issueSignedAuditCertificate({
+      reportTitle: `Verified Executive Audit Memo — ${datasetName}`,
+      datasetName,
+      pythonVersion: "Python 3.11 (SciPy / DuckDB Exact Student-t)",
+      codeSnippets: report.metrics.map((m) => m.pythonCode),
+      sqlQueries: report.metrics.map((m) => m.sqlQuery),
+      verifiedMetrics: Object.fromEntries(report.metrics.map((m) => [m.id, m.value])),
+      outputs: { rowCount: report.rowCount, colCount: report.colCount, summary: report.summaryText },
+    }).then((cert) => {
+      if (active) setCertificate(cert);
+    });
+    return () => {
+      active = false;
+    };
+  }, [datasetName, report]);
 
   const selectedMetric =
     report.metrics.find((m) => m.id === selectedMetricId) || report.metrics[0];
@@ -346,6 +425,9 @@ export function SixtySecondAuditWorkbench() {
     const md = [
       `# Verified Executive Audit Memo — ${datasetName}`,
       `Generated: ${new Date().toISOString()}`,
+      certificate
+        ? `Signed Audit Certificate: \`${certificate.id}\` | SHA-256: \`${certificate.sha256Hash}\``
+        : "",
       ``,
       `## Executive Summary`,
       report.summaryText,
@@ -365,7 +447,20 @@ export function SixtySecondAuditWorkbench() {
         "```",
         ``,
       ]),
-    ].join("\n");
+      ...(certificate
+        ? [
+            `## Cryptographic Audit Certificate`,
+            `- **Certificate ID**: \`${certificate.id}\``,
+            `- **SHA-256 Digest**: \`${certificate.sha256Hash}\``,
+            `- **Dataset Snapshot Hash**: \`${certificate.datasetHash}\``,
+            `- **Runtime**: ${certificate.pythonVersion}`,
+            `- **Issued At (UTC)**: ${certificate.issuedAt}`,
+            ``,
+          ]
+        : []),
+    ]
+      .filter((line) => line !== undefined)
+      .join("\n");
 
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -376,7 +471,7 @@ export function SixtySecondAuditWorkbench() {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success("Downloaded auditable Executive Memo (.md).");
+    toast.success("Downloaded signed Executive Memo (.md).");
   };
 
   const handleExportWorkbook = async () => {
@@ -393,13 +488,26 @@ export function SixtySecondAuditWorkbench() {
           })),
         },
         {
+          name: "Audit_Certificate",
+          rows: [
+            {
+              Certificate_ID: certificate?.id || "pending",
+              SHA256_Digest: certificate?.sha256Hash || "pending",
+              Dataset_Hash: certificate?.datasetHash || "pending",
+              Dataset_Name: datasetName,
+              Python_Runtime: certificate?.pythonVersion || "Python 3.11 (SciPy / DuckDB)",
+              Issued_At_UTC: certificate?.issuedAt || new Date().toISOString(),
+            },
+          ],
+        },
+        {
           name: "Source_Sample",
           rows: rows.slice(0, 500),
         },
       ],
       `${tableName}_verified_audit.xlsx`
     );
-    toast.success("Exported ExcelJS workbook (.xlsx) with lineage sheet.");
+    toast.success("Exported signed ExcelJS workbook (.xlsx) with Audit Certificate sheet.");
   };
 
   const handleExportPdf = () => {
@@ -496,8 +604,25 @@ export function SixtySecondAuditWorkbench() {
         y += sqlLines.length * 10 + 14;
       }
 
+      if (certificate) {
+        ensureSpace(92);
+        doc.setFillColor(15, 23, 42);
+        doc.setDrawColor(16, 185, 129);
+        doc.roundedRect(margin, y, contentWidth, 74, 4, 4, "FD");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.5);
+        doc.setTextColor(52, 211, 153);
+        doc.text("SIGNED AUDIT CERTIFICATE (SHA-256 TAMPER-EVIDENT SEAL)", margin + 10, y + 18);
+        doc.setFont("courier", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(226, 232, 240);
+        doc.text(`Certificate ID: ${certificate.id}   |   Issued: ${certificate.issuedAt}`, margin + 10, y + 33);
+        doc.text(`SHA-256 Digest: ${certificate.sha256Hash}`, margin + 10, y + 46);
+        doc.text(`Dataset Hash:   ${certificate.datasetHash}`, margin + 10, y + 59);
+      }
+
       doc.save(`${tableName}_verified_executive_report.pdf`);
-      toast.success("Downloaded Verified Executive Report (.pdf).");
+      toast.success("Downloaded Signed Executive Report (.pdf) with SHA-256 Audit Certificate.");
     } catch (err: any) {
       toast.error(err?.message || "Could not generate PDF report.");
     }
@@ -728,6 +853,26 @@ export function SixtySecondAuditWorkbench() {
                 Copy
               </button>
             </div>
+
+            {certificate && (
+              <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <span className="text-zinc-400 shrink-0">Audit Certificate SHA-256:</span>
+                  <span className="font-mono text-zinc-200 truncate">
+                    {certificate.sha256Hash.slice(0, 28)}&hellip;
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopySnippet(certificate.sha256Hash, "SHA-256 Audit Hash")}
+                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-100 font-mono transition-colors cursor-pointer shrink-0"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy hash</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -63,6 +63,12 @@ import { notebookRouter } from "./server/notebook";
 import { projectsRouter } from "./server/projects";
 import { vulnerabilityRouter } from "./server/routes/vulnerability";
 import { connectorsRouter } from "./server/routes/connectors";
+import { billingRouter, stripeWebhookHandler } from "./server/routes/billing";
+import { ssoPublicRouter, ssoAdminRouter } from "./server/routes/sso";
+import { auditCertificatesRouter, publicAuditVerifyRouter } from "./server/routes/auditCertificates";
+import { telemetryRouter } from "./server/routes/telemetry";
+import { userAccountRouter } from "./server/routes/userAccount";
+import { startConnectorScheduler } from "./server/services/connectorScheduler";
 import { sendEmail } from "./server/emailService";
 import { rateLimiterMiddleware, getUserUsage, resetUserUsage, SERVER_PLAN_LIMITS, resolveUserPlanTier } from "./server/limits";
 
@@ -131,8 +137,16 @@ async function startServer() {
   });
 
   app.use('/api/', globalApiLimiter);
+
+  // Raw-body Stripe Webhook MUST be mounted BEFORE express.json() so HMAC-SHA256 verifies exact wire bytes
+  app.post('/api/v1/billing/webhook', express.raw({ type: 'application/json', limit: '2mb' }), stripeWebhookHandler);
+
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  // Public Enterprise SSO discovery/SAML metadata and Public Audit Certificate verification
+  app.use('/api/v1/sso', ssoPublicRouter);
+  app.use('/api/v1/audit/certificates', publicAuditVerifyRouter);
 
   const successResponse = (data: any, meta?: any) => {
     return { success: true, data, meta: meta || null, error: null };
@@ -941,482 +955,12 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
     );
   });
 
-  // --- REAL SYSTEM TELEMETRY & RUNTIME ENDPOINTS ---
-  let cachedAppVersion = "1.0.0";
-  try {
-    const pkgRaw = fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8");
-    const pkg = JSON.parse(pkgRaw);
-    if (pkg?.version) cachedAppVersion = String(pkg.version);
-  } catch {
-    // fallback to 1.0.0
-  }
-
-  let cachedPythonInfo: { checkedAt: number; available: boolean; version: string | null } | null = null;
-  const checkPythonRuntime = () => {
-    if (cachedPythonInfo && Date.now() - cachedPythonInfo.checkedAt < 60_000) {
-      return cachedPythonInfo;
-    }
-    let available = false;
-    let version: string | null = null;
-    try {
-      const py = spawnSync("python3", ["--version"], { encoding: "utf8", timeout: 1500 });
-      if (py.status === 0) {
-        available = true;
-        version = (py.stdout || py.stderr || "").trim();
-      }
-    } catch {
-      available = false;
-    }
-    cachedPythonInfo = { checkedAt: Date.now(), available, version };
-    return cachedPythonInfo;
-  };
-
-  apiRouter.get('/telemetry/metrics', requireAdmin, async (_req, res) => {
-    try {
-      const cpuCores = os.cpus().length || 1;
-      const loadAvg = os.loadavg();
-      const cpuUsagePercent = Math.min(100, Math.round((loadAvg[0] / cpuCores) * 100 * 10) / 10);
-
-      const totalMemBytes = os.totalmem();
-      const freeMemBytes = os.freemem();
-      const usedMemBytes = Math.max(0, totalMemBytes - freeMemBytes);
-      const memUsagePercent = totalMemBytes > 0 ? Math.round((usedMemBytes / totalMemBytes) * 100 * 10) / 10 : 0;
-
-      const procMem = process.memoryUsage();
-      const uptimeSec = Math.floor(process.uptime());
-
-      let diskTotalBytes = 0;
-      let diskUsedBytes = 0;
-      let diskFreeBytes = 0;
-      let diskUsagePercent = 0;
-      try {
-        const st = (fs as any).statfsSync ? (fs as any).statfsSync("/") : null;
-        if (st && st.bsize && st.blocks) {
-          diskTotalBytes = Number(st.bsize) * Number(st.blocks);
-          diskFreeBytes = Number(st.bsize) * Number(st.bavail ?? st.bfree ?? 0);
-          diskUsedBytes = Math.max(0, diskTotalBytes - diskFreeBytes);
-          diskUsagePercent = diskTotalBytes > 0 ? Math.round((diskUsedBytes / diskTotalBytes) * 100 * 10) / 10 : 0;
-        }
-      } catch {
-        // statfsSync unavailable
-      }
-
-      const dbStart = Date.now();
-      const dbProbe = await checkSupabaseReachable();
-      const dbLatencyMs = dbProbe.reachable ? Math.max(1, Date.now() - dbStart) : null;
-
-      const pythonInfo = checkPythonRuntime();
-      const llmCatalog = llmRouter.getProviderCatalog();
-      const freeLlmConfigured = llmCatalog.isAnyConfigured;
-      const allJobs = backgroundWorkerQueue.getAllJobs();
-      const arrowCatalog = arrowFlightEngine.getCatalog();
-
-      return res.json(successResponse({
-        timestamp: new Date().toISOString(),
-        version: cachedAppVersion,
-        environment: process.env.NODE_ENV || "development",
-        nodeVersion: process.version,
-        platform: process.platform,
-        uptimeSeconds: uptimeSec,
-        cpu: {
-          cores: cpuCores,
-          load1m: Number(loadAvg[0].toFixed(2)),
-          load5m: Number(loadAvg[1].toFixed(2)),
-          load15m: Number(loadAvg[2].toFixed(2)),
-          usagePercent: cpuUsagePercent,
-        },
-        memory: {
-          totalBytes: totalMemBytes,
-          usedBytes: usedMemBytes,
-          freeBytes: freeMemBytes,
-          usagePercent: memUsagePercent,
-          processRssBytes: procMem.rss,
-          processHeapUsedBytes: procMem.heapUsed,
-          processHeapTotalBytes: procMem.heapTotal,
-        },
-        disk: {
-          totalBytes: diskTotalBytes,
-          usedBytes: diskUsedBytes,
-          freeBytes: diskFreeBytes,
-          usagePercent: diskUsagePercent,
-        },
-        database: {
-          configured: dbProbe.configured,
-          reachable: dbProbe.reachable,
-          host: dbProbe.host,
-          latencyMs: dbLatencyMs,
-          status: dbProbe.reachable ? "Operational" : dbProbe.configured ? "Unreachable" : "Not Configured",
-        },
-        services: {
-          apiServer: { status: "Operational", uptimeSeconds: uptimeSec },
-          aiEngine: {
-            status: freeLlmConfigured ? "Operational" : "Free Open-Source Key Needed",
-            configured: freeLlmConfigured,
-            activeProvider: llmCatalog.activeProvider,
-            activeModel: llmCatalog.activeModel,
-            policy: "FREE_OPEN_SOURCE_ONLY",
-          },
-          pythonRuntime: {
-            status: pythonInfo.available ? "Operational" : "Unavailable",
-            version: pythonInfo.version,
-          },
-          workerQueue: {
-            status: "Operational",
-            totalJobs: allJobs.length,
-            runningJobs: allJobs.filter((j: any) => j.status === "RUNNING").length,
-            queuedJobs: allJobs.filter((j: any) => j.status === "QUEUED").length,
-          },
-          arrowEngine: {
-            status: "Operational",
-            registeredTables: arrowCatalog.length,
-          },
-        },
-      }));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
-  apiRouter.get('/telemetry/microvm/pods', requireAdmin, async (_req, res) => {
-    try {
-      const procMem = process.memoryUsage();
-      const uptimeSec = Math.floor(process.uptime());
-      const loadAvg = os.loadavg();
-      const cpuCores = os.cpus().length || 1;
-      const cpuPct = Math.min(100, Math.round((loadAvg[0] / cpuCores) * 100 * 10) / 10);
-      const allJobs = backgroundWorkerQueue.getAllJobs();
-      const runningJobs = allJobs.filter((j: any) => j.status === "RUNNING").length;
-      const completedJobs = allJobs.filter((j: any) => j.status === "COMPLETED").length;
-      const arrowCatalog = arrowFlightEngine.getCatalog();
-      const pythonInfo = checkPythonRuntime();
-      const llmCatalog = llmRouter.getProviderCatalog();
-      const freeLlmConfigured = llmCatalog.isAnyConfigured;
-
-      const services = [
-        {
-          id: "node-api-server",
-          name: "Express API Runtime",
-          type: "Node.js Process",
-          status: "Running",
-          cpuPercent: cpuPct,
-          memoryMb: Math.round(procMem.rss / (1024 * 1024)),
-          heapMb: Math.round(procMem.heapUsed / (1024 * 1024)),
-          uptimeSeconds: uptimeSec,
-          detail: `${process.version} on ${process.platform} (${cpuCores} vCPU)`,
-        },
-        {
-          id: "background-worker-queue",
-          name: "Background Worker Queue",
-          type: "Worker Threads",
-          status: runningJobs > 0 ? "Processing" : "Idle",
-          cpuPercent: runningJobs > 0 ? cpuPct : 0,
-          memoryMb: Math.round(procMem.external / (1024 * 1024)),
-          uptimeSeconds: uptimeSec,
-          detail: `${runningJobs} running · ${completedJobs} completed · ${allJobs.length} total jobs`,
-        },
-        {
-          id: "arrow-flight-engine",
-          name: "In-Memory Columnar Engine",
-          type: "Query Runtime",
-          status: "Running",
-          cpuPercent: 0,
-          memoryMb: Math.round(procMem.arrayBuffers / (1024 * 1024)),
-          uptimeSeconds: uptimeSec,
-          detail: `${arrowCatalog.length} registered table${arrowCatalog.length === 1 ? "" : "s"}`,
-        },
-        {
-          id: "python-compute-runtime",
-          name: "Python Compute Runtime",
-          type: "Subprocess Engine",
-          status: pythonInfo.available ? "Ready" : "Unavailable",
-          cpuPercent: 0,
-          memoryMb: 0,
-          uptimeSeconds: uptimeSec,
-          detail: pythonInfo.version || "python3 binary not detected",
-        },
-        {
-          id: "open-source-llm-gateway",
-          name: "Free Open-Source LLM Service",
-          type: "Open-Weight Model Router ($0 Cost)",
-          status: freeLlmConfigured ? "Configured" : "Not Configured",
-          cpuPercent: 0,
-          memoryMb: 0,
-          uptimeSeconds: uptimeSec,
-          detail: freeLlmConfigured
-            ? `${llmCatalog.activeProvider} (${llmCatalog.activeModel})`
-            : "Set GROQ_API_KEY, OPENROUTER_API_KEY, HF_API_KEY, or OLLAMA_HOST",
-        },
-      ];
-
-      return res.json(successResponse({ services, pods: services }));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
-  // --- AUTHENTICATED USER SETTINGS, PROFILE & BILLING ENDPOINTS ---
-  apiRouter.get('/user/settings', async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const stored = ServerStateStore.getUserSettings(user.id);
-      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-
-      let dbProfile: any = null;
-      let dbSettings: any = null;
-      try {
-        const [pByUserIdRes, pByIdRes, sRes] = await Promise.all([
-          supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle(),
-          supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-          supabase.from("settings").select("*").eq("user_id", user.id).maybeSingle(),
-        ]);
-        dbProfile = pByUserIdRes.data || pByIdRes.data || null;
-        dbSettings = sRes.data || null;
-      } catch {
-        // fallback to server state store
-      }
-
-      const plan =
-        override?.plan ||
-        stored?.plan ||
-        dbProfile?.plan ||
-        user?.user_metadata?.plan ||
-        "Free";
-
-      const isAdmin = isUserAdmin(user);
-      const resolvedRole =
-        override?.role ||
-        (isAdmin ? "Super Admin" : null) ||
-        dbProfile?.role ||
-        user?.user_metadata?.role ||
-        "Member";
-
-      // Best-effort alignment of Supabase users/profiles/subscriptions tables when an authoritative override exists
-      if (override && user?.id && !String(user.id).startsWith("local-")) {
-        const usersSync: Record<string, any> = {};
-        const profilesSync: Record<string, any> = {};
-        if (override.role) {
-          const lower = override.role.toLowerCase();
-          usersSync.role = lower.includes("super") ? "superadmin" : lower.includes("admin") ? "admin" : override.role;
-          profilesSync.role = override.role;
-        }
-        if (override.plan) {
-          usersSync.plan = override.plan.toLowerCase();
-        }
-        const syncTasks: Promise<any>[] = [];
-        if (Object.keys(usersSync).length > 0) {
-          syncTasks.push(Promise.resolve(supabase.from("users").update(usersSync).eq("id", user.id)));
-        }
-        if (Object.keys(profilesSync).length > 0) {
-          syncTasks.push(Promise.resolve(supabase.from("profiles").update(profilesSync).eq("user_id", user.id)));
-        }
-        if (override.plan) {
-          syncTasks.push(
-            Promise.resolve(
-              supabase
-                .from("subscriptions")
-                .upsert(
-                  { user_id: user.id, plan_id: override.plan.toLowerCase(), status: "active", updated_at: new Date().toISOString() },
-                  { onConflict: "user_id" }
-                )
-            )
-          );
-        }
-        if (syncTasks.length > 0) {
-          Promise.all(syncTasks).catch(() => {});
-        }
-      }
-
-      return res.json(successResponse({
-        theme: stored?.theme || dbSettings?.theme || "dark",
-        profile: {
-          ...(dbProfile || {}),
-          ...(stored?.profile || {}),
-          ...(override?.full_name ? { full_name: override.full_name } : {}),
-          ...(override?.department ? { department: override.department } : {}),
-          ...(override?.designation ? { designation: override.designation } : {}),
-          ...(override?.organization ? { company: override.organization } : {}),
-          ...(override?.phone ? { phone: override.phone } : {}),
-        },
-        preferences: {
-          ...(dbSettings?.preferences || {}),
-          ...(stored?.preferences || {}),
-        },
-        plan,
-        role: resolvedRole,
-        isAdmin,
-      }));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
-  apiRouter.patch('/user/settings', async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const { theme, profile, preferences } = req.body || {};
-
-      const patch: any = {};
-      if (theme === "dark" || theme === "light" || theme === "system") {
-        patch.theme = theme;
-      }
-      if (profile && typeof profile === "object") {
-        // Security: Never allow self-service modification of privileged fields like `role` or `plan`
-        const allowedProfileFields = [
-          "full_name", "username", "company", "department",
-          "designation", "phone", "location", "website", "portfolio", "bio", "avatar_url"
-        ];
-        const urlFields = new Set(["website", "portfolio", "avatar_url"]);
-        const cleanProfile: Record<string, string> = {};
-        for (const key of allowedProfileFields) {
-          if (typeof profile[key] === "string") {
-            const trimmed = profile[key].trim().slice(0, key === "bio" ? 1000 : 240);
-            if (urlFields.has(key) && trimmed.length > 0) {
-              try {
-                const parsedUrl = new URL(trimmed);
-                if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-                  continue;
-                }
-              } catch {
-                continue;
-              }
-            }
-            cleanProfile[key] = trimmed;
-          }
-        }
-        patch.profile = cleanProfile;
-      }
-      if (preferences && typeof preferences === "object") {
-        patch.preferences = preferences;
-      }
-
-      const saved = ServerStateStore.upsertUserSettings(user.id, patch);
-
-      // Best-effort sync to Supabase tables if reachable
-      try {
-        if (patch.profile && Object.keys(patch.profile).length > 0) {
-          await supabase.from("profiles").upsert({
-            id: user.id,
-            ...patch.profile,
-            updated_at: new Date().toISOString(),
-          });
-        }
-        if (patch.theme || patch.preferences) {
-          await supabase.from("settings").upsert(
-            {
-              user_id: user.id,
-              ...(patch.theme ? { theme: patch.theme } : {}),
-              preferences: saved.preferences || {},
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id" }
-          );
-        }
-      } catch {
-        // ServerStateStore already persisted the update
-      }
-
-      return res.json(successResponse(saved));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
-  apiRouter.post('/user/upgrade-request', async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const requestedPlan = typeof req.body?.requested_plan === "string" ? req.body.requested_plan.trim() : "";
-      const allowedPlans = ["Starter", "Pro", "Team", "Enterprise"];
-      if (!allowedPlans.includes(requestedPlan)) {
-        return res.status(400).json(successResponse(null, { error: "Please select a valid plan (Starter, Pro, Team, or Enterprise)." }));
-      }
-
-      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-      const storedSettings = ServerStateStore.getUserSettings(user.id);
-      const currentPlan = override?.plan || storedSettings?.plan || user?.user_metadata?.plan || "Free";
-
-      const record = {
-        id: `upg-${crypto.randomUUID()}`,
-        user_id: user.id,
-        user_email: user.email || "unknown@user",
-        user_name: storedSettings?.profile?.full_name || user?.user_metadata?.full_name || user.email?.split("@")[0] || "Workspace User",
-        current_plan: currentPlan,
-        requested_plan: requestedPlan,
-        status: "pending" as const,
-        date: new Date().toISOString(),
-      };
-
-      ServerStateStore.addUpgradeRequest(record);
-
-      // Best-effort sync to Supabase
-      try {
-        await supabase.from("upgrade_requests").insert({
-          id: record.id,
-          user_id: record.user_id,
-          user_email: record.user_email,
-          user_name: record.user_name,
-          current_plan: record.current_plan,
-          requested_plan: record.requested_plan,
-          status: "pending",
-          created_at: record.date,
-        });
-        await supabase.from("audit_logs").insert({
-          user_id: user.id,
-          action: "PLAN_UPGRADE_REQUESTED",
-          resource_type: "BILLING",
-          resource_id: record.id,
-          payload: { current_plan: currentPlan, requested_plan: requestedPlan },
-        });
-      } catch {
-        // Local store persisted the request
-      }
-
-      return res.status(201).json(successResponse(record));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
-  apiRouter.get('/user/billing', async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const override = ServerStateStore.getEffectiveUserOverride(user.id, user.email);
-      const stored = ServerStateStore.getUserSettings(user.id);
-      const localRequests = ServerStateStore.getUpgradeRequestsForUser(user.id, user.email);
-
-      let dbRequests: any[] = [];
-      let dbInvoices: any[] = [];
-      try {
-        const [reqRes, invRes] = await Promise.all([
-          supabase.from("upgrade_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
-          supabase.from("invoices").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
-        ]);
-        dbRequests = reqRes.data || [];
-        dbInvoices = invRes.data || [];
-      } catch {
-        // Optional tables may not exist
-      }
-
-      const byId = new Map<string, any>();
-      for (const r of dbRequests) byId.set(r.id, r);
-      for (const r of localRequests) byId.set(r.id, r);
-      const upgradeRequests = Array.from(byId.values()).sort(
-        (a, b) => new Date(b.date || b.created_at || 0).getTime() - new Date(a.date || a.created_at || 0).getTime()
-      );
-
-      const tier = resolveUserPlanTier(user);
-      const planName = override?.plan || stored?.plan || SERVER_PLAN_LIMITS[tier]?.name || "Free";
-
-      return res.json(successResponse({
-        current_plan: planName,
-        upgrade_requests: upgradeRequests,
-        invoices: dbInvoices,
-      }));
-    } catch (err: any) {
-      return res.status(500).json(successResponse(null, { error: err.message }));
-    }
-  });
-
   // Mount Feature Routers
+  apiRouter.use('/telemetry', telemetryRouter);
+  apiRouter.use('/user', userAccountRouter);
+  apiRouter.use('/billing', billingRouter);
+  apiRouter.use('/sso', ssoAdminRouter);
+  apiRouter.use('/audit/certificates', auditCertificatesRouter);
   apiRouter.use('/keys', apiKeysRouter);
   apiRouter.use('/gemini', aiAnalystRouter);
   apiRouter.use('/datasets', datasetsRouter);
@@ -1429,6 +973,9 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
   apiRouter.use('/pipeline', twoStepPipelineRouter);
 
   app.use('/api/v1', apiRouter);
+
+  // Start background multi-replica scheduled connector sync sweeper (FOR UPDATE SKIP LOCKED)
+  startConnectorScheduler();
 
   // Vite Development / Production static middleware
   if (process.env.NODE_ENV !== "production") {

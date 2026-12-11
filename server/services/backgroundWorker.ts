@@ -6,7 +6,14 @@ import { pgQuery, isPostgresConfigured } from '../db/postgresPool';
 
 export interface BackgroundJob {
   id: string;
-  type: 'MICROVM_POD_PROVISIONING' | 'HEAVY_AI_CODE_EXECUTION' | 'DATASET_TRANSFORMATION' | 'PYODIDE_MICROVM' | 'STATISTICAL_DRIFT' | 'BATCH_CLUSTER_COMPUTE';
+  type:
+    | 'MICROVM_POD_PROVISIONING'
+    | 'HEAVY_AI_CODE_EXECUTION'
+    | 'DATASET_TRANSFORMATION'
+    | 'PYODIDE_MICROVM'
+    | 'STATISTICAL_DRIFT'
+    | 'BATCH_CLUSTER_COMPUTE'
+    | 'CONNECTOR_SYNC';
   status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
   progress: number; // 0 to 100
   createdAt: string;
@@ -24,6 +31,7 @@ const REPLICA_ID = `${os.hostname()}-${process.pid}-${crypto.randomBytes(3).toSt
 
 class BackgroundWorkerQueue extends EventEmitter {
   private jobs: Map<string, BackgroundJob> = new Map();
+  private customHandlers: Map<BackgroundJob['type'], (job: BackgroundJob) => Promise<any>> = new Map();
   private maxConcurrentJobs = 6;
   private runningJobsCount = 0;
   private isClaiming = false;
@@ -31,6 +39,13 @@ class BackgroundWorkerQueue extends EventEmitter {
   constructor() {
     super();
     this.hydrateJobsFromPostgres().catch(() => {});
+  }
+
+  public registerJobHandler(
+    type: BackgroundJob['type'],
+    handler: (job: BackgroundJob) => Promise<any>
+  ): void {
+    this.customHandlers.set(type, handler);
   }
 
   private async hydrateJobsFromPostgres(): Promise<void> {
@@ -246,6 +261,20 @@ class BackgroundWorkerQueue extends EventEmitter {
   }
 
   private executeJobOnWorker(job: BackgroundJob): Promise<any> {
+    const customHandler = this.customHandlers.get(job.type);
+    if (customHandler) {
+      const timeoutMs = job.timeoutMs || 60000;
+      return Promise.race([
+        customHandler(job),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`Background job exceeded maximum timeout of ${timeoutMs}ms`)),
+            timeoutMs
+          )
+        ),
+      ]);
+    }
+
     return new Promise((resolve, reject) => {
       let workerScript = '';
 

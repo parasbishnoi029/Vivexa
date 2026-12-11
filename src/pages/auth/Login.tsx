@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { AppBackground } from "@/components/layout/AppBackground";
-import { Loader2, CheckCircle2, ShieldCheck, Sparkles, ArrowLeft, Home, UserPlus } from "lucide-react";
+import { Loader2, CheckCircle2, ShieldCheck, ArrowLeft, UserPlus, Building2 } from "lucide-react";
 import { supabase, isSupabaseConfigured, isAuthNetworkError } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
 import { Logo } from "@/components/ui/Logo";
@@ -11,6 +11,8 @@ import HCaptcha from '@hcaptcha/react-hcaptcha';
 
 export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
+  const [isCheckingSso, setIsCheckingSso] = useState(false);
+  const [ssoNotice, setSsoNotice] = useState("");
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const [needsLocalAccount, setNeedsLocalAccount] = useState(false);
@@ -225,6 +227,31 @@ export default function Login() {
     }
   };
 
+  const handleEnterpriseSso = async () => {
+    const email = formData.email.trim();
+    if (!email || !email.includes("@")) {
+      setSsoNotice("Enter your work email above first so Vivexa can discover your organization's SAML 2.0 or OIDC provider.");
+      return;
+    }
+    setIsCheckingSso(true);
+    setSsoNotice("");
+    try {
+      const resp = await fetch(`/api/v1/sso/discover?email=${encodeURIComponent(email)}`);
+      const json = await resp.json().catch(() => ({}));
+      if (resp.ok && json?.success && json.data?.enabled && json.data?.loginUrl) {
+        window.location.assign(json.data.loginUrl);
+        return;
+      }
+      setSsoNotice(
+        `No Enterprise SSO (SAML 2.0 / OIDC) configuration is currently enabled for "${email.split("@")[1]}". Workspace admins can configure SSO in Settings → Security.`
+      );
+    } catch {
+      setSsoNotice("Unable to query SSO discovery endpoint right now. Please sign in with email and password.");
+    } finally {
+      setIsCheckingSso(false);
+    }
+  };
+
   return (
     <AppBackground>
       <div className="w-full max-w-[400px] mx-auto">
@@ -394,6 +421,27 @@ export default function Login() {
               </AnimatePresence>
             </button>
           </form>
+
+          <div className="mt-5 pt-4 border-t border-zinc-800/80 space-y-2.5">
+            <button
+              type="button"
+              disabled={isCheckingSso}
+              onClick={handleEnterpriseSso}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-900 hover:border-zinc-700 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isCheckingSso ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Building2 className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+              <span>Continue with Enterprise SSO (SAML 2.0 / OIDC)</span>
+            </button>
+            {ssoNotice && (
+              <p className="text-[11px] leading-relaxed text-zinc-400 bg-[#09090b] border border-zinc-800 rounded-lg p-2.5">
+                {ssoNotice}
+              </p>
+            )}
+          </div>
 
           {isSocialLoginEnabled() && (
             <>

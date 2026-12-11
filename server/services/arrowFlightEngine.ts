@@ -4,6 +4,13 @@ import readline from "readline";
 import { tableFromJSON, tableToIPC, Table } from "apache-arrow";
 import sqlParserPkg from "node-sql-parser";
 import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
+import {
+  stageDatasetSnapshot,
+  resolveConfinedLakePath,
+  loadLocalStagedSnapshotRows,
+  StagedDatasetSnapshot,
+  getObjectStoreStatus,
+} from "./parquetObjectStore";
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
@@ -41,7 +48,7 @@ interface PendingSqlRequest {
 }
 
 /**
- * Relational & Columnar SQL Engine (Native DuckDB in Docker / SQLite 3.40.1 local fallback + Apache Arrow IPC).
+ * Relational & Columnar SQL Engine (Native DuckDB + Parquet in Docker / SQLite 3.40.1 local fallback + Apache Arrow IPC).
  * Enforces strict read-only SQL AST validation AND tenant-level table ownership isolation so one
  * organization cannot read, join, or inspect tables registered by another tenant.
  */
@@ -49,6 +56,7 @@ export class ArrowFlightEngineService {
   private tables: Map<string, Table> = new Map();
   private rawTableCache: Map<string, Record<string, any>[]> = new Map();
   private tableOwners: Map<string, string> = new Map();
+  private tableLakeMeta: Map<string, { parquetUri?: string; datasetHash?: string; format?: string; rowCount?: number }> = new Map();
   private worker: ChildProcessWithoutNullStreams | null = null;
   private pending = new Map<string, PendingSqlRequest>();
   private reqCounter = 0;
@@ -119,20 +127,46 @@ export class ArrowFlightEngineService {
         table_name: string;
         tenant_id: string;
         rows_json: Record<string, any>[];
+        parquet_uri?: string | null;
+        dataset_hash?: string | null;
       }>(
-        `SELECT table_name, tenant_id, rows_json FROM vivexa_session_tables ORDER BY updated_at DESC LIMIT 30`
+        `SELECT table_name, tenant_id, rows_json, parquet_uri, dataset_hash FROM vivexa_session_tables ORDER BY updated_at DESC LIMIT 30`
       );
       if (!res?.rows) return;
       for (const row of res.rows) {
-        if (
-          row.table_name &&
-          Array.isArray(row.rows_json) &&
-          row.rows_json.length > 0 &&
-          !this.rawTableCache.has(row.table_name)
-        ) {
-          this.registerTable(row.table_name, row.rows_json, {
+        if (!row.table_name || this.rawTableCache.has(row.table_name)) continue;
+
+        let hydratedRows = Array.isArray(row.rows_json) ? row.rows_json : [];
+        if (row.parquet_uri && row.parquet_uri.startsWith("file://")) {
+          const localPath = row.parquet_uri.slice("file://".length);
+          if (localPath.endsWith(".parquet")) {
+            try {
+              await this.callSqlWorker("register_parquet", {
+                tableName: row.table_name,
+                parquetPath: localPath,
+              });
+            } catch {
+              // Fall back to rows_json preview
+            }
+          } else {
+            const loaded = loadLocalStagedSnapshotRows(localPath);
+            if (loaded && loaded.length > 0) {
+              hydratedRows = loaded;
+            }
+          }
+        }
+
+        if (hydratedRows.length > 0) {
+          this.registerTable(row.table_name, hydratedRows, {
             tenantId: row.tenant_id || "default_tenant",
             persistToDb: false,
+          });
+        }
+        if (row.parquet_uri || row.dataset_hash) {
+          this.tableLakeMeta.set(row.table_name.toLowerCase().trim(), {
+            parquetUri: row.parquet_uri || undefined,
+            datasetHash: row.dataset_hash || undefined,
+            rowCount: hydratedRows.length,
           });
         }
       }
@@ -273,19 +307,112 @@ export class ArrowFlightEngineService {
       }).catch(() => {});
     }
     if (options.persistToDb !== false && tenantId !== "shared" && isPostgresConfigured()) {
-      const cappedRows = rows.slice(0, 10000);
-      const columns = Object.keys(cappedRows[0] || {});
+      const previewRows = rows.slice(0, 500);
+      const columns = Object.keys(previewRows[0] || {});
+      const lakeMeta = this.tableLakeMeta.get(cleanName);
       pgQuery(
-        `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, updated_at)
-         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, NOW())
+        `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, parquet_uri, dataset_hash, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, NOW())
          ON CONFLICT (table_name, tenant_id) DO UPDATE SET
            row_count = EXCLUDED.row_count,
            columns = EXCLUDED.columns,
            rows_json = EXCLUDED.rows_json,
+           parquet_uri = COALESCE(EXCLUDED.parquet_uri, vivexa_session_tables.parquet_uri),
+           dataset_hash = COALESCE(EXCLUDED.dataset_hash, vivexa_session_tables.dataset_hash),
            updated_at = NOW()`,
-        [cleanName, tenantId, cappedRows.length, JSON.stringify(columns), JSON.stringify(cappedRows)]
+        [
+          cleanName,
+          tenantId,
+          rows.length,
+          JSON.stringify(columns),
+          JSON.stringify(previewRows),
+          lakeMeta?.parquetUri || null,
+          lakeMeta?.datasetHash || null,
+        ]
       ).catch(() => {});
     }
+  }
+
+  /**
+   * Registers a dataset into DuckDB/SQLite AND stages the full dataset snapshot into
+   * Parquet (when DuckDB is installed) or gzipped NDJSON inside the confined Parquet lake
+   * (uploading to S3/Cloudflare R2 when S3_BUCKET is configured). Postgres stores only the
+   * lightweight metadata + URI + SHA-256 dataset hash instead of huge JSONB row blobs.
+   */
+  public async registerTableWithLakeSnapshot(
+    tableName: string,
+    rows: Record<string, any>[],
+    options: { tenantId?: string; persistToDb?: boolean } = {}
+  ): Promise<StagedDatasetSnapshot | null> {
+    if (!rows || rows.length === 0) return null;
+    const cleanName = tableName.toLowerCase().trim();
+    const tenantId = String(options.tenantId || rows[0]?.tenant_id || "default_tenant").trim();
+
+    // Register in-memory & SQL worker first
+    this.registerTable(cleanName, rows, { tenantId, persistToDb: false });
+
+    let exportedParquetPath: string | null = null;
+    try {
+      const candidatePath = resolveConfinedLakePath(`${tenantId.replace(/[^a-zA-Z0-9_-]/g, "_")}__${cleanName}.parquet`);
+      const exp = await this.callSqlWorker<{ exported: boolean; parquetPath?: string }>("export_parquet", {
+        tableName: cleanName,
+        parquetPath: candidatePath,
+      });
+      if (exp?.exported && exp.parquetPath) {
+        exportedParquetPath = exp.parquetPath;
+      }
+    } catch {
+      // DuckDB unavailable in local dev -> stageDatasetSnapshot writes gzipped NDJSON cleanly
+    }
+
+    const staged = await stageDatasetSnapshot({
+      tenantId,
+      tableName: cleanName,
+      rows,
+      parquetLocalPath: exportedParquetPath,
+    });
+
+    this.tableLakeMeta.set(cleanName, {
+      parquetUri: staged.objectUri,
+      datasetHash: staged.datasetHash,
+      format: staged.format,
+      rowCount: staged.rowCount,
+    });
+
+    if (options.persistToDb !== false && tenantId !== "shared" && isPostgresConfigured()) {
+      const previewRows = rows.slice(0, 500);
+      const columns = Object.keys(previewRows[0] || {});
+      pgQuery(
+        `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, parquet_uri, dataset_hash, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, NOW())
+         ON CONFLICT (table_name, tenant_id) DO UPDATE SET
+           row_count = EXCLUDED.row_count,
+           columns = EXCLUDED.columns,
+           rows_json = EXCLUDED.rows_json,
+           parquet_uri = EXCLUDED.parquet_uri,
+           dataset_hash = EXCLUDED.dataset_hash,
+           updated_at = NOW()`,
+        [
+          cleanName,
+          tenantId,
+          staged.rowCount,
+          JSON.stringify(columns),
+          JSON.stringify(previewRows),
+          staged.objectUri,
+          staged.datasetHash,
+        ]
+      ).catch(() => {});
+    }
+
+    return staged;
+  }
+
+  public getTableLakeMeta(tableName: string) {
+    return this.tableLakeMeta.get(tableName.toLowerCase().trim()) || null;
+  }
+
+  public getLakeStorageStatus() {
+    return getObjectStoreStatus();
   }
 
   public getFlightInfo(tableName: string, tenantId: string = "demo_tenant"): FlightEndpointInfo {

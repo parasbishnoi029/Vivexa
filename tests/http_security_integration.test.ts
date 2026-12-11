@@ -8,6 +8,10 @@ import { arrowFlightEngine } from "../server/services/arrowFlightEngine";
 import { ServerStateStore } from "../server/services/ServerStateStore";
 import { isUserAdmin } from "../server/utils/rbac";
 import { resolveUserPlanTier } from "../server/limits";
+import { verifyStripeWebhookSignature } from "../server/routes/billing";
+import { validateExternalHttpsUrl } from "../server/routes/sso";
+import { resolveConfinedLakePath } from "../server/services/parquetObjectStore";
+import { distributedRateLimiter } from "../server/services/distributedRateLimiter";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
 
@@ -336,8 +340,161 @@ async function main() {
     }
   });
 
+  // 14. Signed Audit Certificate creation, public SHA-256 verification, and tamper detection
+  await runTest("14. Signed Audit Certificates issue, verify publicly, and detect tampered hashes", async () => {
+    const createRes = await fetch(`${BASE_URL}/api/v1/audit/certificates`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken}`,
+      },
+      body: JSON.stringify({
+        reportTitle: "Q4 Board Financial Audit",
+        datasetName: "q4_revenue.csv",
+        datasetHash: crypto.createHash("sha256").update("q4_revenue_rows").digest("hex"),
+        pythonVersion: "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        pythonCode: "stats.pearsonr(df['spend'], df['revenue'])",
+        sqlQueries: ["SELECT CORR(spend, revenue) FROM q4_revenue;"],
+        verifiedMetrics: [{ label: "pearson_r", value: "0.9912" }],
+      }),
+    });
+    assert.equal(createRes.status, 201, "Authenticated user must be able to mint a Signed Audit Certificate");
+    const created: any = await createRes.json();
+    const certObj = created?.data?.certificate;
+    const certId = certObj?.id;
+    const sha256Hash = certObj?.sha256Hash;
+    assert.ok(typeof certId === "string" && certId.startsWith("cert_"));
+    assert.equal(sha256Hash.length, 64);
+
+    // Public verification without auth must succeed
+    const verifyRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(certId)}/verify`);
+    assert.equal(verifyRes.status, 200);
+    const verifyJson: any = await verifyRes.json();
+    assert.equal(verifyJson?.data?.valid, true);
+    assert.equal(verifyJson?.data?.certificate?.sha256Hash, sha256Hash);
+
+    // Tampered hash must be rejected with 409 Conflict
+    const tamperRes = await fetch(
+      `${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(certId)}/verify?sha256=${"0".repeat(64)}`
+    );
+    assert.equal(tamperRes.status, 409, "Tampered SHA-256 digest must return 409 Conflict");
+    const tamperJson: any = await tamperRes.json();
+    assert.equal(tamperJson?.data?.valid, false);
+    assert.equal(tamperJson?.data?.tampered, true);
+  });
+
+  // 15. Stripe Billing Webhook HMAC-SHA256 verification & replay protection
+  await runTest("15. Stripe webhook rejects unsigned requests and enforces HMAC-SHA256 + replay window", async () => {
+    const unsignedRes = await fetch(`${BASE_URL}/api/v1/billing/webhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "evt_fake", type: "checkout.session.completed" }),
+    });
+    assert.ok(
+      unsignedRes.status === 400 || unsignedRes.status === 503,
+      `Unsigned Stripe webhook must be rejected (got ${unsignedRes.status})`
+    );
+
+    const secret = "whsec_unit_test_secret_value";
+    const rawPayload = JSON.stringify({ id: "evt_123", type: "checkout.session.completed" });
+    const nowTs = Math.floor(Date.now() / 1000);
+    const validSig = crypto.createHmac("sha256", secret).update(`${nowTs}.${rawPayload}`, "utf8").digest("hex");
+    assert.equal(
+      verifyStripeWebhookSignature(rawPayload, `t=${nowTs},v1=${validSig}`, secret).valid,
+      true,
+      "Valid Stripe HMAC-SHA256 signature must verify"
+    );
+    assert.equal(
+      verifyStripeWebhookSignature(rawPayload, `t=${nowTs},v1=${"a".repeat(64)}`, secret).valid,
+      false,
+      "Tampered Stripe HMAC-SHA256 signature must fail"
+    );
+    const expiredTs = nowTs - 900;
+    const expiredSig = crypto.createHmac("sha256", secret).update(`${expiredTs}.${rawPayload}`, "utf8").digest("hex");
+    assert.equal(
+      verifyStripeWebhookSignature(rawPayload, `t=${expiredTs},v1=${expiredSig}`, secret).valid,
+      false,
+      "Expired Stripe webhook timestamp must fail replay check"
+    );
+  });
+
+  // 16. Enterprise SSO RBAC, SAML Metadata XML, and Public Domain Discovery
+  await runTest("16. Enterprise SSO enforces Admin RBAC on config and serves SAML 2.0 metadata & domain discovery", async () => {
+    const memberSsoRes = await fetch(`${BASE_URL}/api/v1/sso/config`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken}`,
+      },
+      body: JSON.stringify({
+        domain: "unauthorized-member.com",
+        providerType: "oidc",
+        issuerUrl: "https://idp.example.com",
+        clientId: "client_123",
+        enabled: true,
+      }),
+    });
+    assert.equal(memberSsoRes.status, 403, "Standard Member must receive 403 when updating SSO config");
+
+    const metadataRes = await fetch(`${BASE_URL}/api/v1/sso/saml/metadata`);
+    assert.equal(metadataRes.status, 200);
+    const xml = await metadataRes.text();
+    assert.ok(xml.includes("EntityDescriptor") && xml.includes("AssertionConsumerService"), "SAML metadata must return valid XML");
+
+    const discoverRes = await fetch(`${BASE_URL}/api/v1/sso/discover?email=alice@unconfigured-domain.test`);
+    assert.equal(discoverRes.status, 200);
+    const discoverJson: any = await discoverRes.json();
+    assert.equal(discoverJson?.data?.enabled, false);
+
+    // SSRF & HTTPS validation checks on IdP URLs
+    assert.equal(validateExternalHttpsUrl("http://idp.example.com").valid, false, "HTTP SSO URLs must be rejected");
+    assert.equal(validateExternalHttpsUrl("https://169.254.169.254/metadata").valid, false, "Metadata IP SSO URLs must be rejected");
+    assert.equal(validateExternalHttpsUrl("https://acme.okta.com/oauth2/default").valid, true, "Public HTTPS IdP URL must be accepted");
+  });
+
+  // 17. Parquet Lake Path Confinement, Snapshot Staging & Connector Scheduler RBAC
+  await runTest("17. Parquet lake enforces path confinement, stages snapshots, and restricts scheduler trigger to Admins", async () => {
+    const safePath = resolveConfinedLakePath("../../etc/passwd");
+    assert.ok(!safePath.includes("/etc/passwd"), "Path traversal must be neutralized inside confined lake dir");
+
+    const lakeTable = `lake_stage_${crypto.randomBytes(3).toString("hex")}`;
+    const snap = await arrowFlightEngine.registerTableWithLakeSnapshot(
+      lakeTable,
+      [
+        { region: "NA", revenue: 120000, tenant_id: "tenant_lake_test" },
+        { region: "EU", revenue: 95000, tenant_id: "tenant_lake_test" },
+      ],
+      { tenantId: "tenant_lake_test" }
+    );
+    assert.ok(snap && snap.datasetHash.length === 64, "Lake staging must produce a 64-char SHA-256 dataset hash");
+
+    const schedTriggerRes = await fetch(`${BASE_URL}/api/v1/connectors/scheduler/run`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(schedTriggerRes.status, 403, "Member must receive 403 on global connector scheduler trigger");
+
+    const schedStatusRes = await fetch(`${BASE_URL}/api/v1/connectors/scheduler/status`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(schedStatusRes.status, 200);
+    const schedJson: any = await schedStatusRes.json();
+    assert.equal(schedJson?.data?.maxRowsPerSync, 100000, "Connector sync limit must be lifted to 100,000 rows");
+  });
+
+  // 18. Distributed Rate Limiter sliding window check
+  await runTest("18. Distributed rate limiter enforces sliding window caps cleanly", async () => {
+    const id = `rl_${crypto.randomBytes(4).toString("hex")}`;
+    const r1 = await distributedRateLimiter.consumeWindow("test_rl", id, 1, 60_000, 2);
+    const r2 = await distributedRateLimiter.consumeWindow("test_rl", id, 1, 60_000, 2);
+    const r3 = await distributedRateLimiter.consumeWindow("test_rl", id, 1, 60_000, 2);
+    assert.equal(r1.allowed, true);
+    assert.equal(r2.allowed, true);
+    assert.equal(r3.allowed, false);
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
-  console.log("\n🎉 ALL 13 HTTP SECURITY, RBAC, VAULT, CROSS-TENANT, PYODIDE & EXCELJS TESTS PASSED!\n");
+  console.log("\n🎉 ALL 18 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO, PARQUET & SCHEDULER TESTS PASSED!\n");
   process.exit(0);
 }
 

@@ -67,10 +67,36 @@ export default function WorkspaceSettings() {
   const [tabSearchQuery, setTabSearchQuery] = useState("");
   const [, setProfile] = useState<any>(null);
   const [aiUsageCount, setAiUsageCount] = useState<number>(() => getAiUsageCount());
-  const [ssoProvider, setSsoProvider] = useState<"none" | "okta" | "entra">("none");
+  const [, setSsoProvider] = useState<"none" | "okta" | "entra">("none");
   const [diagTelemetry, setDiagTelemetry] = useState(true);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
   const [isSubmittingUpgrade, setIsSubmittingUpgrade] = useState(false);
+
+  // Enterprise Stripe Billing state
+  const [stripeConfigured, setStripeConfigured] = useState(false);
+  const [stripeSubscription, setStripeSubscription] = useState<any>(null);
+  const [checkoutSeats, setCheckoutSeats] = useState<number>(5);
+  const [isOpeningStripe, setIsOpeningStripe] = useState(false);
+
+  // Enterprise SSO (SAML 2.0 / OIDC) configuration state
+  const [ssoDomain, setSsoDomain] = useState("");
+  const [ssoType, setSsoType] = useState<"oidc" | "saml2">("oidc");
+  const [ssoIssuerUrl, setSsoIssuerUrl] = useState("");
+  const [ssoSsoUrl, setSsoSsoUrl] = useState("");
+  const [ssoClientId, setSsoClientId] = useState("");
+  const [ssoClientSecret, setSsoClientSecret] = useState("");
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoEndpoints, setSsoEndpoints] = useState<{
+    spMetadataUrl?: string;
+    samlAcsUrl?: string;
+    oidcRedirectUri?: string;
+  }>({});
+  const [isSavingSso, setIsSavingSso] = useState(false);
+
+  // Audit Certificate Verifier state
+  const [verifyCertId, setVerifyCertId] = useState("");
+  const [verifyCertResult, setVerifyCertResult] = useState<any>(null);
+  const [isVerifyingCert, setIsVerifyingCert] = useState(false);
 
   useEffect(() => {
     const syncUsage = () => setAiUsageCount(getAiUsageCount());
@@ -229,6 +255,7 @@ export default function WorkspaceSettings() {
       loadSettingsData();
       loadApiKeys();
       loadBillingData();
+      loadStripeAndSsoConfig();
       loadAuditLogs();
       loadStorageStats();
     }
@@ -309,6 +336,145 @@ export default function WorkspaceSettings() {
       console.warn("Billing load note:", err);
     }
   }
+
+  async function loadStripeAndSsoConfig() {
+    if (!token) return;
+    try {
+      const [billingRes, ssoRes] = await Promise.all([
+        fetch("/api/v1/billing/status", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+        fetch("/api/v1/sso/config", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+      ]);
+
+      if (billingRes?.ok) {
+        const bJson = await billingRes.json().catch(() => null);
+        if (bJson?.success && bJson.data) {
+          setStripeConfigured(Boolean(bJson.data.stripeConfigured));
+          setStripeSubscription(bJson.data.subscription || null);
+        }
+      }
+
+      if (ssoRes?.ok) {
+        const sJson = await ssoRes.json().catch(() => null);
+        if (sJson?.success && sJson.data) {
+          setSsoEndpoints(sJson.data.endpoints || {});
+          const cfg = Array.isArray(sJson.data.configs) ? sJson.data.configs[0] : null;
+          if (cfg) {
+            setSsoDomain(cfg.domain || "");
+            setSsoType(cfg.provider_type === "saml2" ? "saml2" : "oidc");
+            setSsoIssuerUrl(cfg.issuer_url || "");
+            setSsoSsoUrl(cfg.sso_url || "");
+            setSsoClientId(cfg.client_id || "");
+            setSsoEnabled(Boolean(cfg.enabled));
+          }
+        }
+      }
+    } catch {
+      // Non-fatal for non-admin accounts on /sso/config
+    }
+  }
+
+  const handleStripeCheckout = async (plan: "pro" | "team" | "enterprise") => {
+    if (!token) return;
+    setIsOpeningStripe(true);
+    try {
+      const res = await fetch("/api/v1/billing/checkout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ plan, seats: checkoutSeats }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || "Could not start Stripe Checkout session.");
+      }
+      if (json.data?.url) {
+        window.location.assign(json.data.url);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Stripe checkout unavailable. Submit a plan request below instead.");
+    } finally {
+      setIsOpeningStripe(false);
+    }
+  };
+
+  const handleOpenStripePortal = async () => {
+    if (!token) return;
+    setIsOpeningStripe(true);
+    try {
+      const res = await fetch("/api/v1/billing/portal", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json.data?.url) {
+        throw new Error(json?.error || "No active Stripe customer portal found yet.");
+      }
+      window.location.assign(json.data.url);
+    } catch (err: any) {
+      toast.error(err?.message || "Could not open Stripe Billing Portal.");
+    } finally {
+      setIsOpeningStripe(false);
+    }
+  };
+
+  const handleSaveSsoConfig = async () => {
+    if (!token) return;
+    if (!ssoDomain.trim()) {
+      toast.error("Enter a verified corporate domain (e.g. company.com).");
+      return;
+    }
+    setIsSavingSso(true);
+    try {
+      const res = await fetch("/api/v1/sso/config", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          domain: ssoDomain.trim(),
+          providerType: ssoType,
+          issuerUrl: ssoIssuerUrl.trim() || undefined,
+          ssoUrl: ssoSsoUrl.trim() || undefined,
+          clientId: ssoClientId.trim() || undefined,
+          clientSecret: ssoClientSecret.trim() || undefined,
+          enabled: ssoEnabled,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || "Failed to save SSO configuration.");
+      }
+      setSsoClientSecret("");
+      toast.success(`Enterprise ${ssoType.toUpperCase()} SSO saved for ${ssoDomain.trim()}.`);
+      await loadStripeAndSsoConfig();
+    } catch (err: any) {
+      toast.error(err?.message || "Admin privileges required to configure Enterprise SSO.");
+    } finally {
+      setIsSavingSso(false);
+    }
+  };
+
+  const handleVerifyAuditCertificate = async () => {
+    const id = verifyCertId.trim();
+    if (!id) {
+      toast.error("Enter an Audit Certificate ID (e.g. cert_...).");
+      return;
+    }
+    setIsVerifyingCert(true);
+    setVerifyCertResult(null);
+    try {
+      const res = await fetch(`/api/v1/audit/certificates/${encodeURIComponent(id)}/verify`);
+      const json = await res.json().catch(() => ({}));
+      setVerifyCertResult(json?.data || { valid: false, error: json?.error || "Certificate not found." });
+    } catch {
+      setVerifyCertResult({ valid: false, error: "Could not reach verification endpoint." });
+    } finally {
+      setIsVerifyingCert(false);
+    }
+  };
 
   const handleUpgradePlan = async (planName: string) => {
     if (!user || !token) {
@@ -1463,73 +1629,178 @@ export default function WorkspaceSettings() {
                     </Button>
                   </div>
 
-                  {/* SSO Provider Configurations */}
-                  <div className="space-y-4 pt-2 border-t border-zinc-800">
-                    <h4 className="text-xs font-bold text-zinc-300 flex items-center gap-2 uppercase tracking-wider">
-                      <Fingerprint className="h-4 w-4 text-emerald-400" /> Enterprise Single Sign-On (SSO)
-                    </h4>
-                    
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* Okta Config */}
-                      <div className={`p-4 rounded-2xl border ${ssoProvider === "okta" ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-[#09090b]/40 border-zinc-800'}`}>
-                        <div className="flex items-start justify-between mb-2">
-                          <div>
-                            <h5 className="font-bold text-zinc-50 text-sm">Okta Enterprise (SAML 2.0)</h5>
-                            <p className="text-[10px] text-zinc-400 mt-0.5">Federated Identity Provider</p>
-                          </div>
-                          {ssoProvider === "okta" ? (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                              ACTIVE
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-zinc-500 px-2.5 py-0.5 rounded-full border border-zinc-800 bg-[#111114]">INACTIVE</span>
-                          )}
+                  {/* Enterprise SSO (SAML 2.0 / OIDC) Configuration */}
+                  <div className="space-y-4 pt-3 border-t border-zinc-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                          <Fingerprint className="h-4 w-4 text-emerald-400" /> Enterprise Single Sign-On (SAML 2.0 &amp; OIDC)
+                        </h4>
+                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                          Connect Okta, Microsoft Entra ID, Google Workspace, or Ping Identity for domain-based corporate sign-in.
+                        </p>
+                      </div>
+                      <a
+                        href="/api/v1/sso/saml/metadata"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300 hover:text-white border border-zinc-800 rounded-lg px-2.5 py-1.5 bg-[#09090b]"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>SAML SP Metadata XML</span>
+                      </a>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[#09090b]/50 border border-zinc-800 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">Corporate Domain</label>
+                          <input
+                            type="text"
+                            placeholder="acme.com"
+                            value={ssoDomain}
+                            onChange={(e) => setSsoDomain(e.target.value)}
+                            className="h-9 w-full px-3 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs focus:outline-none focus:border-zinc-600"
+                          />
                         </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full mt-3 h-8 text-xs border-zinc-800 hover:bg-zinc-800 text-zinc-200"
-                          onClick={() => {
-                            const next = ssoProvider === "okta" ? "none" : "okta";
-                            setSsoProvider(next);
-                            saveSetting("ssoProvider", next);
-                            toast.success(`Okta SSO preference ${next === "okta" ? "enabled" : "disabled"}.`);
-                          }}
-                        >
-                          {ssoProvider === "okta" ? "Disconnect Provider" : "Enable Okta SSO"}
-                        </Button>
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">Protocol</label>
+                          <select
+                            value={ssoType}
+                            onChange={(e) => setSsoType(e.target.value === "saml2" ? "saml2" : "oidc")}
+                            className="h-9 w-full px-3 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs focus:outline-none focus:border-zinc-600"
+                          >
+                            <option value="oidc">OpenID Connect (OIDC)</option>
+                            <option value="saml2">SAML 2.0</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">Enforcement</label>
+                          <button
+                            type="button"
+                            onClick={() => setSsoEnabled((prev) => !prev)}
+                            className={`h-9 w-full px-3 rounded-lg border text-xs font-medium text-left transition-colors cursor-pointer ${
+                              ssoEnabled
+                                ? "bg-emerald-950/40 border-emerald-700/60 text-emerald-300"
+                                : "bg-[#111114] border-zinc-800 text-zinc-400"
+                            }`}
+                          >
+                            {ssoEnabled ? "Enabled for domain" : "Disabled (Draft)"}
+                          </button>
+                        </div>
                       </div>
 
-                      {/* Entra ID Config */}
-                      <div className={`p-4 rounded-2xl border ${ssoProvider === "entra" ? 'bg-blue-500/10 border-blue-500/30' : 'bg-[#09090b]/40 border-zinc-800'}`}>
-                        <div className="flex items-start justify-between mb-2">
-                          <div>
-                            <h5 className="font-bold text-zinc-50 text-sm">Microsoft Entra ID (OIDC)</h5>
-                            <p className="text-[10px] text-zinc-400 mt-0.5">Azure Active Directory</p>
-                          </div>
-                          {ssoProvider === "entra" ? (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-blue-400 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20">
-                              ACTIVE
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-zinc-500 px-2.5 py-0.5 rounded-full border border-zinc-800 bg-[#111114]">INACTIVE</span>
-                          )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">
+                            {ssoType === "oidc" ? "OIDC Issuer / Authorize URL (HTTPS)" : "IdP SAML 2.0 SSO URL (HTTPS)"}
+                          </label>
+                          <input
+                            type="url"
+                            placeholder={ssoType === "oidc" ? "https://company.okta.com/oauth2/default" : "https://company.okta.com/app/saml/sso"}
+                            value={ssoType === "oidc" ? ssoIssuerUrl : ssoSsoUrl}
+                            onChange={(e) =>
+                              ssoType === "oidc" ? setSsoIssuerUrl(e.target.value) : setSsoSsoUrl(e.target.value)
+                            }
+                            className="h-9 w-full px-3 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs focus:outline-none focus:border-zinc-600"
+                          />
                         </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">
+                            {ssoType === "oidc" ? "OIDC Client ID" : "IdP Entity ID (Issuer)"}
+                          </label>
+                          <input
+                            type="text"
+                            placeholder={ssoType === "oidc" ? "0oa1bc2de3fg4hi5j6k7" : "http://www.okta.com/exk123"}
+                            value={ssoType === "oidc" ? ssoClientId : ssoIssuerUrl}
+                            onChange={(e) =>
+                              ssoType === "oidc" ? setSsoClientId(e.target.value) : setSsoIssuerUrl(e.target.value)
+                            }
+                            className="h-9 w-full px-3 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs focus:outline-none focus:border-zinc-600"
+                          />
+                        </div>
+                      </div>
+
+                      {ssoType === "oidc" && (
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">OIDC Client Secret (AES-256-GCM encrypted at rest)</label>
+                          <input
+                            type="password"
+                            placeholder="Leave blank to keep existing secret"
+                            value={ssoClientSecret}
+                            onChange={(e) => setSsoClientSecret(e.target.value)}
+                            className="h-9 w-full px-3 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs focus:outline-none focus:border-zinc-600"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] font-mono text-zinc-500 truncate max-w-md">
+                          Callback: {ssoType === "oidc" ? (ssoEndpoints.oidcRedirectUri || "/api/v1/sso/oidc/callback") : (ssoEndpoints.samlAcsUrl || "/api/v1/sso/saml/acs")}
+                        </span>
                         <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full mt-3 h-8 text-xs border-zinc-800 hover:bg-zinc-800 text-zinc-200"
-                          onClick={() => {
-                            const next = ssoProvider === "entra" ? "none" : "entra";
-                            setSsoProvider(next);
-                            saveSetting("ssoProvider", next);
-                            toast.success(`Entra ID preference ${next === "entra" ? "enabled" : "disabled"}.`);
-                          }}
+                          onClick={handleSaveSsoConfig}
+                          disabled={isSavingSso}
+                          className="bg-zinc-100 text-zinc-950 hover:bg-white rounded-lg text-xs h-8 px-3.5"
                         >
-                          {ssoProvider === "entra" ? "Disconnect Provider" : "Enable Entra ID"}
+                          {isSavingSso ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                          Save SSO Configuration
                         </Button>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Signed Audit Certificate Verifier */}
+                  <div className="space-y-3 pt-3 border-t border-zinc-800">
+                    <div>
+                      <h4 className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-400" /> Signed Audit Certificate Verifier
+                      </h4>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Verify any exported PDF, PowerPoint, or Memo certificate ID against Vivexa&apos;s cryptographic SHA-256 ledger.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        placeholder="Enter Certificate ID (e.g. cert_a1b2c3d4e5f6)"
+                        value={verifyCertId}
+                        onChange={(e) => setVerifyCertId(e.target.value)}
+                        className="flex-1 min-w-[220px] h-9 px-3 bg-[#09090b] border border-zinc-800 rounded-lg text-zinc-100 text-xs font-mono focus:outline-none focus:border-zinc-600"
+                      />
+                      <Button
+                        onClick={handleVerifyAuditCertificate}
+                        disabled={isVerifyingCert}
+                        variant="outline"
+                        className="h-9 text-xs border-zinc-700 text-zinc-100 hover:bg-zinc-800 rounded-lg"
+                      >
+                        {isVerifyingCert ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                        Verify Seal
+                      </Button>
+                    </div>
+                    {verifyCertResult && (
+                      <div
+                        className={`p-3 rounded-lg border text-xs font-mono ${
+                          verifyCertResult.valid
+                            ? "bg-emerald-950/30 border-emerald-800/60 text-emerald-200"
+                            : "bg-rose-950/30 border-rose-800/60 text-rose-200"
+                        }`}
+                      >
+                        {verifyCertResult.valid ? (
+                          <div className="space-y-1">
+                            <div className="font-semibold">VALID &amp; UNMODIFIED ({verifyCertResult.certificateId})</div>
+                            <div className="text-[11px] text-zinc-300">
+                              Dataset: {verifyCertResult.certificate?.datasetName || "Verified Dataset"} &middot; {verifyCertResult.certificate?.pythonVersion || "Python 3.11"}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 break-all">
+                              SHA-256: {verifyCertResult.certificate?.sha256Hash || verifyCertResult.sha256Hash}
+                            </div>
+                          </div>
+                        ) : (
+                          <div>{verifyCertResult.reason || verifyCertResult.error || "Certificate signature mismatch or unknown ID."}</div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Active Authentication Session */}
@@ -1806,36 +2077,85 @@ export default function WorkspaceSettings() {
                     <p className="text-xs text-zinc-400 mt-0.5">Manage subscription tiers, payment profiles, and tax invoices.</p>
                   </div>
 
-                  {/* Plan Cards */}
+                  {/* Self-Serve Stripe Billing + Current Plan Cards */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-3">
-                      <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider block">Current Plan</span>
-                      <h4 className="text-lg font-bold text-zinc-50">{userPlan}</h4>
-                      <p className="text-zinc-400 text-xs">Active account tier synced from workspace billing state.</p>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {["Pro", "Team", "Enterprise"].map((tier) => (
+                    <div className="p-5 rounded-xl bg-[#09090b]/50 border border-zinc-800 space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[11px] font-medium text-zinc-400 block">Current Plan</span>
+                          <h4 className="text-lg font-semibold text-zinc-50 mt-0.5">{userPlan}</h4>
+                        </div>
+                        {stripeSubscription?.stripe_customer_id && (
                           <Button
-                            key={tier}
                             size="sm"
-                            variant={userPlan.toLowerCase() === tier.toLowerCase() ? "default" : "outline"}
-                            disabled={isSubmittingUpgrade || userPlan.toLowerCase() === tier.toLowerCase()}
-                            onClick={() => handleUpgradePlan(tier)}
-                            className={
-                              userPlan.toLowerCase() === tier.toLowerCase()
-                                ? "bg-zinc-100 text-zinc-950 rounded-xl text-xs"
-                                : "border-zinc-700 text-zinc-200 hover:bg-zinc-800 rounded-xl text-xs"
-                            }
+                            variant="outline"
+                            disabled={isOpeningStripe}
+                            onClick={handleOpenStripePortal}
+                            className="h-8 text-xs border-zinc-700 text-zinc-100 hover:bg-zinc-800 rounded-lg"
                           >
-                            {userPlan.toLowerCase() === tier.toLowerCase() ? `${tier} (Active)` : `Request ${tier}`}
+                            <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                            Manage Billing
                           </Button>
-                        ))}
+                        )}
+                      </div>
+
+                      <p className="text-zinc-400 text-xs">
+                        {stripeSubscription
+                          ? `Stripe subscription (${stripeSubscription.status}) · ${stripeSubscription.seat_count || 1} seat(s).`
+                          : "Instant self-serve upgrades via Stripe Checkout or admin-approved plan requests."}
+                      </p>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <label className="text-[11px] text-zinc-400 shrink-0">Seats:</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={250}
+                          value={checkoutSeats}
+                          onChange={(e) => setCheckoutSeats(Math.max(1, Math.min(250, Number(e.target.value) || 1)))}
+                          className="h-8 w-20 px-2.5 bg-[#111114] border border-zinc-800 rounded-lg text-zinc-100 text-xs font-mono tabular-nums"
+                        />
+                        <span className="text-[11px] text-zinc-500">
+                          {stripeConfigured ? "Instant Stripe Checkout enabled" : "Manual approval mode (Stripe key optional)"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {(["Pro", "Team", "Enterprise"] as const).map((tier) => {
+                          const isCurrent = userPlan.toLowerCase() === tier.toLowerCase();
+                          const planKey = tier.toLowerCase() as "pro" | "team" | "enterprise";
+                          return (
+                            <Button
+                              key={tier}
+                              size="sm"
+                              variant={isCurrent ? "default" : "outline"}
+                              disabled={isSubmittingUpgrade || isOpeningStripe || isCurrent}
+                              onClick={() =>
+                                stripeConfigured ? handleStripeCheckout(planKey) : handleUpgradePlan(tier)
+                              }
+                              className={
+                                isCurrent
+                                  ? "bg-zinc-100 text-zinc-950 rounded-lg text-xs"
+                                  : "border-zinc-700 text-zinc-200 hover:bg-zinc-800 rounded-lg text-xs"
+                              }
+                            >
+                              {isCurrent
+                                ? `${tier} (Active)`
+                                : stripeConfigured
+                                ? `Upgrade to ${tier}`
+                                : `Request ${tier}`}
+                            </Button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    <div className="p-5 rounded-2xl bg-[#09090b]/40 border border-zinc-800 space-y-3">
-                      <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">Plan Upgrade Requests</span>
+                    <div className="p-5 rounded-xl bg-[#09090b]/50 border border-zinc-800 space-y-3">
+                      <span className="text-[11px] font-medium text-zinc-300 block">Plan Upgrade Requests</span>
                       {upgradeRequests.length === 0 ? (
-                        <p className="text-zinc-500 text-xs">No upgrade requests submitted yet. Use the buttons on the left to request a tier change for admin approval.</p>
+                        <p className="text-zinc-500 text-xs">
+                          No pending upgrade requests. Self-serve Stripe upgrades apply automatically via signed webhooks.
+                        </p>
                       ) : (
                         <div className="space-y-2 max-h-36 overflow-y-auto">
                           {upgradeRequests.map((req) => (
@@ -1846,7 +2166,7 @@ export default function WorkspaceSettings() {
                                   {req.date || req.created_at ? new Date(req.date || req.created_at).toLocaleDateString() : "—"}
                                 </span>
                               </div>
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
                                 req.status === "approved"
                                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                   : req.status === "rejected"

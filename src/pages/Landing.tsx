@@ -7,31 +7,31 @@ import { SixtySecondAuditWorkbench } from "@/components/landing/SixtySecondAudit
 const CAPABILITIES = [
   {
     index: "01",
-    title: "Auditable CSV, Excel & Warehouse Ingestion",
+    title: "Upload or Connect Live Data (100k+ Rows)",
     description:
-      "Drop CSV or ExcelJS workbooks—or run read-only SELECT queries against PostgreSQL, Google Sheets, Snowflake, and BigQuery—directly into DuckDB and Apache Arrow.",
-    meta: "ExcelJS · DuckDB · Postgres · Snowflake · BigQuery",
+      "Drop CSV or ExcelJS workbooks—or run scheduled, read-only SELECT syncs from PostgreSQL, Google Sheets, Snowflake, and BigQuery—staged as columnar Parquet and queried natively by DuckDB.",
+    meta: "ExcelJS · S3/R2 Parquet · DuckDB · Postgres · Snowflake · BigQuery",
   },
   {
     index: "02",
-    title: "Deterministic Python Scientific Compute",
+    title: "Deterministic Python Statistics First",
     description:
-      "Exact Student-t correlations, Benjamini-Hochberg FDR q-values, Fisher-F ANOVA, walk-forward Holt-Winters backtesting, and Ridge regression run in Python before any LLM writes a word.",
+      "Exact Student-t correlations, Benjamini-Hochberg FDR q-values, Fisher-F ANOVA, Holt-Winters backtesting, and Ridge regression run in compiled Python before any narrative is drafted.",
     meta: "NumPy · SciPy · Statsmodels · Scikit-learn",
   },
   {
     index: "03",
-    title: "Clickable Number Lineage",
+    title: "Click Any Number for Python & SQL",
     description:
-      "Every metric in an executive briefing links directly to its exact mathematical formula, reproducible Python script, and DuckDB SQL query so PhDs and CFOs can verify every claim.",
-    meta: "Zero numeric drift · Full formula audit trail",
+      "Every metric in an executive briefing links directly to its exact mathematical formula, reproducible Python script, and DuckDB SQL query—plus interactive Pyodide WebAssembly verification in-browser.",
+    meta: "Zero numeric drift · Pyodide WASM · Clickable lineage",
   },
   {
     index: "04",
-    title: "Browser WebAssembly Notebooks",
+    title: "Cryptographically Signed Board Memos",
     description:
-      "Interactive notebook Python executes client-side inside Pyodide WebAssembly by default—zero server compute risk and zero cost—with optional E2B Firecracker MicroVMs for enterprise teams.",
-    meta: "Pyodide WASM · Read-only SQL · Free Open-Source LLMs",
+      "Export executive PDFs, PowerPoint decks, and Excel workbooks stamped with a tamper-evident SHA-256 Audit Certificate covering dataset hash, Python version, code, and outputs—ready for corporate SSO teams.",
+    meta: "SHA-256 Audit Certificate · SAML 2.0 / OIDC SSO · Self-Serve Stripe",
   },
 ];
 
@@ -43,28 +43,28 @@ const COMPARISON_ROWS = [
     chat: "Approximated by LLM",
   },
   {
-    capability: "Click any number to inspect formula, Python & SQL",
-    vivexa: "Built-in across reports",
+    capability: "Click any number to inspect exact Python & SQL",
+    vivexa: "Built-in across every memo",
     bi: "Manual trace",
     chat: "None",
   },
   {
-    capability: "Untrusted notebook isolation",
-    vivexa: "Browser Pyodide WASM / E2B",
-    bi: "Not included",
-    chat: "Hosted opaque container",
+    capability: "Tamper-evident SHA-256 Audit Certificate on exports",
+    vivexa: "Embedded in PDF, PPTX & XLSX",
+    bi: "Static screenshots",
+    chat: "None",
   },
   {
-    capability: "Read-only Postgres, Sheets, Snowflake & BigQuery",
-    vivexa: "Native SELECT-only connectors",
+    capability: "Read-only Parquet lakehouse + scheduled warehouse syncs",
+    vivexa: "DuckDB Parquet + Postgres/Snowflake/BigQuery",
     bi: "Paid enterprise add-on",
     chat: "Manual CSV export",
   },
   {
-    capability: "Exportable executive memos & ExcelJS workbooks",
-    vivexa: "1-click Memo, PDF & XLSX",
-    bi: "Static screenshots",
-    chat: "Copy & paste",
+    capability: "Corporate SSO (SAML 2.0 / OIDC) & isolated notebooks",
+    vivexa: "Built-in SSO + Pyodide WASM / E2B",
+    bi: "Complex IT setup",
+    chat: "Hosted opaque container",
   },
 ];
 
@@ -78,17 +78,17 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-6">
           <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-wide text-zinc-400 mb-5">
-              Auditable Analytics &middot; Python &amp; DuckDB Compute &middot; Clickable Lineage
+              The Auditable AI Analyst &middot; Verified Python &amp; SQL &middot; Signed Board Memos
             </p>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-[-0.035em] leading-[1.08] text-zinc-50 [text-wrap:balance]">
-              Drop a spreadsheet. Get a verified audit and executive memo in 60 seconds.
+              The Auditable AI Analyst for board-ready memos in 60 seconds.
             </h1>
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
-              Vivexa runs deterministic Python statistics and DuckDB SQL first, then synthesizes
-              reconciled briefings where every single number clicks through to its exact formula,
-              Python script, and SQL query.
+              Upload or connect your data, get statistically verified findings where every single
+              number links to exact Python &amp; SQL, and export a cryptographically signed
+              board-ready memo in 60 seconds.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -104,7 +104,7 @@ export default function Landing() {
                 href="#workflow"
                 className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors"
               >
-                <span>Try live 60-second audit below</span>
+                <span>Try the 60-second audit below</span>
               </a>
             </div>
           </div>
@@ -115,9 +115,9 @@ export default function Landing() {
         {/* SECTION 2: CORE CAPABILITIES (CLEAN 2x2 HAIRLINE GRID) */}
         <section className="mx-auto max-w-6xl px-6 mt-24 sm:mt-28">
           <div className="max-w-2xl mb-10">
-            <p className="text-xs font-medium text-zinc-500 mb-2">Core workflow</p>
+            <p className="text-xs font-medium text-zinc-500 mb-2">How the audit loop works</p>
             <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50 [text-wrap:balance]">
-              One focused pipeline from raw spreadsheet to board-ready briefing.
+              From raw table to cryptographically signed executive memo.
             </h2>
           </div>
 
@@ -147,7 +147,7 @@ export default function Landing() {
           <div className="max-w-2xl mb-10">
             <p className="text-xs font-medium text-zinc-500 mb-2">Why auditable analytics</p>
             <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-              Built for teams who verify every number before presenting.
+              Built for finance, ops, and data teams who sign their name on every number.
             </h2>
           </div>
 
@@ -194,11 +194,11 @@ export default function Landing() {
           <div className="rounded-xl border border-zinc-800 bg-[#111114] px-7 py-10 sm:px-10 sm:py-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">
               <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
-                Audit your first dataset in under a minute.
+                Produce your first signed executive memo in 60 seconds.
               </h2>
               <p className="text-sm text-zinc-400">
-                Upload a CSV or Excel workbook—or connect a read-only warehouse—and export a
-                verified executive memo with clickable lineage.
+                Drop a spreadsheet or connect a read-only warehouse, inspect every metric&apos;s
+                Python &amp; SQL lineage, and export a tamper-evident PDF or deck.
               </p>
             </div>
 

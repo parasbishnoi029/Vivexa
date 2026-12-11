@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { exportReportToPPT, PptExportOptions } from "@/lib/pptExporter";
+import { issueSignedAuditCertificate } from "@/lib/auditCertificateClient";
+import { useAuthStore } from "@/stores/authStore";
 import { toast } from "sonner";
 
 interface PptExportModalProps {
@@ -220,24 +222,41 @@ export function PptExportModal({ isOpen, onClose, report }: PptExportModalProps)
       setGenerationProgress(70);
       setGenerationStep("Synthesizing Native PowerPoint Charts & Audit Matrices...");
 
-      await new Promise(r => setTimeout(r, 400));
-      setGenerationProgress(92);
-      setGenerationStep("Applying Corporate Vector Palettes & Watermarks...");
+      await new Promise(r => setTimeout(r, 350));
+      setGenerationProgress(88);
+      setGenerationStep("Issuing Cryptographic SHA-256 Audit Certificate...");
+
+      const token = useAuthStore.getState().session?.access_token || null;
+      const auditCertificate = await issueSignedAuditCertificate({
+        reportTitle: title,
+        datasetName,
+        pythonVersion: "Python 3.11 (SciPy / Statsmodels / DuckDB)",
+        verifiedMetrics: {
+          slideCount: selectedLayouts.length,
+          theme: selectedTheme,
+          accuracy: parsedContent.accuracy_rating || "2-Step Python + AI Grounded",
+        },
+        outputs: {
+          executiveSummary: String(parsedContent.executive_summary || "").slice(0, 600),
+        },
+        token,
+      });
 
       const options: PptExportOptions = {
         theme: selectedTheme,
         selectedSlideLayouts: selectedLayouts,
         presenterName: presenterName.trim(),
-        companyName: companyName.trim()
+        companyName: companyName.trim(),
+        auditCertificate,
       };
 
-      const fileName = await exportReportToPPT(report, options);
+      await exportReportToPPT(report, options);
 
       setGenerationProgress(100);
-      setGenerationStep("PowerPoint Deck Generated Successfully!");
-      await new Promise(r => setTimeout(r, 300));
+      setGenerationStep("Signed PowerPoint Deck Generated Successfully!");
+      await new Promise(r => setTimeout(r, 250));
 
-      toast.success("Industry-Grade PowerPoint (.pptx) downloaded successfully!", {
+      toast.success(`Signed PowerPoint (.pptx) downloaded (${auditCertificate.id})`, {
         description: `Exported ${selectedLayouts.length} configured slide layouts for ${title}.`
       });
       setIsGenerating(false);

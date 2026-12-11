@@ -10,10 +10,17 @@ import {
   ConnectorScheduleCadence,
 } from "../services/ServerStateStore";
 import { encryptConnectorSecret, decryptConnectorSecret } from "../utils/secretVault";
+import {
+  registerConnectorSyncExecutor,
+  runDueConnectorSyncs,
+  getConnectorSchedulerStatus,
+} from "../services/connectorScheduler";
+import { isUserAdmin } from "../utils/rbac";
 
 export const connectorsRouter = express.Router();
 
-const MAX_CONNECTOR_ROWS = 5000;
+const MAX_CONNECTOR_ROWS = 100_000;
+const API_PREVIEW_ROW_CAP = 5_000;
 const VALID_SCHEDULES: ConnectorScheduleCadence[] = ["manual", "daily", "weekly"];
 
 function resolveTenantId(req: express.Request): string {
@@ -488,102 +495,158 @@ connectorsRouter.patch("/:id/schedule", (req, res) => {
   return res.json({ success: true, data: { connector: updated } });
 });
 
+export async function executeConnectorSyncById(
+  userId: string,
+  connectorId: string,
+  tenantIdOverride?: string
+) {
+  const stored = ServerStateStore.getDataConnectorWithSecret(userId, connectorId);
+  if (!stored) {
+    throw new ConnectorHttpError(404, "Connector not found.");
+  }
+
+  const tenantId = tenantIdOverride || userId || "default_tenant";
+  let rows: Record<string, any>[] = [];
+  let columns: string[] = [];
+  let executionMs = 0;
+  let lineageSql = "";
+  const tableName =
+    typeof stored.config?.lastTableName === "string" && stored.config.lastTableName
+      ? stored.config.lastTableName
+      : sanitizeTableName(stored.name, stored.connector_type.slice(0, 4));
+
+  if (stored.connector_type === "postgres") {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(
+        400,
+        "This connector was saved without encrypted credentials. Re-save with the AES-256-GCM Vault enabled to use 1-click re-sync."
+      );
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runPostgresReadOnlyQuery(secret);
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
+  } else if (stored.connector_type === "google_sheets") {
+    let sheetUrl = stored.config?.sheetId
+      ? `https://docs.google.com/spreadsheets/d/${stored.config.sheetId}/edit#gid=${stored.config.gid || "0"}`
+      : "";
+    let gid = String(stored.config?.gid || "0");
+    let oauthAccessToken: string | undefined;
+
+    if (stored.encrypted_secret) {
+      const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+      sheetUrl = secret.sheetUrl || sheetUrl;
+      gid = secret.gid || gid;
+      oauthAccessToken = secret.oauthAccessToken;
+    }
+
+    const out = await runGoogleSheetsReadOnlyFetch({ sheetUrl, gid, oauthAccessToken });
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = `SELECT * FROM ${tableName} -- Synced Google Sheet (${out.sheetId}, gid=${out.safeGid})`;
+  } else {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(
+        400,
+        "This warehouse connector was saved without encrypted credentials. Re-save with the AES-256-GCM Vault enabled to use 1-click re-sync."
+      );
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runWarehouseReadOnlyQuery({
+      ...secret,
+      provider: stored.connector_type,
+    });
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
+  }
+
+  const lakeSnapshot = await arrowFlightEngine.registerTableWithLakeSnapshot(
+    tableName,
+    rows.map((r) => ({ ...r, tenant_id: tenantId })),
+    { tenantId }
+  );
+
+  const updatedSanitized = ServerStateStore.saveDataConnector({
+    ...stored,
+    config: {
+      ...stored.config,
+      lastTableName: tableName,
+      parquetUri: lakeSnapshot?.objectUri,
+      datasetHash: lakeSnapshot?.datasetHash,
+    },
+    last_synced_at: new Date().toISOString(),
+    last_row_count: rows.length,
+  });
+
+  return {
+    connectorType: stored.connector_type,
+    readOnlyEnforced: true,
+    tableName,
+    columns,
+    rows: rows.slice(0, API_PREVIEW_ROW_CAP),
+    rowCount: rows.length,
+    truncatedPreview: rows.length > API_PREVIEW_ROW_CAP,
+    parquetUri: lakeSnapshot?.objectUri,
+    datasetHash: lakeSnapshot?.datasetHash,
+    storageFormat: lakeSnapshot?.format,
+    executionMs,
+    lineageSql,
+    savedConnector: updatedSanitized,
+  };
+}
+
+// Register the sync executor into the multi-replica FOR UPDATE SKIP LOCKED cron scheduler
+registerConnectorSyncExecutor(async (userId, connectorId, tenantId) => {
+  const result = await executeConnectorSyncById(userId, connectorId, tenantId);
+  return {
+    tableName: result.tableName,
+    rowCount: result.rowCount,
+    parquetUri: result.parquetUri,
+    datasetHash: result.datasetHash,
+    executionMs: result.executionMs,
+  };
+});
+
+// 2b. GET /api/v1/connectors/scheduler/status - Inspect multi-replica connector sync scheduler & Parquet lake status
+connectorsRouter.get("/scheduler/status", (_req, res) => {
+  return res.json({
+    success: true,
+    data: {
+      scheduler: getConnectorSchedulerStatus(),
+      lakeStorage: arrowFlightEngine.getLakeStorageStatus(),
+      maxRowsPerSync: MAX_CONNECTOR_ROWS,
+    },
+  });
+});
+
+// 2c. POST /api/v1/connectors/scheduler/run - Admin trigger to sweep due daily/weekly connectors into the worker queue
+connectorsRouter.post("/scheduler/run", (req, res) => {
+  const user = (req as any).user;
+  if (!isUserAdmin(user)) {
+    return res.status(403).json({
+      success: false,
+      error: "Admin privilege required to trigger global connector sync sweeps.",
+    });
+  }
+  const sweep = runDueConnectorSyncs();
+  return res.json({ success: true, data: sweep });
+});
+
 // 3. POST /api/v1/connectors/:id/sync - 1-Click Re-Sync using AES-256-GCM decrypted credentials
 connectorsRouter.post("/:id/sync", async (req, res) => {
   const user = (req as any).user;
-  const stored = ServerStateStore.getDataConnectorWithSecret(user?.id, req.params.id);
-  if (!stored) {
-    return res.status(404).json({ success: false, error: "Connector not found." });
-  }
-
   const tenantId = resolveTenantId(req);
 
   try {
-    let rows: Record<string, any>[] = [];
-    let columns: string[] = [];
-    let executionMs = 0;
-    let lineageSql = "";
-    const tableName =
-      typeof stored.config?.lastTableName === "string" && stored.config.lastTableName
-        ? stored.config.lastTableName
-        : sanitizeTableName(stored.name, stored.connector_type.slice(0, 4));
-
-    if (stored.connector_type === "postgres") {
-      if (!stored.encrypted_secret) {
-        return res.status(400).json({
-          success: false,
-          error: "This connector was saved without encrypted credentials. Re-save with the AES-256-GCM Vault enabled to use 1-click re-sync.",
-        });
-      }
-      const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
-      const out = await runPostgresReadOnlyQuery(secret);
-      rows = out.rows;
-      columns = out.columns;
-      executionMs = out.executionMs;
-      lineageSql = out.sql;
-    } else if (stored.connector_type === "google_sheets") {
-      let sheetUrl = stored.config?.sheetId
-        ? `https://docs.google.com/spreadsheets/d/${stored.config.sheetId}/edit#gid=${stored.config.gid || "0"}`
-        : "";
-      let gid = String(stored.config?.gid || "0");
-      let oauthAccessToken: string | undefined;
-
-      if (stored.encrypted_secret) {
-        const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
-        sheetUrl = secret.sheetUrl || sheetUrl;
-        gid = secret.gid || gid;
-        oauthAccessToken = secret.oauthAccessToken;
-      }
-
-      const out = await runGoogleSheetsReadOnlyFetch({ sheetUrl, gid, oauthAccessToken });
-      rows = out.rows;
-      columns = out.columns;
-      executionMs = out.executionMs;
-      lineageSql = `SELECT * FROM ${tableName} -- Synced Google Sheet (${out.sheetId}, gid=${out.safeGid})`;
-    } else {
-      if (!stored.encrypted_secret) {
-        return res.status(400).json({
-          success: false,
-          error: "This warehouse connector was saved without encrypted credentials. Re-save with the AES-256-GCM Vault enabled to use 1-click re-sync.",
-        });
-      }
-      const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
-      const out = await runWarehouseReadOnlyQuery({
-        ...secret,
-        provider: stored.connector_type,
-      });
-      rows = out.rows;
-      columns = out.columns;
-      executionMs = out.executionMs;
-      lineageSql = out.sql;
-    }
-
-    arrowFlightEngine.registerTable(
-      tableName,
-      rows.map((r) => ({ ...r, tenant_id: tenantId })),
-      { tenantId }
-    );
-
-    const updatedSanitized = ServerStateStore.saveDataConnector({
-      ...stored,
-      config: { ...stored.config, lastTableName: tableName },
-      last_synced_at: new Date().toISOString(),
-      last_row_count: rows.length,
-    });
-
+    const syncData = await executeConnectorSyncById(user?.id, req.params.id, tenantId);
     return res.json({
       success: true,
-      data: {
-        connectorType: stored.connector_type,
-        readOnlyEnforced: true,
-        tableName,
-        columns,
-        rows,
-        rowCount: rows.length,
-        executionMs,
-        lineageSql,
-        savedConnector: updatedSanitized,
-      },
+      data: syncData,
     });
   } catch (err: any) {
     const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
@@ -636,7 +699,7 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
 
     const tenantId = resolveTenantId(req);
     const tableName = sanitizeTableName(name || out.targetDb, "pg");
-    arrowFlightEngine.registerTable(
+    const lakeSnapshot = await arrowFlightEngine.registerTableWithLakeSnapshot(
       tableName,
       out.rows.map((r) => ({ ...r, tenant_id: tenantId })),
       { tenantId }
@@ -692,6 +755,9 @@ connectorsRouter.post("/postgres/query", async (req, res) => {
         rowCount: out.rows.length,
         executionMs: out.executionMs,
         lineageSql: out.sql,
+        parquetUri: lakeSnapshot?.objectUri || null,
+        datasetHash: lakeSnapshot?.datasetHash || null,
+        lakeBackend: lakeSnapshot?.storageBackend || null,
         savedConnector: savedRecord,
       },
     });
@@ -721,7 +787,7 @@ connectorsRouter.post("/google-sheets/fetch", async (req, res) => {
     const out = await runGoogleSheetsReadOnlyFetch({ sheetUrl, gid, oauthAccessToken });
     const tenantId = resolveTenantId(req);
     const tableName = sanitizeTableName(name || `sheet_${out.sheetId.slice(0, 8)}`, "gsheet");
-    arrowFlightEngine.registerTable(
+    const lakeSnapshot = await arrowFlightEngine.registerTableWithLakeSnapshot(
       tableName,
       out.rows.map((r) => ({ ...r, tenant_id: tenantId })),
       { tenantId }
@@ -772,6 +838,9 @@ connectorsRouter.post("/google-sheets/fetch", async (req, res) => {
         rowCount: out.rows.length,
         executionMs: out.executionMs,
         lineageSql: `SELECT * FROM ${tableName} -- Source: Google Sheets (${out.sheetId}, gid=${out.safeGid})`,
+        parquetUri: lakeSnapshot?.objectUri || null,
+        datasetHash: lakeSnapshot?.datasetHash || null,
+        lakeBackend: lakeSnapshot?.storageBackend || null,
         savedConnector: savedRecord,
       },
     });
@@ -820,7 +889,7 @@ connectorsRouter.post("/warehouse/query", async (req, res) => {
 
     const tenantId = resolveTenantId(req);
     const tableName = sanitizeTableName(name || provider, provider === "snowflake" ? "sf" : "bq");
-    arrowFlightEngine.registerTable(
+    const lakeSnapshot = await arrowFlightEngine.registerTableWithLakeSnapshot(
       tableName,
       out.rows.map((r) => ({ ...r, tenant_id: tenantId })),
       { tenantId }
@@ -872,6 +941,9 @@ connectorsRouter.post("/warehouse/query", async (req, res) => {
         rowCount: out.rows.length,
         executionMs: out.executionMs,
         lineageSql: out.sql,
+        parquetUri: lakeSnapshot?.objectUri || null,
+        datasetHash: lakeSnapshot?.datasetHash || null,
+        lakeBackend: lakeSnapshot?.storageBackend || null,
         savedConnector: savedRecord,
       },
     });
