@@ -1,0 +1,314 @@
+import { llmRouter } from "./llmRouter";
+
+export interface CallGeminiOptions {
+  contents: any;
+  config?: any;
+  candidateModels?: string[];
+  preferredModel?: string;
+}
+
+export function flattenContentsToPrompt(contents: any): string {
+  if (typeof contents === "string") return contents;
+  if (Array.isArray(contents)) {
+    return contents
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item?.parts && Array.isArray(item.parts)) {
+          const role = item.role ? `[${String(item.role).toUpperCase()}] ` : "";
+          return role + item.parts.map((p: any) => (typeof p === "string" ? p : p?.text || "")).join("\n");
+        }
+        return item?.text ? String(item.text) : JSON.stringify(item);
+      })
+      .join("\n\n");
+  }
+  if (contents && typeof contents === "object") {
+    if (typeof contents.text === "string") return contents.text;
+    return JSON.stringify(contents);
+  }
+  return String(contents ?? "");
+}
+
+/**
+ * Routes AI Analyst requests through the configured Open-Source LLM Router
+ * (Groq, OpenRouter :free, Hugging Face Inference, or Local Ollama).
+ */
+export async function callGeminiWithFallback(options: CallGeminiOptions) {
+  const prompt = flattenContentsToPrompt(options.contents);
+  const cfg = options.config || {};
+  const isJson = cfg.responseMimeType === "application/json" || Boolean(cfg.responseSchema);
+
+  let systemInstruction = typeof cfg.systemInstruction === "string" ? cfg.systemInstruction : "";
+  if (isJson) {
+    const schemaHint = cfg.responseSchema
+      ? `\n\nRequired JSON Schema:\n${JSON.stringify(cfg.responseSchema)}`
+      : "";
+    systemInstruction =
+      `${systemInstruction ? systemInstruction + "\n\n" : ""}` +
+      `IMPORTANT: Respond with ONLY a valid JSON object matching the requested schema. Do not wrap in markdown fences or include prose outside the JSON.${schemaHint}`;
+  }
+
+  const res = await llmRouter.generateCompletion({
+    provider: "AUTO",
+    prompt,
+    systemInstruction: systemInstruction || undefined,
+    jsonMode: isJson,
+    temperature: typeof cfg.temperature === "number" ? cfg.temperature : 0.2,
+  });
+
+  console.log(
+    `[Free Open-Source LLM Engine] Request succeeded via ${res.provider} (${res.model}) in ${res.latencyMs}ms`
+  );
+  return {
+    text: res.text,
+    provider: res.provider,
+    model: res.model,
+  };
+}
+
+export function formatProfileContext(profile: any): string {
+  if (!profile) return "No explicit computed dataset profile provided.";
+
+  const columnsSummary = (profile.columns || []).map((c: any) => {
+    let details = `• ${c.name} (${c.type}): ${c.nullCount || 0} missing (${c.nullPercentage || 0}%), ${c.uniqueCount || 0} unique values.`;
+    if (c.numericStats) {
+      details += `\n  - Math Stats: Min=${c.numericStats.min}, Max=${c.numericStats.max}, Mean=${c.numericStats.mean}, Median=${c.numericStats.median}, Std=${c.numericStats.std}, Skewness=${c.numericStats.skewness}, Kurtosis=${c.numericStats.kurtosis || "N/A"}, Outliers=${c.numericStats.outlierCount} (${c.numericStats.outlierPercentage}%), 95% CI Bounds=[${c.numericStats.ciLower95?.toFixed(2) || "N/A"}, ${c.numericStats.ciUpper95?.toFixed(2) || "N/A"}], MAD=${c.numericStats.mad?.toFixed(2) || "N/A"}`;
+    }
+    if (c.categoricalStats) {
+      const topCats = (c.categoricalStats.topCategories || [])
+        .slice(0, 5)
+        .map((cat: any) => `'${cat.value}': ${cat.count} (${cat.percentage}%)`)
+        .join(", ");
+      details += `\n  - Distribution: Mode='${c.categoricalStats.mode}', TopCategories=[${topCats || "N/A"}], Entropy=${c.categoricalStats.entropy?.toFixed(3) || "N/A"}, GiniImpurity=${c.categoricalStats.giniImpurity?.toFixed(3) || "N/A"}`;
+    }
+    return details;
+  }).join("\n");
+
+  const topCorrelations = (profile.correlations || [])
+    .slice(0, 10)
+    .map(
+      (corr: any) =>
+        `• ${corr.col1} ↔ ${corr.col2}: Pearson r = ${corr.correlation}, Spearman r = ${corr.spearmanCorrelation || corr.correlation}, Strength = ${corr.strength || "N/A"}`
+    )
+    .join("\n");
+
+  const sampleRows = (profile.rawSampleRows || []).slice(0, 5);
+
+  const outlierSummary = (profile.columns || [])
+    .filter((c: any) => c.numericStats && c.numericStats.outlierCount > 0)
+    .map(
+      (c: any) =>
+        `• ${c.name}: ${c.numericStats.outlierCount} outliers (${c.numericStats.outlierPercentage}%), Z-score deviations detected. Range: [${c.numericStats.min}, ${c.numericStats.max}] vs IQR: [${c.numericStats.q25}, ${c.numericStats.q75}]`
+    )
+    .join("\n");
+
+  return `
+COMPUTED DATASET STATISTICAL PROFILE:
+- Dataset Name: ${profile.datasetName || "active_dataset.csv"}
+- Dimensions: ${profile.totalRows} rows × ${profile.totalCols} columns
+- Data Quality Score: ${profile.scores?.dataQualityScore ?? "N/A"}/100
+- Health Score: ${profile.scores?.healthScore ?? "N/A"}/100
+- Completeness Score: ${profile.scores?.completenessScore ?? "N/A"}/100
+- Consistency Score: ${profile.scores?.consistencyScore ?? "N/A"}/100
+- ML Readiness Score: ${profile.scores?.mlReadinessScore ?? "N/A"}/100
+- Business Readiness Score: ${profile.scores?.businessReadinessScore ?? "N/A"}/100
+- Risk Level: ${profile.scores?.riskLevel || "Measured"}
+- Duplicate Rows: ${profile.duplicateRowsCount || 0} (${profile.duplicateRowsPercentage || 0}%)
+
+EXACT COMPUTED COLUMN PROFILES & CALCULATED STATISTIC METRICS:
+${columnsSummary || "None available"}
+
+CALCULATED PEARSON & SPEARMAN CORRELATIONS:
+${topCorrelations || "No numeric column correlation pair computed."}
+
+DETECTED STATISTICAL ANOMALIES & OUTLIERS:
+${outlierSummary || "Zero critical outliers detected."}
+
+SAMPLE RECORDS (FIRST 5 ROWS):
+${JSON.stringify(sampleRows, null, 2)}
+`;
+}
+
+export function detectDomainFromColumns(columns: string[]): string {
+  const colString = columns.join(" ").toLowerCase();
+  if (/sales|revenue|price|item|sku|store|order|cart|discount|customer|churn/.test(colString)) {
+    return "Retail & E-Commerce Analytics";
+  }
+  if (/patient|diagnosis|hospital|dose|treatment|symptom|doctor|medical|blood/.test(colString)) {
+    return "Healthcare & Life Sciences";
+  }
+  if (/loan|credit|interest|balance|account|trans|fraud|portfolio|yield/.test(colString)) {
+    return "Financial Risk & Banking";
+  }
+  if (/user|subscription|mrr|arr|cohort|churn|active|seat|plan|retention/.test(colString)) {
+    return "SaaS & Digital Platform Intelligence";
+  }
+  if (/factory|defect|temp|vibration|unit|machine|sensor|maintenance|yield/.test(colString)) {
+    return "Industrial & Manufacturing Operations";
+  }
+  return "Enterprise Business Operations";
+}
+
+export function buildGroundedFallbackAnalyze(profile: any, datasetName: string, rows: number, cols: number) {
+  const dsName = datasetName || profile?.datasetName || "Uploaded Dataset";
+  const totalRows = rows || profile?.totalRows || 0;
+  const totalCols = cols || profile?.totalCols || 0;
+  const dqi = Number(profile?.scores?.dataQualityScore ?? 0);
+  const completeness = Number(profile?.scores?.completenessScore ?? 0);
+
+  const topCorr = profile?.correlations?.[0];
+  const topNullCol = profile?.columns
+    ? [...profile.columns].sort((a: any, b: any) => (b.nullPercentage || 0) - (a.nullPercentage || 0))[0]
+    : null;
+  const topOutlierCol = profile?.columns
+    ? [...profile.columns]
+        .filter((c: any) => c.numericStats)
+        .sort((a: any, b: any) => (b.numericStats?.outlierCount || 0) - (a.numericStats?.outlierCount || 0))[0]
+    : null;
+
+  const numCols = profile?.numericColumns || [];
+  const catCols = profile?.categoricalColumns || [];
+
+  const keyFindings = [
+    `Evaluated ${totalRows.toLocaleString()} observed rows across ${totalCols} feature dimensions (${numCols.length} numeric, ${catCols.length} categorical).`,
+    topCorr
+      ? `Strongest measured linear correlation (Pearson r = ${Number(topCorr.correlation).toFixed(2)}) between '${topCorr.col1}' and '${topCorr.col2}'.`
+      : `Descriptive profiling completed across ${numCols.length} numerical variables.`,
+    topOutlierCol && topOutlierCol.numericStats?.outlierCount > 0
+      ? `Detected ${topOutlierCol.numericStats.outlierCount} statistical outliers in '${topOutlierCol.name}' (${topOutlierCol.numericStats.outlierPercentage}% of rows).`
+      : `Measured Data Quality Index is ${dqi}/100 with completeness at ${completeness}%.`,
+  ];
+
+  const anomaliesAndRisks: string[] = [];
+  if (topNullCol && topNullCol.nullPercentage > 0) {
+    anomaliesAndRisks.push(
+      `Column '${topNullCol.name}' has ${topNullCol.nullCount} missing values (${topNullCol.nullPercentage}% null ratio).`
+    );
+  } else {
+    anomaliesAndRisks.push(`Measured completeness is ${completeness}% across inspected columns.`);
+  }
+  if (topOutlierCol && topOutlierCol.numericStats?.outlierCount > 0) {
+    anomaliesAndRisks.push(
+      `Wide numeric dispersion observed in '${topOutlierCol.name}' (Range: ${topOutlierCol.numericStats.min} to ${topOutlierCol.numericStats.max}).`
+    );
+  }
+
+  const strategicActions = [
+    {
+      priority: "High",
+      action:
+        topNullCol && topNullCol.nullPercentage > 0
+          ? `Apply documented imputation on missing values in '${topNullCol.name}' before modeling.`
+          : `Standardize scaling across primary numerical features (${numCols.slice(0, 3).join(", ") || "numeric columns"}).`,
+    },
+    {
+      priority: "Medium",
+      action: topOutlierCol
+        ? `Review extreme values and apply robust scaling or Winsorization on '${topOutlierCol.name}'.`
+        : `Configure automated schema and outlier checks on recurring ingestion runs.`,
+    },
+  ];
+
+  const featureDrivers = numCols.slice(0, 3).map((col: string, idx: number) => ({
+    feature: col,
+    impact: idx === 0 ? "High" : "Medium",
+    reasoning: `Observed numeric column profiled directly from source table.`,
+  }));
+
+  return {
+    dataset_name: dsName,
+    executive_summary: `Deterministic statistical briefing for ${dsName}. Evaluated ${totalRows.toLocaleString()} rows across ${totalCols} columns. Measured Data Quality Index: ${dqi}/100 (Completeness: ${completeness}%).`,
+    key_findings: keyFindings,
+    anomalies_and_risks: anomaliesAndRisks,
+    strategic_actions: strategicActions,
+    ml_strategy_narrative: `Run the Python scientific worker or configure an LLM provider to execute cross-validated model selection on ${dsName}.`,
+    feature_drivers:
+      featureDrivers.length > 0
+        ? featureDrivers
+        : [{ feature: numCols[0] || "N/A", impact: "Medium", reasoning: "No numeric columns detected." }],
+    data_quality_strategy: `Use documented imputation for missing cells and robust MAD/IQR bounds for extreme numerical values.`,
+    bias_and_fairness_assessment: `Inspect categorical subgroup frequencies directly in the dataset profile before deploying automated decisions.`,
+    ml_benchmark_recommendations: [],
+    multi_agent_consensus: {
+      consensus_score: null,
+      consensus_match_level: "Deterministic Local Summary (LLM Unavailable)",
+      data_engineer_perspective: `Observed ${totalCols} columns with ${completeness}% completeness.`,
+      statistician_perspective: topCorr
+        ? `Strongest measured Pearson correlation: '${topCorr.col1}' ↔ '${topCorr.col2}' (r = ${Number(topCorr.correlation).toFixed(2)}).`
+        : `Computed univariate summaries across ${numCols.length} numerical features.`,
+      business_analyst_perspective: `Only directly computed dataset statistics are reported when external LLM synthesis is offline.`,
+      ml_architect_perspective: `Verify target column definitions and leakage constraints prior to cross-validated training.`,
+      dissent_and_risks: anomaliesAndRisks,
+      final_agreement: `Deterministic fallback active — zero synthetic metrics generated.`,
+    },
+  };
+}
+
+export function buildGroundedFallbackEnterprise(profile: any, datasetName: string) {
+  const dsName = datasetName || profile?.datasetName || "Business Dataset";
+  const allCols = [...(profile?.numericColumns || []), ...(profile?.categoricalColumns || [])];
+  const domain = detectDomainFromColumns(allCols);
+  const numCols = profile?.numericColumns || [];
+  const catCols = profile?.categoricalColumns || [];
+  const topCorr = profile?.correlations?.[0];
+  const dqi = Number(profile?.scores?.dataQualityScore ?? 0);
+  const completeness = Number(profile?.scores?.completenessScore ?? 0);
+
+  return {
+    detected_domain: domain,
+    confidence_percentage: null,
+    business_profile: {
+      industry: domain,
+      business_model: "Inferred from column schema",
+      products_or_services: catCols.length > 0 ? catCols.slice(0, 3) : ["Primary Dimensions"],
+      target_customers: "Derived from dataset entities",
+      revenue_streams: numCols.length > 0 ? numCols.slice(0, 3) : ["Primary Numeric Metrics"],
+      primary_business_goal: `Audit data quality and quantitative drivers in ${dsName}`,
+      key_kpis: numCols.slice(0, 4),
+      common_risks: ["Missing values", "Tail outliers", "Schema drift"],
+    },
+    industry_knowledge: {
+      benchmarks: [
+        { metric: "Data Quality Score", benchmark: ">= 90%", status: dqi >= 90 ? "Aligned" : "Below Target" },
+        { metric: "Completeness Ratio", benchmark: ">= 95%", status: completeness >= 95 ? "Aligned" : "Action Required" },
+      ],
+      business_processes: ["Data Quality Auditing", "Quantitative Reporting"],
+      regulations: ["Access Control & Audit Lineage"],
+      typical_dashboards: ["Data Hygiene Scorecard", "Distribution & Variance Explorer"],
+      ml_use_cases: ["Cross-Validated Predictive Modeling", "Outlier Detection"],
+    },
+    business_insights: [
+      {
+        title: topCorr ? `Correlation Driver: ${topCorr.col1} & ${topCorr.col2}` : "Measured Univariate Profile",
+        business_meaning: topCorr
+          ? `Measured linear correlation (Pearson r = ${Number(topCorr.correlation).toFixed(2)}) between ${topCorr.col1} and ${topCorr.col2}.`
+          : `Directly profiled ${numCols.length} numeric and ${catCols.length} categorical columns.`,
+        impact: "Grounded directly in dataset columns.",
+        risk: "Verify causal direction before acting on correlations.",
+        recommended_action: `Inspect ${topCorr?.col1 || numCols[0] || "primary metric"} across segments.`,
+        expected_benefit: "Reproducible, audit-backed decision inputs.",
+      },
+    ],
+    executive_advisor: {
+      CEO: `Anchor executive reviews on verified metrics from ${dsName} (DQI: ${dqi}%).`,
+      CFO: `Require cryptographic audit certificates before relying on automated KPI summaries.`,
+      COO: `Resolve missing values and duplicate rows detected during hygiene inspection.`,
+      CMO: `Inspect categorical distribution breakdowns across ${catCols.slice(0, 2).join(", ") || "segments"}.`,
+      CTO: `Enforce read-only warehouse connectors and schema checks on scheduled syncs.`,
+    },
+    business_questions: [
+      `What factors explain observed variance in ${numCols[0] || "primary metrics"}?`,
+      `How do segments in ${catCols[0] || "dimensions"} compare across periods?`,
+    ],
+    decision_support: [
+      {
+        priority: "P1",
+        impact: "Verified Data Hygiene",
+        effort: "Immediate",
+        estimated_risk: "Low",
+        dependencies: ["Dataset profiling"],
+        expected_outcome: `Audited baseline established for ${dsName}.`,
+        success_metrics: [`Measured DQI: ${dqi}%`, `Measured Completeness: ${completeness}%`],
+      },
+    ],
+  };
+}

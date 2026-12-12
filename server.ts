@@ -35,7 +35,7 @@ import { vulnerabilityRouter } from "./server/routes/vulnerability";
 import { connectorsRouter } from "./server/routes/connectors";
 import { billingRouter, stripeWebhookHandler } from "./server/routes/billing";
 import { ssoPublicRouter, ssoAdminRouter } from "./server/routes/sso";
-import { complianceRouter } from "./server/routes/compliance";
+import { complianceRouter, scimRouter } from "./server/routes/compliance";
 import { briefingsRouter } from "./server/routes/briefings";
 import { reportsRouter } from "./server/routes/reports";
 import { auditCertificatesRouter, publicAuditVerifyRouter } from "./server/routes/auditCertificates";
@@ -135,12 +135,13 @@ async function startServer() {
   // Raw-body Stripe Webhook MUST be mounted BEFORE express.json() so HMAC-SHA256 verifies exact wire bytes
   app.post("/api/v1/billing/webhook", express.raw({ type: "application/json", limit: "2mb" }), stripeWebhookHandler);
 
-  app.use(express.json({ limit: "5mb" }));
+  app.use(express.json({ limit: "5mb", type: ["application/json", "application/scim+json", "application/*+json"] }));
   app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 
-  // Public Enterprise SSO (OIDC/SAML discovery, metadata, ACS, OIDC callback) & Public Audit Verification
+  // Public Enterprise SSO (OIDC/SAML discovery, metadata, ACS, OIDC callback), Public Audit Verification & SCIM 2.0 Bearer Auth
   app.use("/api/v1/sso", ssoPublicRouter);
   app.use("/api/v1/audit/certificates", publicAuditVerifyRouter);
+  app.use("/api/v1/compliance/scim/v2", scimRouter);
 
   // Core AI Router (Protected)
   app.use("/api/v1/ai", requireAuth, aiRouter);

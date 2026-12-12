@@ -2,6 +2,7 @@ import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '../emailService';
 import { isUserAdmin } from '../utils/rbac';
+import { PurePostgresStore, shouldUsePurePostgresMode } from '../services/purePostgresStore';
 
 export const sharingRouter = express.Router();
 
@@ -67,13 +68,19 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
       return res.status(400).json(successResponse(null, { error: 'Valid email address is required' }));
     }
 
-    const { data: project, error: pErr } = await supabase
-      .from('projects')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
+    let project: any = null;
+    if (shouldUsePurePostgresMode(user.id)) {
+      project = await PurePostgresStore.getProject(id);
+    } else {
+      const { data, error: pErr } = await supabase
+        .from('projects')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (!pErr) project = data;
+    }
 
-    if (pErr || !project) {
+    if (!project) {
       return res.status(404).json(successResponse(null, { error: 'Project not found' }));
     }
 
@@ -99,13 +106,24 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
       return res.status(500).json(successResponse(null, { error: `Email delivery failed: ${emailResult.error}` }));
     }
 
-    await supabase.from('audit_logs').insert({
-      user_id: user.id,
-      action: 'PROJECT_SHARED',
-      resource_type: 'PROJECT',
-      resource_id: id,
-      payload: { shared_with: rawEmail }
-    });
+    if (shouldUsePurePostgresMode(user.id)) {
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email || null,
+        action: 'PROJECT_SHARED',
+        resource_type: 'PROJECT',
+        resource_id: id,
+        metadata: { shared_with: rawEmail },
+      });
+    } else {
+      await supabase.from('audit_logs').insert({
+        user_id: user.id,
+        action: 'PROJECT_SHARED',
+        resource_type: 'PROJECT',
+        resource_id: id,
+        payload: { shared_with: rawEmail }
+      });
+    }
 
     return res.json(successResponse({ message: `Project successfully shared with ${rawEmail}.` }));
   } catch (err: any) {
@@ -126,13 +144,19 @@ sharingRouter.post('/datasets/:id/share', async (req, res) => {
       return res.status(400).json(successResponse(null, { error: 'Valid email address is required' }));
     }
 
-    const { data: dataset, error: dErr } = await supabase
-      .from('datasets')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
+    let dataset: any = null;
+    if (shouldUsePurePostgresMode(user.id)) {
+      dataset = await PurePostgresStore.getDataset(id);
+    } else {
+      const { data, error: dErr } = await supabase
+        .from('datasets')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (!dErr) dataset = data;
+    }
 
-    if (dErr || !dataset) {
+    if (!dataset) {
       return res.status(404).json(successResponse(null, { error: 'Dataset not found' }));
     }
 
@@ -159,13 +183,24 @@ sharingRouter.post('/datasets/:id/share', async (req, res) => {
       return res.status(500).json(successResponse(null, { error: `Dataset sharing email delivery failed: ${emailResult.error}` }));
     }
 
-    await supabase.from('audit_logs').insert({
-      user_id: user.id,
-      action: 'DATASET_SHARED',
-      resource_type: 'DATASET',
-      resource_id: id,
-      payload: { shared_with: rawEmail }
-    });
+    if (shouldUsePurePostgresMode(user.id)) {
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email || null,
+        action: 'DATASET_SHARED',
+        resource_type: 'DATASET',
+        resource_id: id,
+        metadata: { shared_with: rawEmail },
+      });
+    } else {
+      await supabase.from('audit_logs').insert({
+        user_id: user.id,
+        action: 'DATASET_SHARED',
+        resource_type: 'DATASET',
+        resource_id: id,
+        payload: { shared_with: rawEmail }
+      });
+    }
 
     return res.json(successResponse({ message: `Dataset successfully shared with ${rawEmail}.` }));
   } catch (err: any) {

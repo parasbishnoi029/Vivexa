@@ -8,6 +8,8 @@ interface ScheduledBriefing {
   id: string;
   name: string;
   schedule_cadence: "manual" | "daily" | "weekly";
+  cron_expression?: string | null;
+  timezone?: string;
   dataset_table: string;
   prompt: string;
   webhook_url?: string | null;
@@ -18,6 +20,25 @@ interface ScheduledBriefing {
   last_status: string;
   created_at: string;
 }
+
+const CRON_PRESETS = [
+  { label: "Monday 8:00 AM (Board)", value: "0 8 * * 1" },
+  { label: "Weekdays 8:00 AM", value: "0 8 * * 1-5" },
+  { label: "Daily 7:30 AM", value: "30 7 * * *" },
+  { label: "1st of Month 9:00 AM", value: "0 9 1 * *" },
+  { label: "Custom 5-Field Cron", value: "__custom__" },
+];
+
+const COMMON_TIMEZONES = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Berlin",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "UTC",
+];
 
 interface ScheduledBriefingsCardProps {
   token: string | null | undefined;
@@ -34,6 +55,8 @@ export function ScheduledBriefingsCard({ token, datasets, onBriefingExecuted }: 
 
   const [name, setName] = useState("Monday 8:00 AM CFO Board Briefing");
   const [cadence, setCadence] = useState<"weekly" | "daily" | "manual">("weekly");
+  const [cronExpression, setCronExpression] = useState("0 8 * * 1");
+  const [timezone, setTimezone] = useState("America/New_York");
   const [datasetTable, setDatasetTable] = useState("");
   const [prompt, setPrompt] = useState("Summarize KPIs, top variance drivers, and statistical anomalies for leadership.");
   const [webhookUrl, setWebhookUrl] = useState("");
@@ -88,6 +111,8 @@ export function ScheduledBriefingsCard({ token, datasets, onBriefingExecuted }: 
         body: JSON.stringify({
           name: name.trim(),
           scheduleCadence: cadence,
+          cronExpression: cadence === "manual" ? undefined : cronExpression.trim() || undefined,
+          timezone,
           datasetTable: cleanTable,
           prompt: prompt.trim(),
           webhookUrl: webhookUrl.trim() || undefined,
@@ -226,6 +251,51 @@ export function ScheduledBriefingsCard({ token, datasets, onBriefingExecuted }: 
             </div>
           </div>
 
+          {cadence !== "manual" && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Schedule Preset</label>
+                <select
+                  value={CRON_PRESETS.some((p) => p.value === cronExpression) ? cronExpression : "__custom__"}
+                  onChange={(e) => {
+                    if (e.target.value !== "__custom__") setCronExpression(e.target.value);
+                  }}
+                  className="h-9 w-full px-3 bg-[#09090b] border border-zinc-800 rounded-lg text-zinc-100 focus:outline-none focus:border-zinc-600"
+                >
+                  {CRON_PRESETS.map((p) => (
+                    <option key={p.label} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Cron Expression (5-field)</label>
+                <input
+                  type="text"
+                  value={cronExpression}
+                  onChange={(e) => setCronExpression(e.target.value)}
+                  placeholder="0 8 * * 1"
+                  className="h-9 w-full px-3 bg-[#09090b] border border-zinc-800 rounded-lg text-zinc-100 font-mono focus:outline-none focus:border-zinc-600"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">IANA Timezone</label>
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="h-9 w-full px-3 bg-[#09090b] border border-zinc-800 rounded-lg text-zinc-100 font-mono focus:outline-none focus:border-zinc-600"
+                >
+                  {COMMON_TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] text-zinc-400 flex items-center gap-1.5">
@@ -302,6 +372,14 @@ export function ScheduledBriefingsCard({ token, datasets, onBriefingExecuted }: 
                   <span className="font-semibold text-zinc-100 truncate">{b.name}</span>
                   <span className="text-zinc-600" aria-hidden="true">·</span>
                   <span className="text-zinc-400 capitalize">{b.schedule_cadence}</span>
+                  {b.cron_expression && (
+                    <>
+                      <span className="text-zinc-600" aria-hidden="true">·</span>
+                      <span className="font-mono text-zinc-400">
+                        {b.cron_expression} ({b.timezone || "UTC"})
+                      </span>
+                    </>
+                  )}
                   <span className="text-zinc-600" aria-hidden="true">·</span>
                   <span className="font-mono text-zinc-400">{b.dataset_table}</span>
                 </div>

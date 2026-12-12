@@ -14,18 +14,31 @@ import {
   RefreshCw,
   KeyRound,
   CalendarClock,
+  FolderOpen,
+  Server,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
+import { ObjectStorageParquetBrowser } from "./ObjectStorageParquetBrowser";
 
 type ScheduleCadence = "manual" | "daily" | "weekly";
+type ConnectorTabId =
+  | "postgres"
+  | "google_sheets"
+  | "snowflake"
+  | "bigquery"
+  | "databricks"
+  | "redshift"
+  | "mysql"
+  | "mssql"
+  | "object_storage";
 
 interface SavedConnector {
   id: string;
   name: string;
-  connector_type: "postgres" | "google_sheets" | "snowflake" | "bigquery";
+  connector_type: Exclude<ConnectorTabId, "object_storage">;
   config: Record<string, any>;
   hasEncryptedCredentials?: boolean;
   schedule_cadence?: ScheduleCadence;
@@ -51,7 +64,7 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
   const navigate = useNavigate();
   const token = useAuthStore((s) => s.session?.access_token);
 
-  const [connectorTab, setConnectorTab] = useState<"postgres" | "google_sheets" | "snowflake" | "bigquery">("postgres");
+  const [connectorTab, setConnectorTab] = useState<ConnectorTabId>("postgres");
   const [savedConnectors, setSavedConnectors] = useState<SavedConnector[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -88,6 +101,50 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
   const [bqSql, setBqSql] = useState("SELECT * FROM `my_dataset.sales_daily` LIMIT 500");
   const [bqSave, setBqSave] = useState(true);
   const [bqEncrypt, setBqEncrypt] = useState(true);
+
+  // Databricks SQL Warehouse
+  const [dbxName, setDbxName] = useState("Databricks Lakehouse");
+  const [dbxHost, setDbxHost] = useState("");
+  const [dbxWarehouseId, setDbxWarehouseId] = useState("");
+  const [dbxCatalog, setDbxCatalog] = useState("main");
+  const [dbxSchema, setDbxSchema] = useState("default");
+  const [dbxToken, setDbxToken] = useState("");
+  const [dbxSql, setDbxSql] = useState("SELECT * FROM finance_metrics LIMIT 500");
+  const [dbxSave, setDbxSave] = useState(true);
+  const [dbxEncrypt, setDbxEncrypt] = useState(true);
+
+  // Amazon Redshift
+  const [rsName, setRsName] = useState("Amazon Redshift Warehouse");
+  const [rsHost, setRsHost] = useState("");
+  const [rsPort, setRsPort] = useState("5439");
+  const [rsDatabase, setRsDatabase] = useState("dev");
+  const [rsUser, setRsUser] = useState("");
+  const [rsPassword, setRsPassword] = useState("");
+  const [rsSql, setRsSql] = useState("SELECT * FROM public.revenue_summary LIMIT 500");
+  const [rsSave, setRsSave] = useState(true);
+  const [rsEncrypt, setRsEncrypt] = useState(true);
+
+  // MySQL / Aurora
+  const [myName, setMyName] = useState("MySQL Read Replica");
+  const [myHost, setMyHost] = useState("");
+  const [myPort, setMyPort] = useState("3306");
+  const [myDatabase, setMyDatabase] = useState("");
+  const [myUser, setMyUser] = useState("");
+  const [myPassword, setMyPassword] = useState("");
+  const [mySql, setMySql] = useState("SELECT * FROM transactions LIMIT 500");
+  const [mySave, setMySave] = useState(true);
+  const [myEncrypt, setMyEncrypt] = useState(true);
+
+  // Microsoft SQL Server / Azure SQL
+  const [msName, setMsName] = useState("SQL Server Read Replica");
+  const [msServer, setMsServer] = useState("");
+  const [msPort, setMsPort] = useState("1433");
+  const [msDatabase, setMsDatabase] = useState("");
+  const [msUser, setMsUser] = useState("");
+  const [msPassword, setMsPassword] = useState("");
+  const [msSql, setMsSql] = useState("SELECT TOP 500 * FROM dbo.FinancialLedger");
+  const [msSave, setMsSave] = useState(true);
+  const [msEncrypt, setMsEncrypt] = useState(true);
 
   const authHeaders = (): Record<string, string> => {
     const h: Record<string, string> = { "Content-Type": "application/json" };
@@ -216,7 +273,7 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
           saveConnector: sfSave,
           saveEncryptedCredentials: sfSave && sfEncrypt,
         };
-      } else {
+      } else if (connectorTab === "bigquery") {
         endpoint = "/api/v1/connectors/warehouse/query";
         body = {
           provider: "bigquery",
@@ -228,6 +285,64 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
           saveConnector: bqSave,
           saveEncryptedCredentials: bqSave && bqEncrypt,
         };
+      } else if (connectorTab === "databricks") {
+        endpoint = "/api/v1/connectors/databricks/query";
+        body = {
+          name: dbxName,
+          host: dbxHost,
+          warehouseId: dbxWarehouseId,
+          catalog: dbxCatalog,
+          schema: dbxSchema,
+          accessToken: dbxToken,
+          sql: dbxSql,
+          saveConnector: dbxSave,
+          saveEncryptedCredentials: dbxSave && dbxEncrypt,
+        };
+      } else if (connectorTab === "redshift") {
+        endpoint = "/api/v1/connectors/redshift/query";
+        body = {
+          name: rsName,
+          host: rsHost,
+          port: Number(rsPort) || 5439,
+          database: rsDatabase,
+          username: rsUser,
+          password: rsPassword,
+          ssl: true,
+          sql: rsSql,
+          saveConnector: rsSave,
+          saveEncryptedCredentials: rsSave && rsEncrypt,
+        };
+      } else if (connectorTab === "mysql") {
+        endpoint = "/api/v1/connectors/mysql/query";
+        body = {
+          name: myName,
+          host: myHost,
+          port: Number(myPort) || 3306,
+          database: myDatabase,
+          username: myUser,
+          password: myPassword,
+          ssl: true,
+          sql: mySql,
+          saveConnector: mySave,
+          saveEncryptedCredentials: mySave && myEncrypt,
+        };
+      } else if (connectorTab === "mssql") {
+        endpoint = "/api/v1/connectors/mssql/query";
+        body = {
+          name: msName,
+          server: msServer,
+          port: Number(msPort) || 1433,
+          database: msDatabase,
+          username: msUser,
+          password: msPassword,
+          encrypt: true,
+          sql: msSql,
+          saveConnector: msSave,
+          saveEncryptedCredentials: msSave && msEncrypt,
+        };
+      } else {
+        setIsLoading(false);
+        return;
       }
 
       const resp = await fetch(endpoint, {
@@ -278,9 +393,14 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
           <div className="flex flex-wrap gap-2 pt-3">
             {[
               { id: "postgres" as const, label: "PostgreSQL", icon: Database },
-              { id: "google_sheets" as const, label: "Google Sheets", icon: FileSpreadsheet },
               { id: "snowflake" as const, label: "Snowflake", icon: Cloud },
               { id: "bigquery" as const, label: "BigQuery", icon: Cloud },
+              { id: "databricks" as const, label: "Databricks SQL", icon: Cloud },
+              { id: "redshift" as const, label: "Redshift", icon: Server },
+              { id: "mysql" as const, label: "MySQL", icon: Database },
+              { id: "mssql" as const, label: "SQL Server", icon: Server },
+              { id: "google_sheets" as const, label: "Google Sheets", icon: FileSpreadsheet },
+              { id: "object_storage" as const, label: "S3 / GCS Parquet", icon: FolderOpen },
             ].map((item) => {
               const Icon = item.icon;
               const active = connectorTab === item.id;
@@ -568,20 +688,210 @@ export function ReadOnlyConnectorsPanel({ onImportRows }: ReadOnlyConnectorsPane
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-800/70">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-              <span>Transactions run read-only with 10s timeout &amp; tenant-isolated DuckDB/Arrow registration.</span>
+          {connectorTab === "databricks" && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Connection Label</label>
+                <input type="text" value={dbxName} onChange={(e) => setDbxName(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Workspace Hostname</label>
+                <input type="text" placeholder="adb-123456.azuredatabricks.net" value={dbxHost} onChange={(e) => setDbxHost(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">SQL Warehouse ID</label>
+                <input type="text" placeholder="a1b2c3d4e5f67890" value={dbxWarehouseId} onChange={(e) => setDbxWarehouseId(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Unity Catalog</label>
+                <input type="text" value={dbxCatalog} onChange={(e) => setDbxCatalog(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Schema</label>
+                <input type="text" value={dbxSchema} onChange={(e) => setDbxSchema(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Personal Access / OAuth Token</label>
+                <input type="password" placeholder="dapi..." value={dbxToken} onChange={(e) => setDbxToken(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only Databricks SQL Query</label>
+                <textarea rows={3} value={dbxSql} onChange={(e) => setDbxSql(e.target.value)} className="w-full rounded-lg bg-[#09090b] border border-zinc-800 p-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 flex flex-wrap gap-5">
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" checked={dbxSave} onChange={(e) => setDbxSave(e.target.checked)} />
+                  Save Databricks connector to catalog
+                </label>
+                {dbxSave && (
+                  <label className="flex items-center gap-2 text-xs text-emerald-400/90 cursor-pointer">
+                    <input type="checkbox" checked={dbxEncrypt} onChange={(e) => setDbxEncrypt(e.target.checked)} />
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Encrypt token &amp; SQL (AES-256-GCM) for 1-click re-sync
+                  </label>
+                )}
+              </div>
             </div>
-            <Button
-              onClick={handleRunConnector}
-              disabled={isLoading}
-              className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl h-10 px-5 text-xs font-bold gap-2 cursor-pointer"
-            >
-              {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {isLoading ? "Querying Source..." : "Run Read-Only Import"}
-            </Button>
-          </div>
+          )}
+
+          {connectorTab === "redshift" && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Connection Label</label>
+                <input type="text" value={rsName} onChange={(e) => setRsName(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Redshift Endpoint Host</label>
+                <input type="text" placeholder="analytics.xxxx.us-east-1.redshift.amazonaws.com" value={rsHost} onChange={(e) => setRsHost(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Port</label>
+                <input type="number" value={rsPort} onChange={(e) => setRsPort(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Database</label>
+                <input type="text" value={rsDatabase} onChange={(e) => setRsDatabase(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only Username</label>
+                <input type="text" value={rsUser} onChange={(e) => setRsUser(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Password</label>
+                <input type="password" value={rsPassword} onChange={(e) => setRsPassword(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only Redshift SQL Query</label>
+                <textarea rows={3} value={rsSql} onChange={(e) => setRsSql(e.target.value)} className="w-full rounded-lg bg-[#09090b] border border-zinc-800 p-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 flex flex-wrap gap-5">
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" checked={rsSave} onChange={(e) => setRsSave(e.target.checked)} />
+                  Save Redshift connector to catalog
+                </label>
+                {rsSave && (
+                  <label className="flex items-center gap-2 text-xs text-emerald-400/90 cursor-pointer">
+                    <input type="checkbox" checked={rsEncrypt} onChange={(e) => setRsEncrypt(e.target.checked)} />
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Encrypt credentials (AES-256-GCM) for 1-click re-sync
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
+          {connectorTab === "mysql" && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Connection Label</label>
+                <input type="text" value={myName} onChange={(e) => setMyName(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">MySQL / Aurora Host</label>
+                <input type="text" placeholder="mysql-ro.example.com" value={myHost} onChange={(e) => setMyHost(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Port</label>
+                <input type="number" value={myPort} onChange={(e) => setMyPort(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Database</label>
+                <input type="text" value={myDatabase} onChange={(e) => setMyDatabase(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only Username</label>
+                <input type="text" value={myUser} onChange={(e) => setMyUser(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Password</label>
+                <input type="password" value={myPassword} onChange={(e) => setMyPassword(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only MySQL Query</label>
+                <textarea rows={3} value={mySql} onChange={(e) => setMySql(e.target.value)} className="w-full rounded-lg bg-[#09090b] border border-zinc-800 p-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 flex flex-wrap gap-5">
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" checked={mySave} onChange={(e) => setMySave(e.target.checked)} />
+                  Save MySQL connector to catalog
+                </label>
+                {mySave && (
+                  <label className="flex items-center gap-2 text-xs text-emerald-400/90 cursor-pointer">
+                    <input type="checkbox" checked={myEncrypt} onChange={(e) => setMyEncrypt(e.target.checked)} />
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Encrypt credentials (AES-256-GCM) for 1-click re-sync
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
+          {connectorTab === "mssql" && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Connection Label</label>
+                <input type="text" value={msName} onChange={(e) => setMsName(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">SQL Server / Azure SQL Host</label>
+                <input type="text" placeholder="erp-prod.database.windows.net" value={msServer} onChange={(e) => setMsServer(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Port</label>
+                <input type="number" value={msPort} onChange={(e) => setMsPort(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Database</label>
+                <input type="text" value={msDatabase} onChange={(e) => setMsDatabase(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only Username</label>
+                <input type="text" value={msUser} onChange={(e) => setMsUser(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Password</label>
+                <input type="password" value={msPassword} onChange={(e) => setMsPassword(e.target.value)} className="w-full h-10 rounded-lg bg-[#09090b] border border-zinc-800 px-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <label className="text-xs font-medium text-zinc-300">Read-Only T-SQL Query (ApplicationIntent=ReadOnly)</label>
+                <textarea rows={3} value={msSql} onChange={(e) => setMsSql(e.target.value)} className="w-full rounded-lg bg-[#09090b] border border-zinc-800 p-3 text-xs text-zinc-100 font-mono outline-none" />
+              </div>
+              <div className="md:col-span-3 flex flex-wrap gap-5">
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" checked={msSave} onChange={(e) => setMsSave(e.target.checked)} />
+                  Save SQL Server connector to catalog
+                </label>
+                {msSave && (
+                  <label className="flex items-center gap-2 text-xs text-emerald-400/90 cursor-pointer">
+                    <input type="checkbox" checked={msEncrypt} onChange={(e) => setMsEncrypt(e.target.checked)} />
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Encrypt credentials (AES-256-GCM) for 1-click re-sync
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
+          {connectorTab === "object_storage" && (
+            <ObjectStorageParquetBrowser authHeaders={authHeaders} />
+          )}
+
+          {connectorTab !== "object_storage" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-800/70">
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+                <span>Transactions run read-only with timeout guard, SSRF defense &amp; tenant-isolated DuckDB/Parquet staging.</span>
+              </div>
+              <Button
+                onClick={handleRunConnector}
+                disabled={isLoading}
+                className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 rounded-xl h-10 px-5 text-xs font-bold gap-2 cursor-pointer"
+              >
+                {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                {isLoading ? "Querying Source..." : "Run Read-Only Import"}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

@@ -14,11 +14,18 @@ const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", 
 const SENDER_EMAIL = process.env.VITE_NOTIFICATION_EMAIL || "info.vivexa@gmail.com";
 const SUPPORT_EMAIL = process.env.VITE_SUPPORT_EMAIL || "info.vivexa@gmail.com";
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export interface SendEmailParams {
   recipient: string;
   template: string;
   subject: string;
   data: Record<string, any>;
+  attachments?: EmailAttachment[];
 }
 
 /**
@@ -759,7 +766,7 @@ export function generateTemplateHtml(template: string, data: Record<string, any>
 /**
  * Sends professional emails and records metadata directly in the database.
  */
-export async function sendEmail({ recipient, template, subject, data }: SendEmailParams) {
+export async function sendEmail({ recipient, template, subject, data, attachments }: SendEmailParams) {
   const htmlContent = generateTemplateHtml(template, data);
 
   const providerName = (process.env.EMAIL_PROVIDER || "").trim().toLowerCase();
@@ -852,22 +859,30 @@ export async function sendEmail({ recipient, template, subject, data }: SendEmai
       logData.status = "delivered";
       logData.provider_message_id = `sandbox-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 8)}`;
       logData.delivered_at = new Date().toISOString();
-      console.log(`[MAIL SENDER] Delivered via Development Sandbox mode. Message ID: ${logData.provider_message_id}`);
+      const attSummary = attachments?.length ? ` (${attachments.length} attachment(s): ${attachments.map(a => a.filename).join(", ")})` : "";
+      console.log(`[MAIL SENDER] Delivered via Development Sandbox mode${attSummary}. Message ID: ${logData.provider_message_id}`);
     }
     else if (activeProvider === "Resend") {
+      const resendPayload: Record<string, any> = {
+        from: `${fromName} <${fromEmail}>`,
+        to: recipient,
+        subject: subject,
+        html: htmlContent,
+        reply_to: replyTo,
+      };
+      if (attachments && attachments.length > 0) {
+        resendPayload.attachments = attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString("base64"),
+        }));
+      }
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${resendKey}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          from: `${fromName} <${fromEmail}>`,
-          to: recipient,
-          subject: subject,
-          html: htmlContent,
-          reply_to: replyTo
-        })
+        body: JSON.stringify(resendPayload)
       });
 
       const resJson = await response.json();
@@ -881,19 +896,28 @@ export async function sendEmail({ recipient, template, subject, data }: SendEmai
       }
     } 
     else if (activeProvider === "SendGrid" && hasSendGrid) {
+      const sgPayload: Record<string, any> = {
+        personalizations: [{ to: [{ email: recipient }] }],
+        from: { email: fromEmail, name: fromName },
+        reply_to: { email: replyTo },
+        subject: subject,
+        content: [{ type: "text/html", value: htmlContent }],
+      };
+      if (attachments && attachments.length > 0) {
+        sgPayload.attachments = attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString("base64"),
+          type: a.contentType || "application/pdf",
+          disposition: "attachment",
+        }));
+      }
       const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${sendgridKey}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          personalizations: [{ to: [{ email: recipient }] }],
-          from: { email: fromEmail, name: fromName },
-          reply_to: { email: replyTo },
-          subject: subject,
-          content: [{ type: "text/html", value: htmlContent }]
-        })
+        body: JSON.stringify(sgPayload)
       });
 
       if (response.ok) {
@@ -952,7 +976,16 @@ export async function sendEmail({ recipient, template, subject, data }: SendEmai
         to: recipient,
         subject: subject,
         html: htmlContent,
-        replyTo: finalReplyTo
+        replyTo: finalReplyTo,
+        ...(attachments && attachments.length > 0
+          ? {
+              attachments: attachments.map((a) => ({
+                filename: a.filename,
+                content: a.content,
+                contentType: a.contentType || "application/pdf",
+              })),
+            }
+          : {}),
       });
 
       logData.status = "delivered";

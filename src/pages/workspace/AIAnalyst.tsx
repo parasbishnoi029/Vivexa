@@ -16,7 +16,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { usePlugins } from "@/hooks/usePlugins";
 import { supabase } from "@/lib/supabase";
 import { profileDataset, DatasetProfile } from "@/lib/dataEngine";
-import { parseDatasetFile, generateDeterministicDataset } from "@/lib/datasetParser";
+import { parseDatasetFile } from "@/lib/datasetParser";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
 import { checkAndConsumeQuota } from "@/lib/telemetry";
 import { triggerQuotaModal } from "@/components/workspace/QuotaLimitModal";
@@ -383,37 +383,51 @@ export default function AIAnalyst() {
 
       let rawRows: any[] = [];
 
-      // SYNTHETIC DATA, SAMPLE DATASET, OR REAL FETCH WITH CACHE
-      if (ds.isSample || ds.metadata?.is_synthetic) {
-        if (datasetCache[ds.id]) {
-          rawRows = datasetCache[ds.id];
-        } else {
-          setStatusText(`Generating benchmark simulation buffers for ${ds.name}...`);
-          rawRows = generateDeterministicDataset(ds.name, 3500);
-          setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-        }
+      // Load real dataset buffer from cache or storage (zero synthetic row fabrication)
+      if (datasetCache[ds.id] && datasetCache[ds.id].length > 0) {
+        rawRows = datasetCache[ds.id];
       } else if (ds.storage_path) {
-        if (datasetCache[ds.id]) {
-          rawRows = datasetCache[ds.id];
-        } else {
-          setStatusText(`Downloading dataset buffer ${ds.storage_path}...`);
-          const { data: fileData, error: fileError } = await supabase.storage.from('datasets').download(ds.storage_path);
-          if (!fileError && fileData) {
-            try {
-              const parsed = await parseDatasetFile(fileData, ds.name);
-              rawRows = parsed.rows;
-              setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-            } catch (pErr) {
-              console.error("Failed to parse dataset in AIAnalyst:", pErr);
-            }
+        setStatusText(`Downloading dataset buffer ${ds.storage_path}...`);
+        const { data: fileData, error: fileError } = await supabase.storage.from('datasets').download(ds.storage_path);
+        if (!fileError && fileData) {
+          try {
+            const parsed = await parseDatasetFile(fileData, ds.name);
+            rawRows = parsed.rows;
+            setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
+          } catch (pErr) {
+            console.error("Failed to parse dataset in AIAnalyst:", pErr);
           }
         }
       }
 
-      if (rawRows.length === 0) {
-        setStatusText(`Generating fallback sample buffer for ${ds.name}...`);
-        rawRows = generateDeterministicDataset(ds.name, 3500);
+      if (rawRows.length === 0 && Array.isArray(ds.sample_rows_json) && ds.sample_rows_json.length > 0) {
+        rawRows = ds.sample_rows_json;
         setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
+      }
+
+      if (rawRows.length === 0 && session?.access_token) {
+        setStatusText(`Streaming verified rows for ${ds.name} from storage...`);
+        try {
+          const vrRes = await fetch(`/api/v1/datasets/${encodeURIComponent(ds.id)}/virtual-rows?limit=2000`, {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (vrRes.ok) {
+            const vrJson = await vrRes.json().catch(() => null);
+            const fetchedRows = vrJson?.data?.rows || vrJson?.rows;
+            if (Array.isArray(fetchedRows) && fetchedRows.length > 0) {
+              rawRows = fetchedRows;
+              setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
+            }
+          }
+        } catch (vrErr) {
+          console.warn("Could not fetch virtual rows in AIAnalyst:", vrErr);
+        }
+      }
+
+      if (rawRows.length === 0) {
+        throw new Error(
+          `Dataset "${ds.name}" has no readable rows in storage. Please re-upload the CSV/Excel file so Vivexa can analyze your actual data without fabricating rows.`
+        );
       }
 
       if (dataMode === 'cleaned') {

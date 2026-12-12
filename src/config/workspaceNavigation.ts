@@ -46,15 +46,15 @@ export interface NavSection {
 export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
   {
     id: "core",
-    title: "Auditable Analyst Loop",
-    accentColor: "text-zinc-300",
-    badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
+    title: "Core Audit Spine",
+    accentColor: "text-zinc-200",
+    badgeBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
     items: [
       {
         to: "/workspace/datasets",
-        label: "1. Connect & Upload",
+        label: "1. Datasets & Connectors",
         icon: Database,
-        description: "Upload CSV/Excel/Parquet or connect Postgres, Sheets, Snowflake & BigQuery",
+        description: "Upload CSV/Excel/Parquet or connect Postgres, Snowflake, BigQuery, Databricks, Redshift, MySQL, SQL Server & S3/GCS",
       },
       {
         to: "/workspace/data-studio",
@@ -64,15 +64,15 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
       },
       {
         to: "/workspace/ai",
-        label: "3. Auditable Stats & Code",
+        label: "3. AI Analyst",
         icon: Bot,
-        description: "2-Step Python statistical verification with clickable Python & SQL lineage",
+        description: "2-Step Python 3.11 statistical verification with clickable Python & SQL lineage",
       },
       {
         to: "/workspace/reports",
-        label: "4. Signed Board Memo",
+        label: "4. Executive Reports",
         icon: FileText,
-        description: "Export SHA-256 signed PDF/PPTX executive memos with audit certificates",
+        description: "Signed PDF/PPTX board memos, cron email briefings & Audit Certificates",
       },
     ],
   },
@@ -84,12 +84,12 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
     items: [
       { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
       { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
-      { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, Enterprise SSO, profile & API keys" },
+      { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, SAML/OIDC SSO, SCIM 2.0 & API keys" },
     ],
   },
   {
     id: "ai_ml",
-    title: "Secondary Labs",
+    title: "Advanced Labs",
     accentColor: "text-zinc-400",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [

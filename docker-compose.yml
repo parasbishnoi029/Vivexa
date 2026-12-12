@@ -12,6 +12,8 @@ services:
       - vivexa_pg_data:/var/lib/postgresql/data
       - ./migrations/001_unified_postgres_state.sql:/docker-entrypoint-initdb.d/001_unified_postgres_state.sql:ro
       - ./migrations/002_normalized_enterprise_tables.sql:/docker-entrypoint-initdb.d/002_normalized_enterprise_tables.sql:ro
+      - ./migrations/003_pure_postgres_and_compliance.sql:/docker-entrypoint-initdb.d/003_pure_postgres_and_compliance.sql:ro
+      - ./migrations/004_pure_postgres_extended.sql:/docker-entrypoint-initdb.d/004_pure_postgres_extended.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vivexa -d vivexa"]
       interval: 10s

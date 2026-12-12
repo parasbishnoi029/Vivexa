@@ -16,7 +16,9 @@ import { validateExternalHttpsUrl, ssoPublicRouter, verifySamlXmlSignatureAndExt
 import { resolveConfinedLakePath, buildS3SigV4Request, downloadBufferFromS3, hydrateParquetObjectToLocalLake } from "../server/services/parquetObjectStore";
 import { distributedRateLimiter } from "../server/services/distributedRateLimiter";
 import { PurePostgresStore } from "../server/services/purePostgresStore";
-import { escapeCsvCellSafe } from "../server/routes/compliance";
+import { escapeCsvCellSafe, scimRouter } from "../server/routes/compliance";
+import { isValidCronExpression, isValidIanaTimezone, matchesCronAtTimestamp } from "../server/services/cronSchedule";
+import { buildBriefingPdfBuffer } from "../server/services/briefingPdfGenerator";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
 
@@ -1005,9 +1007,326 @@ async function main() {
     assert.equal(badEmailRes.status, 400, "CRLF email header injection in briefing recipientEmail must be rejected with 400");
   });
 
+  // 29. SCIM 2.0 External Bearer Token Auth (crypto.timingSafeEqual) & RFC 7644 PUT/PATCH Lifecycle
+  await runTest("29. SCIM 2.0 external Bearer token auth (timingSafeEqual) & RFC 7644 user filter/PATCH/PUT lifecycle", async () => {
+    // 1. Live server SCIM mount must evaluate vx_scim_ token BEFORE requireAuth (returns 403 disabled or 401 invalid, never 404)
+    const liveScimRes = await fetch(`${BASE_URL}/api/v1/compliance/scim/v2/Users`, {
+      headers: { Authorization: "Bearer vx_scim_invalid_probe_token" },
+    });
+    assert.ok(
+      liveScimRes.status === 403 || liveScimRes.status === 401,
+      `Live SCIM endpoint must reject invalid/disabled vx_scim_ bearer token with 401/403, got ${liveScimRes.status}`
+    );
+
+    // 2. Full RFC 7644 lifecycle over ephemeral HTTP server mounting scimRouter
+    const scimApp = express();
+    scimApp.use(express.json());
+    scimApp.use("/scim/v2", scimRouter);
+    const scimServer = await new Promise<import("http").Server>((resolve) => {
+      const s = scimApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+
+    try {
+      const addr = scimServer.address() as import("net").AddressInfo;
+      const scimBase = `http://127.0.0.1:${addr.port}/scim/v2`;
+      const rawScimToken = `vx_scim_${crypto.randomBytes(16).toString("hex")}`;
+      const encryptedScimToken = encryptConnectorSecret({ token: rawScimToken });
+
+      // Enable SCIM + store encrypted token
+      await PurePostgresStore.upsertComplianceSettings("default_org", {
+        scim_enabled: true,
+        encrypted_scim_token: encryptedScimToken,
+      });
+
+      // Wrong SCIM token -> 401
+      const wrongTok = await fetch(`${scimBase}/Users`, {
+        headers: { Authorization: `Bearer vx_scim_${"0".repeat(32)}` },
+      });
+      assert.equal(wrongTok.status, 401, "Wrong vx_scim_ token must return 401");
+
+      // Provision user via POST /Users
+      const scimEmail = `scim_okta_${crypto.randomBytes(4).toString("hex")}@corp.example.com`;
+      const createRes = await fetch(`${scimBase}/Users`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/scim+json",
+          Authorization: `Bearer ${rawScimToken}`,
+        },
+        body: JSON.stringify({
+          userName: scimEmail,
+          name: { givenName: "Okta", familyName: "Analyst" },
+          active: true,
+          roles: [{ value: "Analyst" }],
+        }),
+      });
+      assert.equal(createRes.status, 201, `SCIM POST /Users must return 201, got ${createRes.status}`);
+      const created: any = await createRes.json();
+      assert.equal(created.userName, scimEmail);
+      assert.equal(created.active, true);
+      assert.ok(created.id, "SCIM POST /Users must return a resource id");
+
+      // Filter lookup via GET /Users?filter=userName eq "..."
+      const filterRes = await fetch(
+        `${scimBase}/Users?filter=${encodeURIComponent(`userName eq "${scimEmail}"`)}`,
+        { headers: { Authorization: `Bearer ${rawScimToken}` } }
+      );
+      assert.equal(filterRes.status, 200);
+      const filterJson: any = await filterRes.json();
+      assert.equal(filterJson.totalResults, 1, "SCIM filter must match exactly 1 user");
+
+      // RFC 7644 PATCH deactivation (active: false)
+      const patchRes = await fetch(`${scimBase}/Users/${encodeURIComponent(created.id)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/scim+json",
+          Authorization: `Bearer ${rawScimToken}`,
+        },
+        body: JSON.stringify({
+          schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+          Operations: [{ op: "replace", path: "active", value: false }],
+        }),
+      });
+      assert.equal(patchRes.status, 200, `SCIM PATCH /Users/:id must return 200, got ${patchRes.status}`);
+      const patched: any = await patchRes.json();
+      assert.equal(patched.active, false, "SCIM PATCH must deactivate user (active=false)");
+
+      // RFC 7644 PUT role update & reactivation
+      const putRes = await fetch(`${scimBase}/Users/${encodeURIComponent(created.id)}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/scim+json",
+          Authorization: `Bearer ${rawScimToken}`,
+        },
+        body: JSON.stringify({
+          userName: scimEmail,
+          active: true,
+          roles: [{ value: "Data Scientist" }],
+        }),
+      });
+      assert.equal(putRes.status, 200);
+      const putJson: any = await putRes.json();
+      assert.equal(putJson.active, true);
+      assert.equal(putJson.roles?.[0]?.value, "Data Scientist");
+
+      // Clean up provisioned user
+      const delRes = await fetch(`${scimBase}/Users/${encodeURIComponent(created.id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${rawScimToken}` },
+      });
+      assert.equal(delRes.status, 204);
+      ServerStateStore.deleteLocalUser(scimEmail);
+
+      // Disable SCIM -> 403 even with valid token
+      await PurePostgresStore.upsertComplianceSettings("default_org", {
+        scim_enabled: false,
+      });
+      const disabledRes = await fetch(`${scimBase}/Users`, {
+        headers: { Authorization: `Bearer ${rawScimToken}` },
+      });
+      assert.equal(disabledRes.status, 403, "Disabled SCIM must reject valid bearer token with 403");
+    } finally {
+      scimServer.close();
+    }
+  });
+
+  // 30. Distributed Lock Mutual Exclusion, Cron + IANA Timezone, PDF Briefing Attachment & Pure-Postgres Extended Parity
+  await runTest("30. Distributed locks, Cron/IANA timezone scheduler, PDF board memo generator & Pure-Postgres parity", async () => {
+    // 1. Distributed lock mutual exclusion
+    const lockKey = `test_briefing_lock_${crypto.randomBytes(4).toString("hex")}`;
+    const token1 = await distributedRateLimiter.acquireDistributedLock(lockKey, 15_000);
+    assert.ok(token1, "First replica must acquire distributed lock");
+
+    const token2 = await distributedRateLimiter.acquireDistributedLock(lockKey, 15_000);
+    assert.equal(token2, null, "Second replica must NOT acquire already-held distributed lock");
+
+    await distributedRateLimiter.releaseDistributedLock(lockKey, token1);
+    const token3 = await distributedRateLimiter.acquireDistributedLock(lockKey, 15_000);
+    assert.ok(token3, "Lock must be acquirable again after release");
+    await distributedRateLimiter.releaseDistributedLock(lockKey, token3);
+
+    // 2. Timezone-aware 5-field Cron parser
+    assert.equal(isValidCronExpression("0 8 * * 1"), true);
+    assert.equal(isValidCronExpression("invalid cron"), false);
+    assert.equal(isValidIanaTimezone("America/New_York"), true);
+    assert.equal(isValidIanaTimezone("Not/A_Real_Zone"), false);
+    // 2026-06-01T12:00:00Z is Monday 08:00 EDT (America/New_York)
+    const mondayMorningMs = Date.parse("2026-06-01T12:00:00Z");
+    assert.equal(matchesCronAtTimestamp("0 8 * * 1", mondayMorningMs, "America/New_York"), true);
+    assert.equal(matchesCronAtTimestamp("0 8 * * 1", mondayMorningMs, "UTC"), false);
+
+    // 3. Real PDF board memo buffer generation
+    const pdfBuf = buildBriefingPdfBuffer({
+      title: "Q4 CFO Executive Memo",
+      datasetTable: "revenue_q4",
+      generatedAt: "2026-06-01T12:00:00Z",
+      pipelineUsed: "Python 3.11 + Two-Step Audit",
+      certificateId: "cert_test_pdf_001",
+      sha256Hash: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+      verifyPath: "/api/v1/audit/certificates/cert_test_pdf_001/verify",
+      summary: "Verified Q4 EBITDA margin expanded 240bps across EMEA and North America.",
+      metrics: [
+        { label: "Total Revenue", value: "$14,250,000" },
+        { label: "Verified Rows", value: 1420 },
+      ],
+    });
+    const pdfText = pdfBuf.toString("latin1");
+    assert.ok(pdfText.startsWith("%PDF-1.4"), "Generated PDF must begin with %PDF-1.4 header");
+    assert.ok(pdfText.includes("cert_test_pdf_001"), "Generated PDF must embed Audit Certificate ID");
+    assert.ok(pdfText.includes("%%EOF"), "Generated PDF must terminate cleanly with %%EOF");
+
+    // 4. Pure-Postgres Extended Endpoints (Notebooks, Workspaces, Sharing) live over HTTP
+    const nbCreate = await fetch(`${BASE_URL}/api/v1/notebook/saved`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${memberToken2}` },
+      body: JSON.stringify({
+        name: "Pure PG Audit Notebook",
+        cells: [{ id: "c1", language: "python", code: "print(2 + 2)" }],
+      }),
+    });
+    assert.equal(nbCreate.status, 201, `POST /api/v1/notebook/saved expected 201, got ${nbCreate.status}`);
+    const nbJson: any = await nbCreate.json();
+    const nbId = nbJson?.data?.notebook?.id || nbJson?.data?.id;
+    assert.ok(nbId?.startsWith("nb_"), "Saved notebook must return nb_ ID");
+
+    const nbDel = await fetch(`${BASE_URL}/api/v1/notebook/saved/${encodeURIComponent(nbId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(nbDel.status, 200);
+
+    const wsRes = await fetch(`${BASE_URL}/api/v1/organization/workspaces`, {
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(wsRes.status, 200, "GET /api/v1/organization/workspaces must succeed in Pure-Postgres mode");
+  });
+
+  // 31. Enterprise Connectors (Databricks, Redshift, MySQL, SQL Server, S3/GCS) SSRF & Read-Only SQL Defenses + /trust Route
+  await runTest("31. Databricks, Redshift, MySQL, SQL Server & S3/GCS connectors enforce SSRF + read-only SQL & /trust returns 200", async () => {
+    const authJsonHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${memberToken2}`,
+    };
+
+    // Databricks: private cloud metadata SSRF blocked (403) + DROP TABLE blocked (400)
+    const dbxSsrf = await fetch(`${BASE_URL}/api/v1/connectors/databricks/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "169.254.169.254",
+        warehouseId: "wh_12345678",
+        accessToken: "dapi_test_token_123456",
+        sql: "SELECT 1",
+      }),
+    });
+    assert.equal(dbxSsrf.status, 403, `Databricks metadata IP must return 403, got ${dbxSsrf.status}`);
+
+    const dbxWrite = await fetch(`${BASE_URL}/api/v1/connectors/databricks/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "adb-12345.azuredatabricks.net",
+        warehouseId: "wh_12345678",
+        accessToken: "dapi_test_token_123456",
+        sql: "DROP TABLE finance_ledger",
+      }),
+    });
+    assert.equal(dbxWrite.status, 400, "Databricks write SQL must return 400");
+
+    // Redshift: RFC-1918 IP blocked (403) + DELETE blocked (400)
+    const rsSsrf = await fetch(`${BASE_URL}/api/v1/connectors/redshift/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "10.0.0.12",
+        database: "dev",
+        username: "ro_user",
+        sql: "SELECT 1",
+      }),
+    });
+    assert.equal(rsSsrf.status, 403, `Redshift RFC-1918 IP must return 403, got ${rsSsrf.status}`);
+
+    const rsWrite = await fetch(`${BASE_URL}/api/v1/connectors/redshift/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "example.com",
+        database: "dev",
+        username: "ro_user",
+        sql: "DELETE FROM sales",
+      }),
+    });
+    assert.equal(rsWrite.status, 400, "Redshift write SQL must return 400");
+
+    // MySQL: loopback IP blocked (403) + UPDATE blocked (400)
+    const mySsrf = await fetch(`${BASE_URL}/api/v1/connectors/mysql/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "127.0.0.1",
+        database: "analytics",
+        username: "ro",
+        sql: "SELECT 1",
+      }),
+    });
+    assert.equal(mySsrf.status, 403, `MySQL loopback IP must return 403, got ${mySsrf.status}`);
+
+    const myWrite = await fetch(`${BASE_URL}/api/v1/connectors/mysql/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        host: "example.com",
+        database: "analytics",
+        username: "ro",
+        sql: "UPDATE transactions SET amount = 0",
+      }),
+    });
+    assert.equal(myWrite.status, 400, "MySQL write SQL must return 400");
+
+    // SQL Server: metadata IP blocked (403) + EXEC xp_cmdshell blocked (400)
+    const msSsrf = await fetch(`${BASE_URL}/api/v1/connectors/mssql/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        server: "169.254.169.254",
+        database: "erp",
+        username: "ro",
+        sql: "SELECT 1",
+      }),
+    });
+    assert.equal(msSsrf.status, 403, `SQL Server metadata IP must return 403, got ${msSsrf.status}`);
+
+    const msWrite = await fetch(`${BASE_URL}/api/v1/connectors/mssql/query`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        server: "example.com",
+        database: "erp",
+        username: "ro",
+        sql: "EXEC xp_cmdshell 'whoami'",
+      }),
+    });
+    assert.equal(msWrite.status, 400, "SQL Server xp_cmdshell must return 400");
+
+    // S3 / GCS Parquet Browser: custom private endpoint SSRF blocked (403)
+    const s3Ssrf = await fetch(`${BASE_URL}/api/v1/connectors/object-storage/list`, {
+      method: "POST",
+      headers: authJsonHeaders,
+      body: JSON.stringify({
+        provider: "s3",
+        bucket: "finance-lakehouse",
+        endpoint: "https://10.0.0.5",
+      }),
+    });
+    assert.equal(s3Ssrf.status, 403, `S3 custom private endpoint must return 403, got ${s3Ssrf.status}`);
+
+    // Public Security & Trust Center page route serves HTTP 200
+    const trustRes = await fetch(`${BASE_URL}/trust`);
+    assert.equal(trustRes.status, 200, `GET /trust must return 200, got ${trustRes.status}`);
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
   ServerStateStore.deleteLocalUser(testEmail2);
-  console.log("\n🎉 ALL 28 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO/C14N, S3 PARQUET, REPORTS, COMPLIANCE & BRIEFING TESTS PASSED!\n");
+  console.log("\n🎉 ALL 31 HTTP SECURITY, RBAC, AUDIT CERTIFICATES, STRIPE, SSO/C14N, SCIM 2.0, CONNECTORS, S3 PARQUET, LOCKS & BRIEFING TESTS PASSED!\n");
   process.exit(0);
 }
 

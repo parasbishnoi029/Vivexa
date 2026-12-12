@@ -2,6 +2,7 @@ import express from "express";
 import { PurePostgresStore } from "../services/purePostgresStore";
 import { executeScheduledBriefing } from "../services/scheduledBriefingService";
 import { validateExternalHttpsUrl } from "./sso";
+import { isValidCronExpression, isValidIanaTimezone } from "../services/cronSchedule";
 
 export const briefingsRouter = express.Router();
 
@@ -29,6 +30,31 @@ briefingsRouter.post("/", async (req, res) => {
   }
 
   const cadence = body.scheduleCadence === "daily" ? "daily" : body.scheduleCadence === "manual" ? "manual" : "weekly";
+
+  let cronExpression: string | null = null;
+  if (typeof body.cronExpression === "string" && body.cronExpression.trim()) {
+    const rawCron = body.cronExpression.trim();
+    if (!isValidCronExpression(rawCron)) {
+      return res.status(400).json({
+        success: false,
+        error: "cronExpression must be a valid 5-field cron expression (e.g. '0 8 * * 1').",
+      });
+    }
+    cronExpression = rawCron;
+  }
+
+  let timezone = "UTC";
+  if (typeof body.timezone === "string" && body.timezone.trim()) {
+    const rawTz = body.timezone.trim();
+    if (!isValidIanaTimezone(rawTz)) {
+      return res.status(400).json({
+        success: false,
+        error: "timezone must be a valid IANA timezone (e.g. 'America/New_York', 'UTC').",
+      });
+    }
+    timezone = rawTz;
+  }
+
   let webhookUrl: string | null = null;
   if (typeof body.webhookUrl === "string" && body.webhookUrl.trim()) {
     const check = validateExternalHttpsUrl(body.webhookUrl.trim());
@@ -58,6 +84,8 @@ briefingsRouter.post("/", async (req, res) => {
     connector_id: typeof body.connectorId === "string" ? body.connectorId.trim() : null,
     name,
     schedule_cadence: cadence,
+    cron_expression: cronExpression,
+    timezone,
     dataset_table: datasetTable.replace(/[^a-zA-Z0-9_]/g, ""),
     prompt: typeof body.prompt === "string" ? body.prompt.trim() : "",
     webhook_url: webhookUrl,

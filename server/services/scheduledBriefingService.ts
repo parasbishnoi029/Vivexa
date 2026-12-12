@@ -4,9 +4,9 @@ import { createAuditCertificate } from "./auditCertificateService";
 import { TwoStepOrchestratorService } from "./TwoStepOrchestratorService";
 import { assertSafeWebhookDestination } from "../routes/compliance";
 import { sendEmail } from "../emailService";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
+import { isBriefingDueWithCron } from "./cronSchedule";
+import { buildBriefingPdfBuffer } from "./briefingPdfGenerator";
+import { distributedRateLimiter } from "./distributedRateLimiter";
 
 function escapeHtmlEmail(input: string): string {
   return String(input || "")
@@ -22,12 +22,7 @@ function sanitizeHeaderLine(input: string): string {
 }
 
 export function isBriefingDue(briefing: ScheduledBriefingRecord, nowMs: number = Date.now()): boolean {
-  if (briefing.schedule_cadence === "manual") return false;
-  if (!briefing.last_run_at) return true;
-  const lastMs = Date.parse(briefing.last_run_at);
-  if (!Number.isFinite(lastMs)) return true;
-  const interval = briefing.schedule_cadence === "weekly" ? WEEK_MS : DAY_MS;
-  return nowMs - lastMs >= interval;
+  return isBriefingDueWithCron(briefing, nowMs);
 }
 
 export async function executeScheduledBriefing(
@@ -231,6 +226,7 @@ export async function executeScheduledBriefing(
   }
 
   let emailDelivered = false;
+  let pdfAttachmentFilename: string | null = null;
   if (briefing.recipient_email) {
     try {
       const safeSubject = sanitizeHeaderLine(`Board Briefing: ${briefing.name} [${cert.id}]`);
@@ -240,7 +236,23 @@ export async function executeScheduledBriefing(
         `<br><br><strong>Signed Audit Certificate:</strong> ${escapeHtmlEmail(cert.id)}`,
         `<br><strong>SHA-256 Digest:</strong> ${escapeHtmlEmail(cert.sha256_hash)}`,
         `<br><strong>Verification Path:</strong> ${escapeHtmlEmail(verifyPath)}`,
+        `<br><br><em>The signed PDF board memo is attached to this email.</em>`,
       ].join("");
+
+      const pdfBuffer = buildBriefingPdfBuffer({
+        title: briefing.name,
+        datasetTable: safeTable,
+        generatedAt: new Date().toISOString(),
+        pipelineUsed,
+        certificateId: cert.id,
+        sha256Hash: cert.sha256_hash,
+        verifyPath,
+        summary: finalSummary,
+        metrics,
+        insights,
+        recommendations,
+      });
+      pdfAttachmentFilename = `vivexa-board-briefing-${cert.id.replace(/[^a-zA-Z0-9_-]/g, "")}.pdf`;
 
       const emailRes = await sendEmail({
         recipient: briefing.recipient_email,
@@ -250,6 +262,13 @@ export async function executeScheduledBriefing(
           title: escapeHtmlEmail(briefing.name),
           message: safeMessageHtml,
         },
+        attachments: [
+          {
+            filename: pdfAttachmentFilename,
+            content: pdfBuffer,
+            contentType: "application/pdf",
+          },
+        ],
       });
       emailDelivered = Boolean(emailRes?.success);
     } catch {
@@ -272,6 +291,7 @@ export async function executeScheduledBriefing(
         pipelineUsed,
         webhookDelivered,
         emailDelivered,
+        pdfAttachmentFilename,
       },
     })) || briefing;
 
@@ -308,17 +328,27 @@ export async function executeScheduledBriefing(
 export async function runDueScheduledBriefings(nowMs: number = Date.now()): Promise<{
   checked: number;
   executed: string[];
+  skippedLocked: string[];
 }> {
   const all = await PurePostgresStore.listScheduledBriefings();
   const executed: string[] = [];
+  const skippedLocked: string[] = [];
   for (const b of all) {
     if (!isBriefingDue(b, nowMs)) continue;
+    const lockKey = `briefing:run:${b.id}`;
+    const lockToken = await distributedRateLimiter.acquireDistributedLock(lockKey, 120_000);
+    if (!lockToken) {
+      skippedLocked.push(b.id);
+      continue;
+    }
     try {
       await executeScheduledBriefing(b.id);
       executed.push(b.id);
     } catch {
       await PurePostgresStore.updateScheduledBriefing(b.id, { last_status: "failed" }).catch(() => {});
+    } finally {
+      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch(() => {});
     }
   }
-  return { checked: all.length, executed };
+  return { checked: all.length, executed, skippedLocked };
 }

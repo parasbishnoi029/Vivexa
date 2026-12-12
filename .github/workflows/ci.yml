@@ -40,8 +40,14 @@ jobs:
       - name: Dependency vulnerability check (npm audit --omit=dev)
         run: npm audit --omit=dev --audit-level=critical
 
-      - name: Validate Docker Compose configuration
-        run: docker compose config -q
+      - name: Validate Docker Compose configuration & PostgreSQL migration mounts
+        run: |
+          docker compose config -q
+          for m in 001_unified_postgres_state.sql 002_normalized_enterprise_tables.sql 003_pure_postgres_and_compliance.sql 004_pure_postgres_extended.sql; do
+            test -f "migrations/$m" || { echo "ERROR: Missing migrations/$m"; exit 1; }
+            grep -q "$m" docker-compose.yml || { echo "ERROR: $m not mounted in docker-compose.yml"; exit 1; }
+          done
+          echo "Verified: all 4 PostgreSQL migrations exist and are mounted in docker-compose.yml."
 
       - name: TypeScript typecheck (npm run lint)
         run: npm run lint
@@ -107,8 +113,9 @@ jobs:
           ADMIN_EMAILS=ci-admin@example.com
           EOF
 
-      - name: Build & boot full Docker Compose stack (Postgres, Redis, DuckDB worker, App)
+      - name: Cold-boot Docker Compose stack from empty volume & verify all 4 SQL migrations
         run: |
+          docker compose down -v --remove-orphans || true
           docker compose up -d --build postgres redis scientific-worker app
           trap 'docker compose logs --tail=80 || true; docker compose down -v || true' EXIT
 
@@ -123,6 +130,13 @@ jobs:
             fi
             sleep 2
           done
+
+          # Verify migrations 001-004 initialized cleanly inside PostgreSQL from empty volume
+          docker compose exec -T postgres psql -U vivexa -d vivexa -c "\dt" | grep -q "vivexa_compliance_settings"
+          docker compose exec -T postgres psql -U vivexa -d vivexa -c "\dt" | grep -q "vivexa_scheduled_briefings"
+          docker compose exec -T postgres psql -U vivexa -d vivexa -c "\dt" | grep -q "vivexa_distributed_locks"
+          docker compose exec -T postgres psql -U vivexa -d vivexa -c "\dt" | grep -q "vivexa_notebooks"
+          echo "Verified: cold-boot PostgreSQL initialized all 4 migration schemas."
 
           curl -sf http://127.0.0.1:3000/api/v1/health | grep -q '"status"'
           docker compose down -v

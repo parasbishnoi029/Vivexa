@@ -60,6 +60,8 @@ export interface ScheduledBriefingRecord {
   connector_id?: string | null;
   name: string;
   schedule_cadence: "manual" | "daily" | "weekly";
+  cron_expression?: string | null;
+  timezone: string;
   dataset_table: string;
   prompt: string;
   webhook_url?: string | null;
@@ -188,6 +190,8 @@ function mapBriefingRow(row: any): ScheduledBriefingRecord {
     connector_id: row.connector_id || null,
     name: row.name,
     schedule_cadence: (row.schedule_cadence || "weekly") as "manual" | "daily" | "weekly",
+    cron_expression: row.cron_expression || null,
+    timezone: row.timezone || "UTC",
     dataset_table: row.dataset_table,
     prompt: row.prompt || "",
     webhook_url: row.webhook_url || null,
@@ -755,6 +759,8 @@ export const PurePostgresStore = {
     connector_id?: string | null;
     name: string;
     schedule_cadence: "manual" | "daily" | "weekly";
+    cron_expression?: string | null;
+    timezone?: string;
     dataset_table: string;
     prompt?: string;
     webhook_url?: string | null;
@@ -767,6 +773,8 @@ export const PurePostgresStore = {
       connector_id: input.connector_id || null,
       name: input.name.trim().slice(0, 140),
       schedule_cadence: input.schedule_cadence,
+      cron_expression: input.cron_expression ? input.cron_expression.trim().slice(0, 80) : null,
+      timezone: (input.timezone || "UTC").trim().slice(0, 80),
       dataset_table: input.dataset_table.trim().slice(0, 120),
       prompt: (input.prompt || "").slice(0, 2000),
       webhook_url: input.webhook_url || null,
@@ -783,14 +791,16 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `INSERT INTO vivexa_scheduled_briefings
-         (id, user_id, connector_id, name, schedule_cadence, dataset_table, prompt, webhook_url, recipient_email, last_status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12::timestamptz)`,
+         (id, user_id, connector_id, name, schedule_cadence, cron_expression, timezone, dataset_table, prompt, webhook_url, recipient_email, last_status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz, $14::timestamptz)`,
         [
           record.id,
           record.user_id,
           record.connector_id,
           record.name,
           record.schedule_cadence,
+          record.cron_expression,
+          record.timezone,
           record.dataset_table,
           record.prompt,
           record.webhook_url,
@@ -819,14 +829,16 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `UPDATE vivexa_scheduled_briefings
-         SET name = $2, schedule_cadence = $3, dataset_table = $4, prompt = $5, webhook_url = $6,
-             recipient_email = $7, last_run_at = $8::timestamptz, last_certificate_id = $9, last_summary = $10,
-             last_status = $11, last_payload = $12::jsonb, updated_at = $13::timestamptz
+         SET name = $2, schedule_cadence = $3, cron_expression = $4, timezone = $5, dataset_table = $6, prompt = $7, webhook_url = $8,
+             recipient_email = $9, last_run_at = $10::timestamptz, last_certificate_id = $11, last_summary = $12,
+             last_status = $13, last_payload = $14::jsonb, updated_at = $15::timestamptz
          WHERE id = $1`,
         [
           id,
           updated.name,
           updated.schedule_cadence,
+          updated.cron_expression || null,
+          updated.timezone || "UTC",
           updated.dataset_table,
           updated.prompt,
           updated.webhook_url || null,

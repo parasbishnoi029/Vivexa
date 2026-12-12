@@ -1,4 +1,6 @@
+import crypto from "crypto";
 import Redis from "ioredis";
+import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
 
 export interface RateWindowCheckResult {
   allowed: boolean;
@@ -29,6 +31,7 @@ class DistributedRateLimiterImpl {
   private redisReady = false;
   private initAttempted = false;
   private localCounters = new Map<string, LocalCounter>();
+  private localLocks = new Map<string, { token: string; expiresAt: number }>();
 
   private ensureRedis(): Redis | null {
     const redisUrl = (process.env.REDIS_URL || "").trim();
@@ -245,6 +248,98 @@ class DistributedRateLimiterImpl {
       }
     }
     return null;
+  }
+
+  /**
+   * Acquires a multi-replica distributed lease lock (`Redis SET NX PX` -> PostgreSQL
+   * atomic `vivexa_distributed_locks` upsert -> single-process Map fallback).
+   * Returns a unique ownership token if acquired, or `null` if another replica holds the lock.
+   */
+  public async acquireDistributedLock(lockKey: string, ttlMs: number = 60_000): Promise<string | null> {
+    const safeKey = `vivexa:lock:${lockKey.replace(/[^a-zA-Z0-9:_-]/g, "").slice(0, 120)}`;
+    const safeTtl = Math.max(1000, Math.min(3_600_000, Math.floor(ttlMs)));
+    const token = crypto.randomBytes(16).toString("hex");
+
+    const redis = this.ensureRedis();
+    if (redis && this.redisReady) {
+      try {
+        const res = await redis.set(safeKey, token, "PX", safeTtl, "NX");
+        return res === "OK" ? token : null;
+      } catch {
+        this.redisReady = false;
+      }
+    }
+
+    if (isPostgresConfigured()) {
+      try {
+        const expiresAtIso = new Date(Date.now() + safeTtl).toISOString();
+        const res = await pgQuery<{ owner_token: string }>(
+          `INSERT INTO vivexa_distributed_locks (lock_key, owner_token, expires_at)
+           VALUES ($1, $2, $3::timestamptz)
+           ON CONFLICT (lock_key) DO UPDATE
+             SET owner_token = EXCLUDED.owner_token,
+                 expires_at = EXCLUDED.expires_at
+           WHERE vivexa_distributed_locks.expires_at < NOW()
+           RETURNING owner_token`,
+          [safeKey, token, expiresAtIso]
+        );
+        if (res && res.rows.length > 0 && res.rows[0].owner_token === token) {
+          return token;
+        }
+        if (res) {
+          return null;
+        }
+      } catch {
+        // Fall through to local lock if table not yet bootstrapped
+      }
+    }
+
+    const now = Date.now();
+    const existing = this.localLocks.get(safeKey);
+    if (existing && existing.expiresAt > now) {
+      return null;
+    }
+    this.localLocks.set(safeKey, { token, expiresAt: now + safeTtl });
+    return token;
+  }
+
+  public async releaseDistributedLock(lockKey: string, token: string): Promise<boolean> {
+    if (!token) return false;
+    const safeKey = `vivexa:lock:${lockKey.replace(/[^a-zA-Z0-9:_-]/g, "").slice(0, 120)}`;
+
+    const redis = this.ensureRedis();
+    if (redis && this.redisReady) {
+      try {
+        const released = (await redis.eval(
+          `if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end`,
+          1,
+          safeKey,
+          token
+        )) as number;
+        return Number(released) === 1;
+      } catch {
+        this.redisReady = false;
+      }
+    }
+
+    if (isPostgresConfigured()) {
+      try {
+        const res = await pgQuery(
+          `DELETE FROM vivexa_distributed_locks WHERE lock_key = $1 AND owner_token = $2`,
+          [safeKey, token]
+        );
+        if (res) return (res.rowCount || 0) > 0;
+      } catch {
+        // fall through
+      }
+    }
+
+    const existing = this.localLocks.get(safeKey);
+    if (existing && existing.token === token) {
+      this.localLocks.delete(safeKey);
+      return true;
+    }
+    return false;
   }
 }
 

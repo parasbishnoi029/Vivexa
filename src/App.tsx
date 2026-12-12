@@ -47,6 +47,7 @@ const FoundersPage = lazyWithRetry(() => import("./pages/public/FoundersPage"));
 const ResourcesPage = lazyWithRetry(() => import("./pages/public/ResourcesPage"));
 const PricingPage = lazyWithRetry(() => import("./pages/public/PricingPage"));
 const BookDemoPage = lazyWithRetry(() => import("./pages/public/BookDemoPage"));
+const TrustCenterPage = lazyWithRetry(() => import("./pages/TrustCenter"));
 const TermsPage = lazyWithRetry(() => import("./pages/public/TermsPage"));
 const PrivacyPage = lazyWithRetry(() => import("./pages/public/PrivacyPage"));
 
@@ -224,6 +225,14 @@ const router = createBrowserRouter([
       {
         path: "/book-demo",
         element: <Suspense fallback={<PageLoader />}><BookDemoPage /></Suspense>,
+      },
+      {
+        path: "/trust",
+        element: <Suspense fallback={<PageLoader />}><TrustCenterPage /></Suspense>,
+      },
+      {
+        path: "/security",
+        element: <Navigate to="/trust" replace />,
       },
       {
         path: "/terms",

@@ -167,7 +167,8 @@ export function WorkspaceDesktopSidebar({
           </div>
         ) : (
           filteredNavSections.map((section) => {
-            const isCollapsed = !sidebarFilter && !!collapsedSections[section.id];
+            const isCoreSpine = section.id === "core";
+            const isCollapsed = !isCoreSpine && !sidebarFilter && !!collapsedSections[section.id];
             const hasActiveItem = section.items.some(
               (item) =>
                 item.to === location.pathname ||
@@ -175,21 +176,35 @@ export function WorkspaceDesktopSidebar({
             );
 
             return (
-              <div key={section.id}>
-                <button
-                  type="button"
-                  onClick={() => toggleSection(section.id)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                    hasActiveItem ? "text-zinc-300" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-                >
-                  <span>{section.title}</span>
-                  <ChevronDown
-                    className={`h-3 w-3 text-zinc-600 transition-transform duration-150 ${
-                      isCollapsed ? "-rotate-90" : ""
+              <div
+                key={section.id}
+                className={
+                  isCoreSpine
+                    ? "rounded-xl border border-zinc-800/80 bg-[#09090b]/80 p-1.5"
+                    : ""
+                }
+              >
+                {isCoreSpine ? (
+                  <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-zinc-300">
+                    <span>{section.title}</span>
+                    <span className="font-mono text-[10px] text-emerald-400/90">4 Steps</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.id)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      hasActiveItem ? "text-zinc-300" : "text-zinc-500 hover:text-zinc-300"
                     }`}
-                  />
-                </button>
+                  >
+                    <span>{section.title}</span>
+                    <ChevronDown
+                      className={`h-3 w-3 text-zinc-600 transition-transform duration-150 ${
+                        isCollapsed ? "-rotate-90" : ""
+                      }`}
+                    />
+                  </button>
+                )}
 
                 {!isCollapsed && (
                   <nav className="space-y-0.5 mt-1">

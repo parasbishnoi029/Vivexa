@@ -1,5 +1,8 @@
 import { ServerStateStore, StoredDataConnector } from "./ServerStateStore";
 import { backgroundWorkerQueue, BackgroundJob } from "./backgroundWorker";
+import { distributedRateLimiter } from "./distributedRateLimiter";
+import { PurePostgresStore } from "./purePostgresStore";
+import { executeScheduledBriefing, isBriefingDue } from "./scheduledBriefingService";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -17,9 +20,31 @@ type SyncExecutor = (
 }>;
 
 let registeredSyncExecutor: SyncExecutor | null = null;
+let briefingHandlerRegistered = false;
 let schedulerInterval: ReturnType<typeof setInterval> | null = null;
 let lastSweepAt: string | null = null;
 let totalScheduledRuns = 0;
+
+function ensureBriefingWorkerRegistered(): void {
+  if (briefingHandlerRegistered) return;
+  briefingHandlerRegistered = true;
+  backgroundWorkerQueue.registerJobHandler("SCHEDULED_BRIEFING", async (job: BackgroundJob) => {
+    const briefingId = String(job.payload?.briefingId || "");
+    if (!briefingId) {
+      throw new Error("SCHEDULED_BRIEFING job missing briefingId.");
+    }
+    const lockKey = `briefing:run:${briefingId}`;
+    const lockToken = await distributedRateLimiter.acquireDistributedLock(lockKey, 120_000);
+    if (!lockToken) {
+      return { skipped: true, reason: "already_locked_by_another_replica", briefingId };
+    }
+    try {
+      return await executeScheduledBriefing(briefingId);
+    } finally {
+      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch(() => {});
+    }
+  });
+}
 
 export function registerConnectorSyncExecutor(executor: SyncExecutor): void {
   registeredSyncExecutor = executor;
@@ -33,6 +58,7 @@ export function registerConnectorSyncExecutor(executor: SyncExecutor): void {
     }
     return registeredSyncExecutor(String(userId), String(connectorId), tenantId ? String(tenantId) : undefined);
   });
+  ensureBriefingWorkerRegistered();
 }
 
 export function isConnectorDueForSync(connector: StoredDataConnector, nowMs: number = Date.now()): boolean {
@@ -96,17 +122,77 @@ export function runDueConnectorSyncs(nowMs: number = Date.now()): {
   };
 }
 
+/**
+ * Enqueues all due scheduled briefings into the PostgreSQL `FOR UPDATE SKIP LOCKED`
+ * background worker queue under a distributed sweep lock so multi-replica deployments
+ * never double-send CFO emails or Slack posts.
+ */
+export async function enqueueDueScheduledBriefings(nowMs: number = Date.now()): Promise<{
+  checked: number;
+  enqueued: string[];
+  skippedInFlight: string[];
+}> {
+  ensureBriefingWorkerRegistered();
+  const allBriefings = await PurePostgresStore.listScheduledBriefings();
+  const activeJobs = backgroundWorkerQueue
+    .getAllJobs()
+    .filter((j) => j.type === "SCHEDULED_BRIEFING" && (j.status === "PENDING" || j.status === "RUNNING"));
+  const inFlightBriefingIds = new Set(activeJobs.map((j) => String(j.payload?.briefingId || "")));
+
+  const enqueued: string[] = [];
+  const skippedInFlight: string[] = [];
+
+  for (const b of allBriefings) {
+    if (!isBriefingDue(b, nowMs)) continue;
+    if (inFlightBriefingIds.has(b.id)) {
+      skippedInFlight.push(b.id);
+      continue;
+    }
+    backgroundWorkerQueue.enqueue(
+      "SCHEDULED_BRIEFING",
+      {
+        briefingId: b.id,
+        userId: b.user_id,
+        name: b.name,
+        datasetTable: b.dataset_table,
+      },
+      120_000
+    );
+    enqueued.push(b.id);
+  }
+
+  return { checked: allBriefings.length, enqueued, skippedInFlight };
+}
+
+export async function runLockedSchedulerSweep(nowMs: number = Date.now()): Promise<{
+  acquiredLock: boolean;
+  connectorsEnqueued: number;
+  briefingsEnqueued: number;
+}> {
+  const lockToken = await distributedRateLimiter.acquireDistributedLock("scheduler:sweep", 240_000);
+  if (!lockToken) {
+    return { acquiredLock: false, connectorsEnqueued: 0, briefingsEnqueued: 0 };
+  }
+  try {
+    const connRes = runDueConnectorSyncs(nowMs);
+    const briefRes = await enqueueDueScheduledBriefings(nowMs);
+    return {
+      acquiredLock: true,
+      connectorsEnqueued: connRes.enqueued.length,
+      briefingsEnqueued: briefRes.enqueued.length,
+    };
+  } finally {
+    await distributedRateLimiter.releaseDistributedLock("scheduler:sweep", lockToken).catch(() => {});
+  }
+}
+
 export function startConnectorScheduler(intervalMs: number = 5 * 60 * 1000): void {
   if (schedulerInterval) return;
+  ensureBriefingWorkerRegistered();
   schedulerInterval = setInterval(() => {
-    try {
-      runDueConnectorSyncs();
-      import("./scheduledBriefingService")
-        .then((mod) => mod.runDueScheduledBriefings())
-        .catch(() => {});
-    } catch (err: any) {
-      console.warn("[ConnectorScheduler] Sweep warning:", err?.message || err);
-    }
+    runLockedSchedulerSweep().catch((err: any) => {
+      console.warn("[ConnectorScheduler] Locked sweep warning:", err?.message || err);
+    });
   }, intervalMs);
   // Allow Node processes (tests, CLI) to exit cleanly without waiting for the timer
   if (typeof schedulerInterval.unref === "function") {
@@ -121,5 +207,6 @@ export function getConnectorSchedulerStatus() {
     scheduledConnectorsCount: scheduled.length,
     lastSweepAt,
     totalScheduledRuns,
+    distributedLocking: true,
   };
 }

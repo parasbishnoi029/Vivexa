@@ -5,10 +5,71 @@ import net from "net";
 import { PurePostgresStore, AuditLogEntry } from "../services/purePostgresStore";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { isUserAdmin } from "../utils/rbac";
+import { requireAuth } from "../middleware/authMiddleware";
 import { encryptConnectorSecret, decryptConnectorSecret } from "../utils/secretVault";
 import { isBlockedIpLiteral, validateExternalHttpsUrl } from "./sso";
 
 export const complianceRouter = express.Router();
+export const scimRouter = express.Router();
+scimRouter.use(express.json({ limit: "1mb", type: ["application/json", "application/scim+json", "application/*+json"] }));
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function scimAuthMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const authHeader = String(req.headers.authorization || "").trim();
+  const bearerToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+
+  if (bearerToken.startsWith("vx_scim_")) {
+    const settings = await PurePostgresStore.getComplianceSettings("default_org");
+    if (!settings.scim_enabled) {
+      return res.status(403).json({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        detail: "SCIM 2.0 provisioning is currently disabled for this organization.",
+        status: "403",
+      });
+    }
+    if (!settings.encrypted_scim_token) {
+      return res.status(401).json({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        detail: "No SCIM 2.0 bearer token is provisioned.",
+        status: "401",
+      });
+    }
+    const dec = decryptConnectorSecret<{ token?: string }>(settings.encrypted_scim_token);
+    if (!dec?.token || !timingSafeStringEqual(bearerToken, dec.token)) {
+      return res.status(401).json({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        detail: "Invalid SCIM 2.0 bearer token.",
+        status: "401",
+      });
+    }
+    (req as any).user = {
+      id: "scim_idp_provisioner",
+      email: "scim@idp.enterprise",
+      role: "Admin",
+      isScimProvisioner: true,
+    };
+    return next();
+  }
+
+  // Fallback for authenticated Workspace Admins managing SCIM from UI/API
+  return requireAuth(req, res, () => {
+    const user = (req as any).user;
+    if (!isUserAdmin(user)) {
+      return res.status(403).json({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        detail: "Admin privilege or valid SCIM 2.0 bearer token required.",
+        status: "403",
+      });
+    }
+    return next();
+  });
+}
 
 export function escapeCsvCellSafe(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -343,17 +404,36 @@ complianceRouter.post("/retention/enforce", requireAdminMiddleware, async (req, 
 });
 
 // ── SCIM 2.0 User Provisioning (/api/v1/compliance/scim/v2/Users) ────────────
-complianceRouter.get("/scim/v2/Users", requireAdminMiddleware, async (_req, res) => {
-  await ServerStateStore.ensureHydrated();
-  const users = Object.values(ServerStateStore.getLocalUsers() || {}).map((u: any) => ({
+// Mounted on scimRouter BEFORE global requireAuth so Okta / Microsoft Entra can authenticate
+// directly via `Authorization: Bearer vx_scim_...` (timing-safe verified) when scim_enabled=true.
+scimRouter.use(scimAuthMiddleware);
+
+const ALLOWED_SCIM_ROLES = new Set(["Admin", "Manager", "Data Scientist", "Analyst", "Member", "Viewer", "Guest"]);
+
+function formatScimUser(u: any) {
+  const ov = ServerStateStore.getEffectiveUserOverride(u.id, u.email);
+  return {
     schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
     id: u.id,
     userName: u.email,
     name: { givenName: u.firstName || "", familyName: u.lastName || "" },
-    active: ServerStateStore.getEffectiveUserOverride(u.id, u.email)?.status !== "suspended",
+    active: ov?.status !== "suspended",
     emails: [{ value: u.email, primary: true }],
-    roles: [{ value: ServerStateStore.getEffectiveUserOverride(u.id, u.email)?.role || u.role || "Member" }],
-  }));
+    roles: [{ value: ov?.role || u.role || "Member" }],
+  };
+}
+
+scimRouter.get("/Users", async (req, res) => {
+  await ServerStateStore.ensureHydrated();
+  let users = Object.values(ServerStateStore.getLocalUsers() || {}).map(formatScimUser);
+
+  // Support standard Okta/Entra SCIM filter: filter=userName eq "alice@acme.com"
+  const rawFilter = typeof req.query.filter === "string" ? req.query.filter.trim() : "";
+  const eqMatch = rawFilter.match(/^userName\s+eq\s+"([^"]+)"$/i);
+  if (eqMatch) {
+    const targetEmail = eqMatch[1].trim().toLowerCase();
+    users = users.filter((u) => u.userName.toLowerCase() === targetEmail);
+  }
 
   return res.json({
     schemas: ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
@@ -364,7 +444,21 @@ complianceRouter.get("/scim/v2/Users", requireAdminMiddleware, async (_req, res)
   });
 });
 
-complianceRouter.post("/scim/v2/Users", requireAdminMiddleware, async (req, res) => {
+scimRouter.get("/Users/:id", async (req, res) => {
+  await ServerStateStore.ensureHydrated();
+  const targetId = String(req.params.id || "").trim();
+  const match = Object.values(ServerStateStore.getLocalUsers() || {}).find((u: any) => u?.id === targetId);
+  if (!match) {
+    return res.status(404).json({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+      detail: "SCIM user not found.",
+      status: "404",
+    });
+  }
+  return res.json(formatScimUser(match));
+});
+
+scimRouter.post("/Users", async (req, res) => {
   const actor = (req as any).user;
   const body = req.body || {};
   const email = String(body.userName || body.emails?.[0]?.value || "")
@@ -381,8 +475,7 @@ complianceRouter.post("/scim/v2/Users", requireAdminMiddleware, async (req, res)
   const firstName = String(body.name?.givenName || email.split("@")[0]).slice(0, 80);
   const lastName = String(body.name?.familyName || "").slice(0, 80);
   const requestedRole = String(body.roles?.[0]?.value || "Member");
-  const allowedScimRoles = new Set(["Admin", "Manager", "Data Scientist", "Analyst", "Member", "Viewer", "Guest"]);
-  const role = allowedScimRoles.has(requestedRole) ? requestedRole : "Member";
+  const role = ALLOWED_SCIM_ROLES.has(requestedRole) ? requestedRole : "Member";
   const active = body.active !== false;
 
   const existing = ServerStateStore.getLocalUsers()?.[email];
@@ -415,18 +508,118 @@ complianceRouter.post("/scim/v2/Users", requireAdminMiddleware, async (req, res)
     metadata: { email, role, active },
   });
 
-  return res.status(201).json({
-    schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-    id: userId,
-    userName: email,
-    name: { givenName: firstName, familyName: lastName },
-    active,
-    emails: [{ value: email, primary: true }],
-    roles: [{ value: role }],
-  });
+  return res.status(201).json(formatScimUser(record));
 });
 
-complianceRouter.delete("/scim/v2/Users/:id", requireAdminMiddleware, async (req, res) => {
+// PUT /Users/:id — Full SCIM 2.0 user replacement (Okta / Entra profile sync)
+scimRouter.put("/Users/:id", async (req, res) => {
+  await ServerStateStore.ensureHydrated();
+  const actor = (req as any).user;
+  const targetId = String(req.params.id || "").trim();
+  const match = Object.values(ServerStateStore.getLocalUsers() || {}).find((u: any) => u?.id === targetId) as any;
+  if (!match) {
+    return res.status(404).json({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+      detail: "SCIM user not found.",
+      status: "404",
+    });
+  }
+
+  const body = req.body || {};
+  const firstName = String(body.name?.givenName ?? match.firstName ?? "").slice(0, 80);
+  const lastName = String(body.name?.familyName ?? match.lastName ?? "").slice(0, 80);
+  const requestedRole = String(body.roles?.[0]?.value || match.role || "Member");
+  const role = ALLOWED_SCIM_ROLES.has(requestedRole) ? requestedRole : "Member";
+  const active = body.active !== false;
+
+  const updated = { ...match, firstName, lastName, role };
+  ServerStateStore.upsertLocalUser(match.email, updated);
+  ServerStateStore.upsertUserOverride(targetId, {
+    email: match.email,
+    full_name: `${firstName} ${lastName}`.trim(),
+    role,
+    status: active ? "active" : "suspended",
+  });
+
+  await PurePostgresStore.appendAuditLog({
+    user_id: actor.id,
+    user_email: actor.email,
+    action: "SCIM_USER_REPLACED",
+    resource_type: "user",
+    resource_id: targetId,
+    metadata: { email: match.email, role, active },
+  });
+
+  return res.json(formatScimUser(updated));
+});
+
+// PATCH /Users/:id — RFC 7644 SCIM PatchOp (required by Okta & Microsoft Entra for deactivation)
+scimRouter.patch("/Users/:id", async (req, res) => {
+  await ServerStateStore.ensureHydrated();
+  const actor = (req as any).user;
+  const targetId = String(req.params.id || "").trim();
+  const match = Object.values(ServerStateStore.getLocalUsers() || {}).find((u: any) => u?.id === targetId) as any;
+  if (!match) {
+    return res.status(404).json({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+      detail: "SCIM user not found.",
+      status: "404",
+    });
+  }
+
+  const existingOverride = ServerStateStore.getEffectiveUserOverride(targetId, match.email);
+  let active = existingOverride?.status !== "suspended";
+  let firstName = String(match.firstName || "");
+  let lastName = String(match.lastName || "");
+  let role = String(existingOverride?.role || match.role || "Member");
+
+  const ops = Array.isArray(req.body?.Operations) ? req.body.Operations : [];
+  for (const op of ops) {
+    const path = String(op?.path || "").toLowerCase();
+    const val = op?.value;
+
+    if (!path && val && typeof val === "object") {
+      if (typeof val.active === "boolean") active = val.active;
+      if (typeof val.active === "string") active = val.active.toLowerCase() !== "false";
+      if (val.name?.givenName) firstName = String(val.name.givenName).slice(0, 80);
+      if (val.name?.familyName) lastName = String(val.name.familyName).slice(0, 80);
+      if (Array.isArray(val.roles) && val.roles[0]?.value && ALLOWED_SCIM_ROLES.has(String(val.roles[0].value))) {
+        role = String(val.roles[0].value);
+      }
+    } else if (path === "active") {
+      active = typeof val === "boolean" ? val : String(val).toLowerCase() !== "false";
+    } else if (path === "name.givenname") {
+      firstName = String(val || "").slice(0, 80);
+    } else if (path === "name.familyname") {
+      lastName = String(val || "").slice(0, 80);
+    } else if (path === "roles") {
+      const candidate = Array.isArray(val) ? String(val[0]?.value || val[0] || "") : String(val || "");
+      if (ALLOWED_SCIM_ROLES.has(candidate)) role = candidate;
+    }
+  }
+
+  const updated = { ...match, firstName, lastName, role };
+  ServerStateStore.upsertLocalUser(match.email, updated);
+  ServerStateStore.upsertUserOverride(targetId, {
+    email: match.email,
+    full_name: `${firstName} ${lastName}`.trim(),
+    role,
+    status: active ? "active" : "suspended",
+  });
+
+  await PurePostgresStore.appendAuditLog({
+    user_id: actor.id,
+    user_email: actor.email,
+    action: active ? "SCIM_USER_PATCHED" : "SCIM_USER_DEACTIVATED",
+    resource_type: "user",
+    resource_id: targetId,
+    metadata: { email: match.email, role, active },
+  });
+
+  return res.json(formatScimUser(updated));
+});
+
+scimRouter.delete("/Users/:id", async (req, res) => {
   const actor = (req as any).user;
   const targetId = String(req.params.id || "").trim();
   const users = ServerStateStore.getLocalUsers() || {};

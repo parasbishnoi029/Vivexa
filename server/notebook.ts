@@ -7,6 +7,9 @@ import { enforceAiQuotaMiddleware } from "./limits";
 import { SandboxExecutionEngine } from "./services/SandboxExecutionEngine";
 import { E2BExecutionConnector } from "./services/E2BExecutionConnector";
 import { isUserAdmin } from "./utils/rbac";
+import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
+import { PurePostgresExtendedStore } from "./services/purePostgresExtendedStore";
+import { arrowFlightEngine } from "./services/arrowFlightEngine";
 
 const Type = {
   OBJECT: "object",
@@ -46,15 +49,21 @@ notebookRouter.post('/run', async (req, res) => {
     let datasetPath = "";
     let datasetName = "active_dataset.csv";
 
-    // 1. Fetch dataset if ID provided
+    // 1. Fetch dataset if ID provided (Pure-Postgres or Supabase)
     if (datasetId) {
-      const { data: ds, error: dsError } = await supabase
-        .from('datasets')
-        .select('*')
-        .eq('id', datasetId)
-        .maybeSingle();
+      let ds: any = null;
+      if (shouldUsePurePostgresMode(user.id)) {
+        ds = await PurePostgresStore.getDataset(datasetId);
+      } else {
+        const { data, error: dsError } = await supabase
+          .from('datasets')
+          .select('*')
+          .eq('id', datasetId)
+          .maybeSingle();
+        if (!dsError) ds = data;
+      }
 
-      if (dsError || !ds) {
+      if (!ds) {
         return res.status(404).json(successResponse(null, { error: 'Requested dataset was not found.' }));
       }
 
@@ -63,7 +72,7 @@ notebookRouter.post('/run', async (req, res) => {
       const isAdmin = isUserAdmin(user);
       let hasAccess = isOwner || isAdmin || ds.is_public;
 
-      if (!hasAccess && ds.workspace_id) {
+      if (!hasAccess && ds.workspace_id && !shouldUsePurePostgresMode(user.id)) {
         const adminClient = getAdminClient();
         const { data: membership } = await adminClient
           .from('workspace_members')
@@ -79,21 +88,40 @@ notebookRouter.post('/run', async (req, res) => {
         return res.status(403).json(successResponse(null, { error: 'Access Denied: You do not have permission to execute operations on this dataset.' }));
       }
 
-      if (ds.storage_path) {
-        datasetName = ds.name || "active_dataset.csv";
-        const tempDir = path.resolve(process.cwd(), 'temp_data');
-        if (!fs.existsSync(tempDir)) {
-          fs.mkdirSync(tempDir, { recursive: true });
-        }
-        const safeDatasetId = path.basename(String(datasetId || 'ds')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'ds';
-        const safeDatasetName = path.basename(String(datasetName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'active_dataset.csv';
-        const resolvedDatasetPath = path.resolve(tempDir, `${safeDatasetId}_${safeDatasetName}`);
-        if (!resolvedDatasetPath.startsWith(tempDir + path.sep)) {
-          return res.status(400).json(successResponse(null, { error: 'Invalid dataset file path.' }));
-        }
-        datasetPath = resolvedDatasetPath;
+      datasetName = ds.name || "active_dataset.csv";
+      const tempDir = path.resolve(process.cwd(), 'temp_data');
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, { recursive: true });
+      }
+      const safeDatasetId = path.basename(String(datasetId || 'ds')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'ds';
+      const safeDatasetName = path.basename(String(datasetName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'active_dataset.csv';
+      const resolvedDatasetPath = path.resolve(tempDir, `${safeDatasetId}_${safeDatasetName.endsWith('.csv') ? safeDatasetName : `${safeDatasetName}.csv`}`);
+      if (!resolvedDatasetPath.startsWith(tempDir + path.sep)) {
+        return res.status(400).json(successResponse(null, { error: 'Invalid dataset file path.' }));
+      }
+      datasetPath = resolvedDatasetPath;
 
-        if (!fs.existsSync(datasetPath)) {
+      if (!fs.existsSync(datasetPath)) {
+        if (shouldUsePurePostgresMode(user.id)) {
+          let rows: Record<string, any>[] = Array.isArray(ds.sample_rows_json) ? ds.sample_rows_json : [];
+          if (rows.length === 0) {
+            const safeTbl = String(ds.id).replace(/[^a-zA-Z0-9_]/g, "_");
+            try {
+              const qRes = await arrowFlightEngine.executeQuery(`SELECT * FROM "${safeTbl}" LIMIT 5000`, user.id);
+              if (Array.isArray(qRes.rows) && qRes.rows.length > 0) rows = qRes.rows;
+            } catch {
+              // ignore if table not registered
+            }
+          }
+          if (rows.length > 0) {
+            const headers = Object.keys(rows[0]);
+            const csvLines = [
+              headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(","),
+              ...rows.map((r) => headers.map((h) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`).join(",")),
+            ];
+            fs.writeFileSync(datasetPath, csvLines.join("\n"), "utf8");
+          }
+        } else if (ds.storage_path) {
           const { data: fileData, error: downloadError } = await supabase.storage
             .from('datasets')
             .download(ds.storage_path);
@@ -176,6 +204,42 @@ notebookRouter.post('/run', async (req, res) => {
 // GET /api/v1/notebook/e2b/status - Returns active E2B MicroVM Fleet and runtime isolation metrics
 notebookRouter.get('/e2b/status', (req, res) => {
   res.json(successResponse(E2BExecutionConnector.getPodFleetStatus()));
+});
+
+// Pure-Postgres Saved Notebooks CRUD
+notebookRouter.get('/saved', async (req, res) => {
+  const user = (req as any).user;
+  if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const notebooks = await PurePostgresExtendedStore.listNotebooks(user.id);
+  return res.json(successResponse({ notebooks }));
+});
+
+notebookRouter.post('/saved', async (req, res) => {
+  const user = (req as any).user;
+  if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : 'Untitled Notebook';
+  const cells = Array.isArray(req.body?.cells) ? req.body.cells : [];
+  try {
+    const notebook = await PurePostgresExtendedStore.saveNotebook({
+      id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+      user_id: user.id,
+      dataset_id: typeof req.body?.datasetId === 'string' ? req.body.datasetId : null,
+      title,
+      cells_json: cells,
+      metadata: req.body?.metadata && typeof req.body.metadata === 'object' ? req.body.metadata : {},
+    });
+    return res.status(201).json(successResponse({ notebook }));
+  } catch (err: any) {
+    return res.status(403).json({ success: false, error: err?.message || 'Could not save notebook.' });
+  }
+});
+
+notebookRouter.delete('/saved/:id', async (req, res) => {
+  const user = (req as any).user;
+  if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const deleted = await PurePostgresExtendedStore.deleteNotebook(req.params.id, user.id);
+  if (!deleted) return res.status(404).json({ success: false, error: 'Notebook not found.' });
+  return res.json(successResponse({ deleted: true }));
 });
 
 // POST /api/v1/notebook/install - Install custom pip package safely via sandbox execution engine

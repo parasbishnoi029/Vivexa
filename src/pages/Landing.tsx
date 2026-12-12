@@ -10,8 +10,8 @@ const CAPABILITIES = [
     index: "01",
     title: "Data Cleaning & Read-Only Connectors",
     description:
-      "Upload CSV, TSV, Excel (.xlsx via ExcelJS), or JSON—or pull up to 100,000 rows per sync via read-only SELECT queries from PostgreSQL, Google Sheets, Snowflake, and BigQuery. Clean missing values, duplicates, Z-score/IQR outliers, and schema types with cell-level Before to After diffs.",
-    meta: "ExcelJS · PostgreSQL · Google Sheets · Snowflake · BigQuery · Parquet / S3",
+      "Upload CSV, TSV, Excel (.xlsx via ExcelJS), or JSON—or pull up to 100,000 rows per sync via read-only SELECT queries from PostgreSQL, Snowflake, BigQuery, Databricks SQL, Amazon Redshift, MySQL, SQL Server, Google Sheets, and S3/GCS Parquet buckets. Clean missing values, duplicates, Z-score/IQR outliers, and schema types with cell-level Before to After diffs.",
+    meta: "Postgres · Snowflake · BigQuery · Databricks · Redshift · MySQL · SQL Server · S3/GCS",
   },
   {
     index: "02",
@@ -56,10 +56,10 @@ const VERIFIED_BENCHMARKS = [
       "AST-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
   },
   {
-    metric: "28 / 28",
+    metric: "31 / 31",
     label: "HTTP security & RBAC checks",
     detail:
-      "Automated test coverage for 401/403 RBAC, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM/SIEM SSRF, and audit seals.",
+      "Automated test coverage for 401/403 RBAC, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM 2.0 Bearer auth, distributed locks, enterprise connector SSRF, and audit seals.",
   },
 ];
 
@@ -84,7 +84,7 @@ const COMPARISON_ROWS = [
   },
   {
     capability: "Read-only warehouse connectors & background sync queue",
-    vivexa: "Postgres, Sheets, Snowflake & BigQuery",
+    vivexa: "Postgres, Snowflake, BigQuery, Databricks, Redshift, MySQL, SQL Server & S3/GCS",
     bi: "Separate ETL / add-on",
     chat: "Manual file uploads",
   },

@@ -1,10 +1,20 @@
 export type ConnectorScheduleCadence = "manual" | "daily" | "weekly";
 
+export type DataConnectorType =
+  | "postgres"
+  | "google_sheets"
+  | "snowflake"
+  | "bigquery"
+  | "databricks"
+  | "redshift"
+  | "mysql"
+  | "mssql";
+
 export interface StoredDataConnector {
   id: string;
   user_id: string;
   name: string;
-  connector_type: "postgres" | "google_sheets" | "snowflake" | "bigquery";
+  connector_type: DataConnectorType;
   config: Record<string, any>;
   encrypted_secret?: string | null;
   schedule_cadence?: ConnectorScheduleCadence;

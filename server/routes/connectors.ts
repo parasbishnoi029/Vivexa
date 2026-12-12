@@ -1,10 +1,7 @@
 import express from "express";
 import crypto from "crypto";
-import dns from "dns/promises";
-import net from "net";
 import { Client as PgClient } from "pg";
 import Papa from "papaparse";
-import { isBlockedIpLiteral } from "./sso";
 import { arrowFlightEngine } from "../services/arrowFlightEngine";
 import {
   ServerStateStore,
@@ -19,11 +16,25 @@ import {
   getConnectorSchedulerStatus,
 } from "../services/connectorScheduler";
 import { isUserAdmin } from "../utils/rbac";
+import {
+  MAX_CONNECTOR_ROWS,
+  API_PREVIEW_ROW_CAP,
+  ConnectorHttpError,
+  validateReadOnlySql,
+  assertConnectorHostPublic,
+} from "../services/connectorSecurity";
+import {
+  runDatabricksReadOnlyQuery,
+  runRedshiftReadOnlyQuery,
+  runMySqlReadOnlyQuery,
+  runMssqlReadOnlyQuery,
+  listObjectStorageParquetFiles,
+} from "../services/enterpriseConnectorsService";
+
+export { validateReadOnlySql };
 
 export const connectorsRouter = express.Router();
 
-const MAX_CONNECTOR_ROWS = 100_000;
-const API_PREVIEW_ROW_CAP = 5_000;
 const VALID_SCHEDULES: ConnectorScheduleCadence[] = ["manual", "daily", "weekly"];
 
 function resolveTenantId(req: express.Request): string {
@@ -36,93 +47,6 @@ function resolveTenantId(req: express.Request): string {
   );
 }
 
-/**
- * Validates that a SQL query is strictly a single read-only SELECT/WITH statement.
- * Rejects DDL, DML, multi-statement chaining, and dangerous server-side functions.
- */
-export function validateReadOnlySql(rawSql: string): { valid: boolean; sql: string; reason?: string } {
-  const cleaned = String(rawSql || "").trim().replace(/;+\s*$/, "");
-  if (!cleaned) {
-    return { valid: false, sql: "", reason: "SQL query is required." };
-  }
-  if (cleaned.length > 10_000) {
-    return { valid: false, sql: "", reason: "SQL query exceeds 10,000 character safety cap." };
-  }
-  if (cleaned.includes(";")) {
-    return { valid: false, sql: "", reason: "Multi-statement SQL queries are blocked for read-only connectors." };
-  }
-  if (!/^(SELECT|WITH)\b/i.test(cleaned)) {
-    return { valid: false, sql: "", reason: "Only read-only SELECT or WITH queries are permitted." };
-  }
-
-  const forbidden =
-    /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE|COPY|VACUUM|EXECUTE|CALL|MERGE|ATTACH|DETACH|PRAGMA|SET\s+ROLE|pg_read_file|pg_ls_dir|pg_write_file|lo_import|lo_export|dblink|xp_cmdshell)\b/i;
-  if (forbidden.test(cleaned)) {
-    return {
-      valid: false,
-      sql: "",
-      reason: "Write operations, DDL, or privileged system functions are forbidden in read-only connectors.",
-    };
-  }
-
-  return { valid: true, sql: cleaned };
-}
-
-/**
- * Blocks requests targeting cloud metadata endpoints, loopback, link-local, or private RFC-1918/CGNAT ranges,
- * including post-DNS-resolution IP validation to block DNS rebinding.
- */
-function isBlockedHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  if (!host) return true;
-  if (
-    host === "metadata.google.internal" ||
-    host === "metadata" ||
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal")
-  ) {
-    return true;
-  }
-  if (net.isIP(host)) {
-    return isBlockedIpLiteral(host);
-  }
-  return false;
-}
-
-async function assertConnectorHostPublic(hostname: string): Promise<void> {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  if (isBlockedHost(host)) {
-    throw new ConnectorHttpError(
-      403,
-      "Connection to private RFC-1918, loopback, link-local, or cloud metadata hosts is blocked."
-    );
-  }
-  if (net.isIP(host)) {
-    if (isBlockedIpLiteral(host)) {
-      throw new ConnectorHttpError(403, "Connection to private or restricted IP addresses is blocked.");
-    }
-    return;
-  }
-  let resolved: Array<{ address: string; family: number }> = [];
-  try {
-    resolved = await dns.lookup(host, { all: true });
-  } catch {
-    throw new ConnectorHttpError(400, `Unable to resolve database host: ${host}`);
-  }
-  if (!resolved.length) {
-    throw new ConnectorHttpError(400, `No DNS records resolved for host: ${host}`);
-  }
-  for (const entry of resolved) {
-    if (isBlockedIpLiteral(entry.address)) {
-      throw new ConnectorHttpError(
-        403,
-        "Database hostname resolved to a blocked private RFC-1918, loopback, or metadata IP address."
-      );
-    }
-  }
-}
-
 function sanitizeTableName(name: string, prefix: string): string {
   const base = String(name || "")
     .toLowerCase()
@@ -131,14 +55,6 @@ function sanitizeTableName(name: string, prefix: string): string {
     .replace(/^_+|_+$/g, "")
     .slice(0, 40);
   return `${prefix}_${base || crypto.randomBytes(3).toString("hex")}`;
-}
-
-class ConnectorHttpError extends Error {
-  public statusCode: number;
-  constructor(statusCode: number, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-  }
 }
 
 async function runPostgresReadOnlyQuery(params: {
@@ -523,6 +439,11 @@ connectorsRouter.get("/", (req, res) => {
         { id: "google_sheets", label: "Google Sheets", authMode: "Public CSV Export or Encrypted OAuth Bearer" },
         { id: "snowflake", label: "Snowflake SQL API v2", authMode: "Encrypted Key-Pair JWT / OAuth Bearer" },
         { id: "bigquery", label: "Google BigQuery REST", authMode: "Encrypted Google Cloud OAuth Bearer" },
+        { id: "databricks", label: "Databricks SQL Warehouse", authMode: "Encrypted PAT / OAuth Bearer (Statement API v2)" },
+        { id: "redshift", label: "Amazon Redshift", authMode: "Read-Only TLS Wire Protocol (Port 5439)" },
+        { id: "mysql", label: "MySQL / Aurora / MariaDB", authMode: "Read-Only Transaction + TLS" },
+        { id: "mssql", label: "SQL Server / Azure SQL", authMode: "ApplicationIntent=ReadOnly + TDS TLS" },
+        { id: "object_storage", label: "S3 / R2 / GCS Parquet Browser", authMode: "AWS SigV4 / GCS Read-Only Prefix Listing" },
       ],
     },
   });
@@ -597,6 +518,46 @@ export async function executeConnectorSyncById(
     columns = out.columns;
     executionMs = out.executionMs;
     lineageSql = `SELECT * FROM ${tableName} -- Synced Google Sheet (${out.sheetId}, gid=${out.safeGid})`;
+  } else if (stored.connector_type === "databricks") {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(400, "Re-save Databricks connector with AES-256-GCM Vault enabled for 1-click re-sync.");
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runDatabricksReadOnlyQuery(secret);
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
+  } else if (stored.connector_type === "redshift") {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(400, "Re-save Redshift connector with AES-256-GCM Vault enabled for 1-click re-sync.");
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runRedshiftReadOnlyQuery(secret);
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
+  } else if (stored.connector_type === "mysql") {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(400, "Re-save MySQL connector with AES-256-GCM Vault enabled for 1-click re-sync.");
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runMySqlReadOnlyQuery(secret);
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
+  } else if (stored.connector_type === "mssql") {
+    if (!stored.encrypted_secret) {
+      throw new ConnectorHttpError(400, "Re-save SQL Server connector with AES-256-GCM Vault enabled for 1-click re-sync.");
+    }
+    const secret = decryptConnectorSecret<any>(stored.encrypted_secret);
+    const out = await runMssqlReadOnlyQuery(secret);
+    rows = out.rows;
+    columns = out.columns;
+    executionMs = out.executionMs;
+    lineageSql = out.sql;
   } else {
     if (!stored.encrypted_secret) {
       throw new ConnectorHttpError(
@@ -1011,5 +972,280 @@ connectorsRouter.post("/warehouse/query", async (req, res) => {
       success: false,
       error: err?.message || `${provider} read-only query failed.`,
     });
+  }
+});
+
+// Helper to persist + stage rows for enterprise SQL connectors
+async function finalizeEnterpriseConnectorQuery(params: {
+  req: express.Request;
+  connectorType: "databricks" | "redshift" | "mysql" | "mssql";
+  prefix: string;
+  label: string;
+  out: { columns: string[]; rows: Record<string, any>[]; sql: string; executionMs: number; connectorMeta: Record<string, any> };
+  saveConnector: boolean;
+  saveEncryptedCredentials: boolean;
+  scheduleCadence: any;
+  secretPayload: Record<string, any>;
+}) {
+  const user = (params.req as any).user;
+  const tenantId = resolveTenantId(params.req);
+  const tableName = sanitizeTableName(params.label, params.prefix);
+  const lakeSnapshot = await arrowFlightEngine.registerTableWithLakeSnapshot(
+    tableName,
+    params.out.rows.map((r) => ({ ...r, tenant_id: tenantId })),
+    { tenantId }
+  );
+
+  let savedRecord: SanitizedDataConnector | null = null;
+  if (params.saveConnector && user?.id) {
+    const encryptedSecret = params.saveEncryptedCredentials
+      ? encryptConnectorSecret({ ...params.secretPayload, sql: params.out.sql })
+      : null;
+    const safeSchedule: ConnectorScheduleCadence = VALID_SCHEDULES.includes(params.scheduleCadence)
+      ? params.scheduleCadence
+      : "manual";
+    const record: StoredDataConnector = {
+      id: `conn_${crypto.randomBytes(6).toString("hex")}`,
+      user_id: user.id,
+      name: String(params.label).slice(0, 80),
+      connector_type: params.connectorType,
+      config: {
+        ...params.out.connectorMeta,
+        lastTableName: tableName,
+        lastSqlPreview: params.out.sql.slice(0, 240),
+      },
+      encrypted_secret: encryptedSecret,
+      schedule_cadence: safeSchedule,
+      last_synced_at: new Date().toISOString(),
+      last_row_count: params.out.rows.length,
+      created_at: new Date().toISOString(),
+    };
+    savedRecord = ServerStateStore.saveDataConnector(record);
+  }
+
+  return {
+    connectorType: params.connectorType,
+    readOnlyEnforced: true,
+    tableName,
+    columns: params.out.columns,
+    rows: params.out.rows.slice(0, API_PREVIEW_ROW_CAP),
+    rowCount: params.out.rows.length,
+    truncatedPreview: params.out.rows.length > API_PREVIEW_ROW_CAP,
+    executionMs: params.out.executionMs,
+    lineageSql: params.out.sql,
+    parquetUri: lakeSnapshot?.objectUri || null,
+    datasetHash: lakeSnapshot?.datasetHash || null,
+    lakeBackend: lakeSnapshot?.storageBackend || null,
+    savedConnector: savedRecord,
+  };
+}
+
+// 8. POST /api/v1/connectors/databricks/query - Databricks SQL Warehouse (Statement Execution API v2)
+connectorsRouter.post("/databricks/query", async (req, res) => {
+  const {
+    name,
+    host,
+    warehouseId,
+    accessToken,
+    catalog,
+    schema,
+    sql,
+    saveConnector = false,
+    saveEncryptedCredentials = false,
+    scheduleCadence = "manual",
+  } = req.body || {};
+
+  try {
+    const out = await runDatabricksReadOnlyQuery({ host, warehouseId, accessToken, catalog, schema, sql });
+    const data = await finalizeEnterpriseConnectorQuery({
+      req,
+      connectorType: "databricks",
+      prefix: "dbx",
+      label: name || `Databricks (${warehouseId})`,
+      out,
+      saveConnector: Boolean(saveConnector),
+      saveEncryptedCredentials: Boolean(saveEncryptedCredentials),
+      scheduleCadence,
+      secretPayload: { host, warehouseId, accessToken, catalog, schema },
+    });
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
+    return res.status(code).json({ success: false, error: err?.message || "Databricks query failed." });
+  }
+});
+
+// 9. POST /api/v1/connectors/redshift/query - Amazon Redshift Read-Only Connector
+connectorsRouter.post("/redshift/query", async (req, res) => {
+  const {
+    name,
+    connectionString,
+    host,
+    port = 5439,
+    database,
+    username,
+    password,
+    ssl = true,
+    sslRejectUnauthorized = true,
+    sslCaCert,
+    sql,
+    saveConnector = false,
+    saveEncryptedCredentials = false,
+    scheduleCadence = "manual",
+  } = req.body || {};
+
+  try {
+    const out = await runRedshiftReadOnlyQuery({
+      connectionString,
+      host,
+      port,
+      database,
+      username,
+      password,
+      ssl,
+      sslRejectUnauthorized,
+      sslCaCert,
+      sql,
+    });
+    const data = await finalizeEnterpriseConnectorQuery({
+      req,
+      connectorType: "redshift",
+      prefix: "rs",
+      label: name || `${out.connectorMeta.database || "Redshift"} (RO)`,
+      out,
+      saveConnector: Boolean(saveConnector),
+      saveEncryptedCredentials: Boolean(saveEncryptedCredentials),
+      scheduleCadence,
+      secretPayload: { connectionString, host, port, database, username, password, ssl, sslRejectUnauthorized, sslCaCert },
+    });
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
+    return res.status(code).json({ success: false, error: err?.message || "Amazon Redshift query failed." });
+  }
+});
+
+// 10. POST /api/v1/connectors/mysql/query - MySQL / Aurora / MariaDB Read-Only Connector
+connectorsRouter.post("/mysql/query", async (req, res) => {
+  const {
+    name,
+    host,
+    port = 3306,
+    database,
+    username,
+    password,
+    ssl = true,
+    sslRejectUnauthorized = true,
+    sql,
+    saveConnector = false,
+    saveEncryptedCredentials = false,
+    scheduleCadence = "manual",
+  } = req.body || {};
+
+  try {
+    const out = await runMySqlReadOnlyQuery({
+      host,
+      port,
+      database,
+      username,
+      password,
+      ssl,
+      sslRejectUnauthorized,
+      sql,
+    });
+    const data = await finalizeEnterpriseConnectorQuery({
+      req,
+      connectorType: "mysql",
+      prefix: "mysql",
+      label: name || `${database || "MySQL"} (RO)`,
+      out,
+      saveConnector: Boolean(saveConnector),
+      saveEncryptedCredentials: Boolean(saveEncryptedCredentials),
+      scheduleCadence,
+      secretPayload: { host, port, database, username, password, ssl, sslRejectUnauthorized },
+    });
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
+    return res.status(code).json({ success: false, error: err?.message || "MySQL query failed." });
+  }
+});
+
+// 11. POST /api/v1/connectors/mssql/query - SQL Server / Azure SQL Read-Only Connector
+connectorsRouter.post("/mssql/query", async (req, res) => {
+  const {
+    name,
+    server,
+    port = 1433,
+    database,
+    username,
+    password,
+    encrypt = true,
+    trustServerCertificate = false,
+    sql,
+    saveConnector = false,
+    saveEncryptedCredentials = false,
+    scheduleCadence = "manual",
+  } = req.body || {};
+
+  try {
+    const out = await runMssqlReadOnlyQuery({
+      server,
+      port,
+      database,
+      username,
+      password,
+      encrypt,
+      trustServerCertificate,
+      sql,
+    });
+    const data = await finalizeEnterpriseConnectorQuery({
+      req,
+      connectorType: "mssql",
+      prefix: "mssql",
+      label: name || `${database || "SQL Server"} (RO)`,
+      out,
+      saveConnector: Boolean(saveConnector),
+      saveEncryptedCredentials: Boolean(saveEncryptedCredentials),
+      scheduleCadence,
+      secretPayload: { server, port, database, username, password, encrypt, trustServerCertificate },
+    });
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
+    return res.status(code).json({ success: false, error: err?.message || "SQL Server query failed." });
+  }
+});
+
+// 12. POST /api/v1/connectors/object-storage/list - Read-Only S3 / Cloudflare R2 / GCS Parquet Folder Browser
+connectorsRouter.post("/object-storage/list", async (req, res) => {
+  const {
+    provider = "s3",
+    bucket,
+    prefix = "",
+    region = "us-east-1",
+    endpoint,
+    accessKeyId,
+    secretAccessKey,
+    gcsAccessToken,
+    maxKeys = 100,
+  } = req.body || {};
+
+  try {
+    const result = await listObjectStorageParquetFiles({
+      provider: provider === "gcs" ? "gcs" : "s3",
+      bucket,
+      prefix,
+      region,
+      endpoint,
+      accessKeyId,
+      secretAccessKey,
+      gcsAccessToken,
+      maxKeys,
+    });
+    return res.json({ success: true, data: result });
+  } catch (err: any) {
+    const code = err instanceof ConnectorHttpError ? err.statusCode : 400;
+    return res.status(code).json({ success: false, error: err?.message || "Object storage listing failed." });
   }
 });

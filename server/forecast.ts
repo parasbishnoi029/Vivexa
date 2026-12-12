@@ -6,6 +6,9 @@ import Papa from "papaparse";
 import { enforceAiQuotaMiddleware } from "./limits";
 import { PythonCalculationEngine } from "./services/PythonCalculationEngine";
 import { TwoStepOrchestratorService } from "./services/TwoStepOrchestratorService";
+import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
+import { PurePostgresExtendedStore } from "./services/purePostgresExtendedStore";
+import { arrowFlightEngine } from "./services/arrowFlightEngine";
 
 export const forecastRouter = express.Router();
 
@@ -444,14 +447,21 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
     const confidence = Number(confidence_interval) || 95;
     const modelPref = model_preference || "Auto Model Selector";
 
-    // 1. Fetch dataset metadata from DB
-    const { data: dataset, error: dsErr } = await supabase
-      .from('datasets')
-      .select('*')
-      .eq('id', dataset_id)
-      .maybeSingle();
+    // 1. Fetch dataset metadata (Pure-Postgres or Supabase)
+    const pureMode = shouldUsePurePostgresMode(user.id);
+    let dataset: any = null;
+    if (pureMode) {
+      dataset = await PurePostgresStore.getDataset(dataset_id);
+    } else {
+      const { data, error: dsErr } = await supabase
+        .from('datasets')
+        .select('*')
+        .eq('id', dataset_id)
+        .maybeSingle();
+      if (!dsErr) dataset = data;
+    }
 
-    if (dsErr || !dataset) {
+    if (!dataset) {
       return res.status(404).json(successResponse(null, { error: 'Dataset not found or inaccessible.' }));
     }
 
@@ -460,7 +470,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
     const isAdmin = isUserAdmin(user);
     let hasAccess = isOwner || isAdmin || dataset.is_public;
 
-    if (!hasAccess && dataset.workspace_id) {
+    if (!hasAccess && dataset.workspace_id && !pureMode) {
       const adminClient = getAdminClient();
       const { data: membership } = await adminClient
         .from('workspace_members')
@@ -476,25 +486,40 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       return res.status(403).json(successResponse(null, { error: 'Access Denied: You do not have permission to access this dataset.' }));
     }
 
-    // 2. Download dataset file from Supabase storage
-    const { data: fileData, error: downloadErr } = await supabase.storage
-      .from('datasets')
-      .download(dataset.storage_path);
+    // 2. Load dataset rows (Pure-Postgres DuckDB/sample_rows or Supabase storage CSV)
+    let csvData: Record<string, any>[] = [];
+    if (pureMode) {
+      const safeTbl = String(dataset.id).replace(/[^a-zA-Z0-9_]/g, "_");
+      try {
+        const qRes = await arrowFlightEngine.executeQuery(`SELECT * FROM "${safeTbl}" LIMIT 5000`, user.id);
+        if (Array.isArray(qRes.rows) && qRes.rows.length > 0) csvData = qRes.rows;
+      } catch {
+        // fall through to persisted sample rows
+      }
+      if (csvData.length === 0 && Array.isArray(dataset.sample_rows_json)) {
+        csvData = dataset.sample_rows_json;
+      }
+      if (csvData.length === 0) {
+        return res.status(400).json(successResponse(null, { error: 'Dataset has no persisted rows available for forecasting.' }));
+      }
+    } else {
+      const { data: fileData, error: downloadErr } = await supabase.storage
+        .from('datasets')
+        .download(dataset.storage_path);
 
-    if (downloadErr || !fileData) {
-      console.error("[FORECAST ERROR] Download error:", downloadErr);
-      return res.status(400).json(successResponse(null, { error: `Failed to download dataset file from storage path: ${dataset.storage_path}` }));
+      if (downloadErr || !fileData) {
+        console.error("[FORECAST ERROR] Download error:", downloadErr);
+        return res.status(400).json(successResponse(null, { error: `Failed to download dataset file from storage path: ${dataset.storage_path}` }));
+      }
+
+      const fileText = await fileData.text();
+      const parsedCsv = Papa.parse(fileText, { header: true, skipEmptyLines: true });
+
+      if (parsedCsv.errors && parsedCsv.errors.length > 0 && parsedCsv.data.length === 0) {
+        return res.status(400).json(successResponse(null, { error: 'Failed to parse dataset. Ensure CSV contains headers and data rows.' }));
+      }
+      csvData = parsedCsv.data as Record<string, any>[];
     }
-
-    // 3. Parse CSV file
-    const fileText = await fileData.text();
-    const parsedCsv = Papa.parse(fileText, { header: true, skipEmptyLines: true });
-
-    if (parsedCsv.errors && parsedCsv.errors.length > 0 && parsedCsv.data.length === 0) {
-      return res.status(400).json(successResponse(null, { error: 'Failed to parse dataset. Ensure CSV contains headers and data rows.' }));
-    }
-
-    const csvData = parsedCsv.data as Record<string, any>[];
 
     // 4. Extract and clean columns
     // Filter out rows missing date or target
@@ -654,41 +679,54 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
     };
 
     let returnedResult = null;
-    const { data: dbForecast, error: saveErr } = await supabase
-      .from('forecasts')
-      .insert(forecastPayload)
-      .select()
-      .single();
-
-    if (saveErr) {
-      console.warn("[FORECAST DB NOTE]: Could not persist forecast to DB table, returning generated result directly:", saveErr.message);
-      returnedResult = {
-        id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        created_at: new Date().toISOString(),
-        ...forecastPayload,
-        twoStepPipeline
-      };
-    } else {
-      returnedResult = { ...dbForecast, twoStepPipeline };
-    }
-
-    // Log in audit logs table
-    try {
-      const auditPayload = {
+    if (pureMode) {
+      const saved = await PurePostgresExtendedStore.createForecast(forecastPayload);
+      returnedResult = { ...saved, twoStepPipeline };
+      await PurePostgresStore.appendAuditLog({
         user_id: user.id,
-        action: "Time-Series Forecast Generated",
-        metadata: {
-          dataset_id: dataset.id,
-          dataset_name: dataset.name,
-          target_column,
-          model_name: finalModelResult.name,
-          horizon: requestedHorizon
-        },
-        created_at: new Date().toISOString()
-      };
-      await supabase.from('audit_logs').insert(auditPayload);
-    } catch (auditErr) {
-      // Ignore background audit log errors
+        user_email: user.email || null,
+        action: "FORECAST_GENERATED",
+        resource_type: "forecast",
+        resource_id: saved.id,
+        metadata: { dataset_id: dataset.id, dataset_name: dataset.name, target_column, model_name: finalModelResult.name, horizon: requestedHorizon },
+      });
+    } else {
+      const { data: dbForecast, error: saveErr } = await supabase
+        .from('forecasts')
+        .insert(forecastPayload)
+        .select()
+        .single();
+
+      if (saveErr) {
+        console.warn("[FORECAST DB NOTE]: Could not persist forecast to DB table, returning generated result directly:", saveErr.message);
+        returnedResult = {
+          id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          created_at: new Date().toISOString(),
+          ...forecastPayload,
+          twoStepPipeline
+        };
+      } else {
+        returnedResult = { ...dbForecast, twoStepPipeline };
+      }
+
+      // Log in audit logs table
+      try {
+        const auditPayload = {
+          user_id: user.id,
+          action: "Time-Series Forecast Generated",
+          metadata: {
+            dataset_id: dataset.id,
+            dataset_name: dataset.name,
+            target_column,
+            model_name: finalModelResult.name,
+            horizon: requestedHorizon
+          },
+          created_at: new Date().toISOString()
+        };
+        await supabase.from('audit_logs').insert(auditPayload);
+      } catch (auditErr) {
+        // Ignore background audit log errors
+      }
     }
 
     return res.json(successResponse(returnedResult));
@@ -704,6 +742,11 @@ forecastRouter.get('/list', async (req, res) => {
     const user = (req as any).user;
     if (!user || !user.id) {
       return res.status(401).json(successResponse(null, { error: 'Unauthorized: Session missing' }));
+    }
+
+    if (shouldUsePurePostgresMode(user.id)) {
+      const forecasts = await PurePostgresExtendedStore.listForecasts(user.id);
+      return res.json(successResponse(forecasts));
     }
 
     const { data, error } = await supabase
@@ -730,6 +773,12 @@ forecastRouter.delete('/:id', async (req, res) => {
     const { id } = req.params;
     if (!user || !user.id) {
       return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    }
+
+    if (shouldUsePurePostgresMode(user.id)) {
+      const deleted = await PurePostgresExtendedStore.deleteForecast(id, user.id);
+      if (!deleted) return res.status(404).json(successResponse(null, { error: 'Forecast not found' }));
+      return res.json(successResponse({ success: true }));
     }
 
     const { error } = await supabase

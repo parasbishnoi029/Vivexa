@@ -13,7 +13,8 @@ export interface BackgroundJob {
     | 'PYODIDE_MICROVM'
     | 'STATISTICAL_DRIFT'
     | 'BATCH_CLUSTER_COMPUTE'
-    | 'CONNECTOR_SYNC';
+    | 'CONNECTOR_SYNC'
+    | 'SCHEDULED_BRIEFING';
   status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
   progress: number; // 0 to 100
   createdAt: string;

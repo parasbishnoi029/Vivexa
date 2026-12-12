@@ -4,8 +4,8 @@ test.describe("Vivexa Core 4-Step Audit Loop & Public Verifier", () => {
   test("Homepage renders benchmark claims and Live Public Audit Certificate Verifier passes", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // Confirm homepage headline and updated 28/28 security benchmark card
-    await expect(page.getByText(/28\s*\/\s*28/)).toBeVisible();
+    // Confirm homepage headline and updated 31/31 security benchmark card
+    await expect(page.getByText(/31\s*\/\s*31/)).toBeVisible();
 
     // Locate the Live Public Audit Certificate Verifier and click "Verify Sample Certificate"
     const sampleBtn = page.getByRole("button", { name: /Verify Sample Certificate/i });

@@ -73,7 +73,7 @@ export function PublicFooter() {
               <li><Link to="/about" className="hover:text-zinc-100 transition-colors">About</Link></li>
               <li><Link to="/founders" className="hover:text-zinc-100 transition-colors">Founders</Link></li>
               <li><Link to="/book-demo" className="hover:text-zinc-100 transition-colors">Book a Demo</Link></li>
-              <li><Link to="/enterprise" className="hover:text-zinc-100 transition-colors">Security</Link></li>
+              <li><Link to="/trust" className="hover:text-zinc-100 transition-colors">Trust Center</Link></li>
             </ul>
           </div>
 
@@ -90,7 +90,7 @@ export function PublicFooter() {
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <span>&copy; {new Date().getFullYear()} Vivexa. All rights reserved.</span>
           <div className="flex items-center gap-5">
-            <Link to="/enterprise" className="hover:text-zinc-300 transition-colors">Security</Link>
+            <Link to="/trust" className="hover:text-zinc-300 transition-colors">Trust Center</Link>
             <Link to="/privacy" className="hover:text-zinc-300 transition-colors">Privacy</Link>
             <Link to="/terms" className="hover:text-zinc-300 transition-colors">Terms</Link>
           </div>

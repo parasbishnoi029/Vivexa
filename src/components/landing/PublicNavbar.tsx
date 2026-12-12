@@ -5,6 +5,7 @@ import { Logo } from "@/components/ui/Logo";
 
 const NAV_LINKS = [
   { to: "/#workflow", label: "Live Audit" },
+  { to: "/trust", label: "Trust Center" },
   { to: "/pricing", label: "Pricing" },
   { to: "/resources", label: "Docs" },
   { to: "/founders", label: "Founders" },
