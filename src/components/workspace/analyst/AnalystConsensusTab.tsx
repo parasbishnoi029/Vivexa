@@ -18,35 +18,37 @@ interface AnalystConsensusTabProps {
 }
 
 export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConsensusTabProps) {
+  const hasConsensusScore = typeof consensus?.consensus_score === "number" && Number.isFinite(consensus.consensus_score);
+
   return (
     <div className="space-y-6">
       <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl shadow-xl">
         <CardContent className="p-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Users className="h-5 w-5 text-zinc-200" />
                 <h3 className="text-lg font-bold text-zinc-50">Multi-Expert Agent Consensus Engine</h3>
                 <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono uppercase">
-                  {consensus?.consensus_match_level || "Unanimous Multi-Agent Consensus (98%)"}
+                  {consensus?.consensus_match_level || "Deterministic Ground-Truth Audit"}
                 </span>
               </div>
               <p className="text-xs text-zinc-400 leading-relaxed max-w-2xl">
-                Synthesized agreement across four specialized Senior Data Scientist persona agents: Data Engineering, Advanced Statistics, C-Suite Business Strategy, and Machine Learning Architecture.
+                Synthesized review across four specialized data science disciplines: Data Engineering, Statistical Auditing, Business Strategy, and Machine Learning Architecture — anchored to Step 1 Python computations.
               </p>
             </div>
 
             <div className="flex items-center gap-4 bg-[#09090b]/80 p-4 rounded-2xl border border-zinc-800 shrink-0">
               <div className="text-center">
-                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Consensus Index</span>
+                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Grounding Index</span>
                 <span className="text-2xl font-black font-mono text-emerald-400">
-                  {consensus?.consensus_score || 98}%
+                  {hasConsensusScore ? `${consensus.consensus_score}%` : "N/A"}
                 </span>
               </div>
               <div className="h-8 w-px bg-zinc-800" />
               <div className="text-center">
                 <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Expert Panel</span>
-                <span className="text-sm font-bold text-zinc-200">4 Personas</span>
+                <span className="text-sm font-bold text-zinc-200">4 Disciplines</span>
               </div>
             </div>
           </div>
@@ -68,10 +70,10 @@ export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConse
           <CardContent className="pt-4 space-y-3 flex-1 flex flex-col justify-between">
             <p className="text-xs text-zinc-300 leading-relaxed">
               {consensus?.data_engineer_perspective ||
-                "Data pipeline structure validated across all dimensions. Schema is intact with clean data type casting and minimal null risk."}
+                "Run an assessment to inspect schema completeness, duplicate counts, and null distribution."}
             </p>
             <div className="pt-3 border-t border-zinc-800/60 text-[11px] text-emerald-400 font-mono flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Pipeline Verified
+              <CheckCircle2 className="h-3.5 w-3.5" /> Schema Audited
             </div>
           </CardContent>
         </Card>
@@ -90,10 +92,10 @@ export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConse
           <CardContent className="pt-4 space-y-3 flex-1 flex flex-col justify-between">
             <p className="text-xs text-zinc-300 leading-relaxed">
               {consensus?.statistician_perspective ||
-                "Statistical variance confirms stable distribution properties across numeric variables. Correlation matrix exhibits clear signal without collinearity."}
+                "Run an assessment to compute exact Student-t correlations, Jarque-Bera normality, and VIF."}
             </p>
             <div className="pt-3 border-t border-zinc-800/60 text-[11px] text-blue-400 font-mono flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Normal Distributions
+              <CheckCircle2 className="h-3.5 w-3.5" /> Empirical Tests Applied
             </div>
           </CardContent>
         </Card>
@@ -105,17 +107,17 @@ export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConse
                 <Target className="h-4 w-4 text-amber-400" /> Business Analyst
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                ROI &amp; Actionability
+                Decision Impact
               </span>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3 flex-1 flex flex-col justify-between">
             <p className="text-xs text-zinc-300 leading-relaxed">
               {consensus?.business_analyst_perspective ||
-                "High commercial value dataset. Key findings translate directly into prioritized operational recommendations with high ROI potential."}
+                "Run an assessment to map verified dataset drivers to prioritized operational actions."}
             </p>
             <div className="pt-3 border-t border-zinc-800/60 text-[11px] text-amber-400 font-mono flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Strategic ROI Aligned
+              <CheckCircle2 className="h-3.5 w-3.5" /> Evidence Grounded
             </div>
           </CardContent>
         </Card>
@@ -134,23 +136,23 @@ export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConse
           <CardContent className="pt-4 space-y-3 flex-1 flex flex-col justify-between">
             <p className="text-xs text-zinc-300 leading-relaxed">
               {consensus?.ml_architect_perspective ||
-                "Ensemble gradient boosting (LightGBM/XGBoost) recommended with 5-fold stratified cross-validation and robust StandardScaler normalization."}
+                "Verify target leakage constraints and evaluate candidate models with out-of-sample cross-validation."}
             </p>
             <div className="pt-3 border-t border-zinc-800/60 text-[11px] text-zinc-200 font-mono flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5" /> ML Pipeline Ready
+              <CheckCircle2 className="h-3.5 w-3.5" /> Holdout Validation Required
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {consensus?.dissent_and_risks && (
+      {Array.isArray(consensus?.dissent_and_risks) && consensus.dissent_and_risks.length > 0 && (
         <Card className="bg-[#111114] border-zinc-800/50 backdrop-blur-xl">
           <CardHeader>
             <CardTitle className="text-base text-zinc-50 flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-400" /> Agent Dissent &amp; Risk Audit Log
             </CardTitle>
             <CardDescription className="text-xs text-zinc-400">
-              Cross-examination notes and risk flags raised by panel experts during multi-agent consensus synthesis.
+              Cross-examination notes and risk flags raised during empirical auditing and reconciliation.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -173,7 +175,7 @@ export function AnalystConsensusTab({ consensus, onDiscussInChat }: AnalystConse
                 <h4 className="text-sm font-bold text-zinc-50">Final Consolidated Strategic Agreement</h4>
                 <p className="text-xs text-zinc-300 leading-relaxed">
                   {consensus?.final_agreement ||
-                    "Unanimous Committee Consensus: Proceed with automated ETL sanitization, execute 5-fold cross-validation modeling, and deploy gradient boosting prediction pipelines."}
+                    "No consolidated LLM consensus generated yet; quantitative findings remain locked to deterministic profiling."}
                 </p>
               </div>
             </div>

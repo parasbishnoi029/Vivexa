@@ -116,32 +116,47 @@ export function AnalystFeaturesTab({
                     <th className="p-3">Feature 1</th>
                     <th className="p-3">Feature 2</th>
                     <th className="p-3">Pearson r</th>
+                    <th className="p-3">Spearman ρ</th>
                     <th className="p-3">Strength</th>
-                    <th className="p-3">Statistical Significance</th>
+                    <th className="p-3">Exact Student-t Significance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60">
-                  {computedProfile.correlations.slice(0, 8).map((corr: any, i: number) => (
-                    <tr key={i} className="hover:bg-zinc-800/30 font-mono">
-                      <td className="p-3 font-bold text-zinc-200">{corr.col1}</td>
-                      <td className="p-3 font-bold text-zinc-200">{corr.col2}</td>
-                      <td className="p-3 font-bold text-zinc-200">
-                        {corr.correlation > 0 ? `+${corr.correlation.toFixed(3)}` : corr.correlation.toFixed(3)}
-                      </td>
-                      <td className="p-3 text-zinc-300 font-sans">{corr.strength}</td>
-                      <td className="p-3">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-sans ${
-                            Math.abs(corr.correlation) >= 0.5
-                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                              : "bg-zinc-800 text-zinc-400"
-                          }`}
-                        >
-                          {Math.abs(corr.correlation) >= 0.5 ? "High Co-Variance" : "Moderate/Weak"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {computedProfile.correlations.slice(0, 12).map((corr: any, i: number) => {
+                    const pVal = typeof corr.pValue === "number" ? corr.pValue : 1;
+                    const qVal = typeof corr.fdrAdjustedQValue === "number" ? corr.fdrAdjustedQValue : pVal;
+                    const isSig = typeof corr.significantFdr05 === "boolean" ? corr.significantFdr05 : pVal < 0.05;
+                    const pLabel = pVal < 0.0001 ? "p < 0.0001" : `p = ${pVal.toFixed(4)}`;
+                    return (
+                      <tr key={i} className="hover:bg-zinc-800/30 font-mono">
+                        <td className="p-3 font-bold text-zinc-200">{corr.col1}</td>
+                        <td className="p-3 font-bold text-zinc-200">{corr.col2}</td>
+                        <td className="p-3 font-bold text-zinc-200">
+                          {corr.correlation > 0 ? `+${corr.correlation.toFixed(3)}` : corr.correlation.toFixed(3)}
+                        </td>
+                        <td className="p-3 text-zinc-300">
+                          {typeof corr.spearmanCorrelation === "number"
+                            ? corr.spearmanCorrelation > 0
+                              ? `+${corr.spearmanCorrelation.toFixed(3)}`
+                              : corr.spearmanCorrelation.toFixed(3)
+                            : "—"}
+                        </td>
+                        <td className="p-3 text-zinc-300 font-sans">{corr.strength}</td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-sans ${
+                              isSig
+                                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                : "bg-zinc-800 text-zinc-400"
+                            }`}
+                            title={`Benjamini-Hochberg FDR q = ${qVal.toFixed(4)}${corr.sampleSize ? `, n = ${corr.sampleSize}` : ""}`}
+                          >
+                            {isSig ? `Sig (${pLabel})` : `NS (${pLabel})`}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

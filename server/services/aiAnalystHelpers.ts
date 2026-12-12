@@ -227,7 +227,17 @@ export function buildGroundedFallbackAnalyze(profile: any, datasetName: string, 
         : [{ feature: numCols[0] || "N/A", impact: "Medium", reasoning: "No numeric columns detected." }],
     data_quality_strategy: `Use documented imputation for missing cells and robust MAD/IQR bounds for extreme numerical values.`,
     bias_and_fairness_assessment: `Inspect categorical subgroup frequencies directly in the dataset profile before deploying automated decisions.`,
-    ml_benchmark_recommendations: [],
+    ml_benchmark_recommendations: Array.isArray(profile?.mlRecommendations)
+      ? profile.mlRecommendations.map((rec: any) => ({
+          algorithm: rec.algorithm,
+          task_type: rec.taskType,
+          target_variable: rec.targetVariable || "Unsupervised",
+          expected_metric: rec.expectedMetric,
+          suitability_score: rec.suitabilityScore,
+          rationale: rec.reasoning,
+          hyperparameters: rec.recommendedHyperparameters || {},
+        }))
+      : [],
     multi_agent_consensus: {
       consensus_score: null,
       consensus_match_level: "Deterministic Local Summary (LLM Unavailable)",
@@ -310,5 +320,172 @@ export function buildGroundedFallbackEnterprise(profile: any, datasetName: strin
         success_metrics: [`Measured DQI: ${dqi}%`, `Measured Completeness: ${completeness}%`],
       },
     ],
+  };
+}
+
+/**
+ * Normalizes any LLM or deterministic fallback response for /analyze or /batch-analyze
+ * into the exact strict schema expected by AIAnalyst.tsx, stripping hallucinated column names
+ * and anchoring missing fields to Step 1 Python ground truth.
+ */
+export function normalizeAnalyzeSummary(
+  rawAnalyze: any,
+  profile: any,
+  pythonResult: any,
+  twoStepPipeline: any,
+  dsName: string,
+  totalRows: number,
+  totalCols: number
+) {
+  const fallback = buildGroundedFallbackAnalyze(profile, dsName, totalRows, totalCols);
+  const src =
+    rawAnalyze && typeof rawAnalyze === "object"
+      ? rawAnalyze.summary && typeof rawAnalyze.summary === "object"
+        ? rawAnalyze.summary
+        : rawAnalyze
+      : {};
+
+  const validColumnNames = new Set<string>(
+    (profile?.columns || []).map((c: any) => String(c.name || "").toLowerCase())
+  );
+
+  // Strip hallucinated feature columns not present in the real dataset schema
+  let normalizedDrivers = Array.isArray(src.feature_drivers)
+    ? src.feature_drivers
+        .filter(
+          (fd: any) =>
+            fd &&
+            typeof fd.feature === "string" &&
+            (validColumnNames.size === 0 || validColumnNames.has(fd.feature.toLowerCase()))
+        )
+        .map((fd: any) => ({
+          feature: fd.feature,
+          impact: fd.impact || (typeof fd.impact_score === "number" ? (fd.impact_score >= 75 ? "High" : fd.impact_score >= 45 ? "Medium" : "Low") : "Medium"),
+          reasoning: fd.reasoning || fd.explanation || "Empirically validated driver in dataset schema.",
+        }))
+    : [];
+  if (normalizedDrivers.length === 0) {
+    normalizedDrivers = fallback.feature_drivers;
+  }
+
+  const normalizedSummaryText =
+    twoStepPipeline?.final_result?.summary ||
+    (typeof src.executive_summary === "string"
+      ? src.executive_summary
+      : src.executive_summary && typeof src.executive_summary === "object"
+        ? [src.executive_summary.headline, src.executive_summary.overview].filter(Boolean).join(" — ")
+        : fallback.executive_summary);
+
+  const rawConsensus = src.multi_agent_consensus && typeof src.multi_agent_consensus === "object"
+    ? src.multi_agent_consensus
+    : {};
+  const reconciledScore =
+    typeof twoStepPipeline?.final_result?.accuracyScore === "number"
+      ? twoStepPipeline.final_result.accuracyScore
+      : typeof rawConsensus.consensus_score === "number"
+        ? rawConsensus.consensus_score
+        : fallback.multi_agent_consensus.consensus_score;
+
+  const mlBenchmarks =
+    Array.isArray(src.ml_benchmark_recommendations) && src.ml_benchmark_recommendations.length > 0
+      ? src.ml_benchmark_recommendations
+      : fallback.ml_benchmark_recommendations;
+
+  return {
+    dataset_name: src.dataset_name || dsName,
+    executive_summary: normalizedSummaryText,
+    key_findings:
+      Array.isArray(src.key_findings) && src.key_findings.length > 0
+        ? src.key_findings
+        : Array.isArray(twoStepPipeline?.final_result?.insights) && twoStepPipeline.final_result.insights.length > 0
+          ? twoStepPipeline.final_result.insights
+          : fallback.key_findings,
+    anomalies_and_risks:
+      Array.isArray(src.anomalies_and_risks) && src.anomalies_and_risks.length > 0
+        ? src.anomalies_and_risks
+        : Array.isArray(pythonResult?.anomalies) && pythonResult.anomalies.length > 0
+          ? pythonResult.anomalies
+          : fallback.anomalies_and_risks,
+    strategic_actions:
+      Array.isArray(src.strategic_actions) && src.strategic_actions.length > 0
+        ? src.strategic_actions.map((a: any) =>
+            typeof a === "string" ? { priority: "Medium", action: a } : { priority: a.priority || "Medium", action: a.action || String(a) }
+          )
+        : fallback.strategic_actions,
+    ml_strategy_narrative:
+      typeof src.ml_strategy_narrative === "string" && src.ml_strategy_narrative.trim()
+        ? src.ml_strategy_narrative
+        : fallback.ml_strategy_narrative,
+    feature_drivers: normalizedDrivers,
+    data_quality_strategy:
+      typeof src.data_quality_strategy === "string" && src.data_quality_strategy.trim()
+        ? src.data_quality_strategy
+        : fallback.data_quality_strategy,
+    bias_and_fairness_assessment:
+      typeof src.bias_and_fairness_assessment === "string" && src.bias_and_fairness_assessment.trim()
+        ? src.bias_and_fairness_assessment
+        : fallback.bias_and_fairness_assessment,
+    ml_benchmark_recommendations: mlBenchmarks,
+    multi_agent_consensus: {
+      consensus_score: reconciledScore,
+      consensus_match_level:
+        rawConsensus.consensus_match_level ||
+        (twoStepPipeline?.final_result?.selectionStrategy === "python_only_verified"
+          ? "Python Ground-Truth Verified (Deterministic)"
+          : "Python + Open-Source LLM Reconciled"),
+      data_engineer_perspective:
+        rawConsensus.data_engineer_perspective || fallback.multi_agent_consensus.data_engineer_perspective,
+      statistician_perspective:
+        rawConsensus.statistician_perspective || fallback.multi_agent_consensus.statistician_perspective,
+      business_analyst_perspective:
+        rawConsensus.business_analyst_perspective || fallback.multi_agent_consensus.business_analyst_perspective,
+      ml_architect_perspective:
+        rawConsensus.ml_architect_perspective || fallback.multi_agent_consensus.ml_architect_perspective,
+      dissent_and_risks:
+        Array.isArray(rawConsensus.dissent_and_risks) && rawConsensus.dissent_and_risks.length > 0
+          ? rawConsensus.dissent_and_risks
+          : twoStepPipeline?.final_result?.caveats?.length > 0
+            ? twoStepPipeline.final_result.caveats
+            : fallback.multi_agent_consensus.dissent_and_risks,
+      final_agreement:
+        rawConsensus.final_agreement || fallback.multi_agent_consensus.final_agreement,
+    },
+  };
+}
+
+export function normalizeEnterpriseIntelligence(rawEnt: any, profile: any, dsName: string) {
+  const fallback = buildGroundedFallbackEnterprise(profile, dsName);
+  if (!rawEnt || typeof rawEnt !== "object") return fallback;
+
+  return {
+    detected_domain: rawEnt.detected_domain || fallback.detected_domain,
+    confidence_percentage:
+      typeof rawEnt.confidence_percentage === "number" && Number.isFinite(rawEnt.confidence_percentage)
+        ? Math.max(0, Math.min(100, Math.round(rawEnt.confidence_percentage)))
+        : fallback.confidence_percentage,
+    business_profile: {
+      ...fallback.business_profile,
+      ...(rawEnt.business_profile && typeof rawEnt.business_profile === "object" ? rawEnt.business_profile : {}),
+    },
+    industry_knowledge: {
+      ...fallback.industry_knowledge,
+      ...(rawEnt.industry_knowledge && typeof rawEnt.industry_knowledge === "object" ? rawEnt.industry_knowledge : {}),
+    },
+    business_insights:
+      Array.isArray(rawEnt.business_insights) && rawEnt.business_insights.length > 0
+        ? rawEnt.business_insights
+        : fallback.business_insights,
+    executive_advisor: {
+      ...fallback.executive_advisor,
+      ...(rawEnt.executive_advisor && typeof rawEnt.executive_advisor === "object" ? rawEnt.executive_advisor : {}),
+    },
+    business_questions:
+      Array.isArray(rawEnt.business_questions) && rawEnt.business_questions.length > 0
+        ? rawEnt.business_questions
+        : fallback.business_questions,
+    decision_support:
+      Array.isArray(rawEnt.decision_support) && rawEnt.decision_support.length > 0
+        ? rawEnt.decision_support
+        : fallback.decision_support,
   };
 }

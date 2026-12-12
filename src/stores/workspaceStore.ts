@@ -8,8 +8,12 @@ export interface Cell {
   output?: {
     type: "table" | "chart" | "text" | "markdown" | "error";
     data?: any;
+    rows?: Record<string, any>[];
+    columns?: string[];
+    rowCount?: number;
+    engine?: string;
     text?: string;
-    images?: string[]; // Array of base64 PNG strings
+    images?: string[];
     error?: {
       error_class: string;
       message: string;
@@ -27,6 +31,7 @@ export interface Notebook {
   name: string;
   cells: Cell[];
   updatedAt: string;
+  savedId?: string;
 }
 
 export interface PinnedItem {
@@ -40,6 +45,39 @@ export interface PinnedItem {
 export interface VariableInfo {
   type: string;
   summary: string;
+  value?: string;
+  size?: any;
+}
+
+export type KernelStatus = "Idle" | "Busy" | "Restarting" | "Error";
+
+export function createStarterNotebook(id = "nb-starter-1"): Notebook {
+  return {
+    id,
+    name: "Quickstart Analysis",
+    updatedAt: new Date().toISOString(),
+    cells: [
+      {
+        id: `${id}-c1`,
+        type: "markdown",
+        code: "# Python & SQL Studio\nQuery the attached dataset with **SQL** (`dataset`, `df`, or `data`) and analyze or chart it in **Python** (`df` and `sql_df`).",
+        output: {
+          type: "markdown",
+          text: "# Python & SQL Studio\nQuery the attached dataset with **SQL** (`dataset`, `df`, or `data`) and analyze or chart it in **Python** (`df` and `sql_df`).",
+        },
+      },
+      {
+        id: `${id}-c2`,
+        type: "sql",
+        code: "SELECT *\nFROM dataset\nLIMIT 15;",
+      },
+      {
+        id: `${id}-c3`,
+        type: "python",
+        code: "# Inspect the active dataset (df) or latest SQL query output (sql_df)\nprint(f\"Dataset shape: {df.shape[0]:,} rows x {df.shape[1]} columns\")\nif len(sql_df) > 0:\n    print(f\"Latest SQL result (sql_df): {sql_df.shape[0]:,} rows x {sql_df.shape[1]} columns\")\ndf.head(10)",
+      },
+    ],
+  };
 }
 
 interface WorkspaceState {
@@ -49,16 +87,16 @@ interface WorkspaceState {
   selectedDataset: any | null;
   datasetProfile: any | null;
   activeDatasetRows: any[];
-  
+
   // Pinned Items
   pinnedItems: PinnedItem[];
-  
+
   // Notebooks
   notebooks: Notebook[];
   activeNbId: string;
   kernelVariables: Record<string, VariableInfo>;
-  kernelStatus: "Idle" | "Busy";
-  
+  kernelStatus: KernelStatus;
+
   // Actions
   setSelectedWorkspaceId: (id: string) => void;
   setSelectedProjectId: (id: string) => void;
@@ -66,18 +104,18 @@ interface WorkspaceState {
   setSelectedDataset: (dataset: any | null) => void;
   setDatasetProfile: (profile: any | null) => void;
   setActiveDatasetRows: (rows: any[]) => void;
-  
+
   pinItem: (item: PinnedItem) => void;
   unpinItem: (id: string) => void;
   togglePinItem: (item: PinnedItem) => void;
-  
+
   setNotebooks: (notebooks: Notebook[] | ((prev: Notebook[]) => Notebook[])) => void;
   setActiveNbId: (id: string) => void;
   setKernelVariables: (vars: Record<string, VariableInfo>) => void;
-  setKernelStatus: (status: "Idle" | "Busy") => void;
+  setKernelStatus: (status: KernelStatus) => void;
 }
 
-const DEFAULT_NOTEBOOKS: Notebook[] = [];
+const DEFAULT_NOTEBOOKS: Notebook[] = [createStarterNotebook()];
 
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
@@ -89,15 +127,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       datasetProfile: null,
       activeDatasetRows: [],
       pinnedItems: [],
-      
+
       notebooks: DEFAULT_NOTEBOOKS,
-      activeNbId: DEFAULT_NOTEBOOKS[0]?.id || "nb-1",
+      activeNbId: DEFAULT_NOTEBOOKS[0].id,
       kernelVariables: {
-        "df": { type: "DataFrame", summary: "Loaded Dataset Frame" },
-        "metadata": { type: "dict", summary: "Dataset Metadata" },
-        "schema": { type: "dict", summary: "Schema Definition" },
-        "summary": { type: "dict", summary: "Statistical Summary" },
-        "column_info": { type: "dict", summary: "Detailed Column Meta" }
+        df: { type: "DataFrame", summary: "Active dataset DataFrame" },
+        sql_df: { type: "DataFrame", summary: "Latest SQL cell result" },
+        metadata: { type: "dict", summary: "Dataset metadata" },
+        schema: { type: "dict", summary: "Column types" },
       },
       kernelStatus: "Idle",
 
@@ -108,28 +145,33 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setDatasetProfile: (profile) => set({ datasetProfile: profile }),
       setActiveDatasetRows: (rows) => set({ activeDatasetRows: rows }),
 
-      pinItem: (item) => set((state) => {
-        if (state.pinnedItems.some(p => p.id === item.id)) return state;
-        return { pinnedItems: [item, ...state.pinnedItems] };
-      }),
-      unpinItem: (id) => set((state) => ({
-        pinnedItems: state.pinnedItems.filter(p => p.id !== id)
-      })),
-      togglePinItem: (item) => set((state) => {
-        const exists = state.pinnedItems.some(p => p.id === item.id);
-        if (exists) {
-          return { pinnedItems: state.pinnedItems.filter(p => p.id !== item.id) };
-        }
-        return { pinnedItems: [item, ...state.pinnedItems] };
-      }),
+      pinItem: (item) =>
+        set((state) => {
+          if (state.pinnedItems.some((p) => p.id === item.id)) return state;
+          return { pinnedItems: [item, ...state.pinnedItems] };
+        }),
+      unpinItem: (id) =>
+        set((state) => ({
+          pinnedItems: state.pinnedItems.filter((p) => p.id !== id),
+        })),
+      togglePinItem: (item) =>
+        set((state) => {
+          const exists = state.pinnedItems.some((p) => p.id === item.id);
+          if (exists) {
+            return { pinnedItems: state.pinnedItems.filter((p) => p.id !== item.id) };
+          }
+          return { pinnedItems: [item, ...state.pinnedItems] };
+        }),
 
-      setNotebooks: (notebooksUpdate) => set((state) => {
-        const updated = typeof notebooksUpdate === "function" ? notebooksUpdate(state.notebooks) : notebooksUpdate;
-        return { notebooks: updated };
-      }),
+      setNotebooks: (notebooksUpdate) =>
+        set((state) => {
+          const updated =
+            typeof notebooksUpdate === "function" ? notebooksUpdate(state.notebooks) : notebooksUpdate;
+          return { notebooks: updated };
+        }),
       setActiveNbId: (id) => set({ activeNbId: id }),
       setKernelVariables: (vars) => set({ kernelVariables: vars }),
-      setKernelStatus: (status) => set({ kernelStatus: status })
+      setKernelStatus: (status) => set({ kernelStatus: status }),
     }),
     {
       name: "vivexa-workspace-storage",
@@ -140,7 +182,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         pinnedItems: state.pinnedItems,
         notebooks: state.notebooks,
         activeNbId: state.activeNbId,
-      }), // Persist notebooks and IDs
+      }),
     }
   )
 );

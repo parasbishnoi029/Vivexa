@@ -247,13 +247,12 @@ export default function AdminPlans() {
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {plans.map((plan) => {
             const featuresList = Array.isArray(plan.features) ? plan.features : [];
-            const priceDisplay = plan.price_usd || (plan.price_inr === 0 ? "₹0" : `₹${plan.price_inr}`);
             return (
               <Card key={plan.id} className="bg-[#111114] border-zinc-800 flex flex-col transition-all hover:border-zinc-700 backdrop-blur-md">
                 <CardHeader>
                   <CardTitle className="text-base text-zinc-50 font-bold">{plan.name}</CardTitle>
-                  <CardDescription className="text-2xl font-black text-zinc-200 mt-2">
-                    {priceDisplay}
+                  <CardDescription className="text-xl font-bold text-zinc-300 mt-2">
+                    Coming Soon
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex-1">

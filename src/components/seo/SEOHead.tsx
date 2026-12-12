@@ -27,7 +27,8 @@ const DEFAULT_KEYWORDS = [
   "Enterprise BI Operating System",
   "IIT Jodhpur AI Startup",
   "Paras Bishnoi",
-  "Karunya Sharma"
+  "Karunya Sharma",
+  "Sarthak Singh"
 ];
 const BASE_URL = typeof window !== "undefined" ? window.location.origin : "https://vivexa.ai";
 const DEFAULT_OG_IMAGE = `${BASE_URL}/og-preview.png`;
@@ -70,6 +71,12 @@ export function SEOHead({
             "@type": "Person",
             "name": "Karunya Sharma",
             "jobTitle": "Co-Founder & CTO",
+            "alumniOf": "Indian Institute of Technology Jodhpur"
+          },
+          {
+            "@type": "Person",
+            "name": "Sarthak Singh",
+            "jobTitle": "Co-Founder & Business Analyst",
             "alumniOf": "Indian Institute of Technology Jodhpur"
           }
         ]

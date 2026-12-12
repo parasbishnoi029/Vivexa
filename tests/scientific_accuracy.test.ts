@@ -5,6 +5,16 @@ import { SandboxExecutionEngine } from "../server/services/SandboxExecutionEngin
 import { llmRouter } from "../server/services/llmRouter";
 import { DeterministicASTCompilerService } from "../server/services/DeterministicASTCompilerService";
 import { isUserAdmin } from "../server/utils/rbac";
+import { profileDataset, computeVIF, parseNumericCell } from "../src/lib/dataEngine";
+import { AnalysisValidator } from "../src/lib/analysisValidator";
+import {
+  studentTTwoSidedPValue,
+  fDistributionSf,
+  chi2Sf,
+  PythonCalculationClient,
+} from "../src/lib/pythonCalculationEngine";
+import { normalizeAnalyzeSummary } from "../server/services/aiAnalystHelpers";
+import { reconcilePythonAndAi } from "../server/services/TwoStepOrchestratorService";
 
 async function runAllTests() {
   console.log("Running Statistical Accuracy, SQL Engine, and Security Verification Suite...\n");
@@ -337,7 +347,195 @@ print(x.listdir('/'))
     console.log("[PASS] Security Hardening Verification: AST injection blocked, SQLite read-only authorizer enforced, and least-privilege RBAC verified.");
   }
 
-  console.log("\nALL 10 SCIENTIFIC, BENCHMARK, SQL, AND SECURITY VERIFICATION SUITES PASSED.");
+  // 11. Decision Intelligence Engine: Row-Aligned Pairwise Complete-Case Correlations with Missing Values (TS + Python)
+  {
+    const staggeredRows = [
+      { id: 1, x: null, y: 20, cat: "A" },
+      { id: 2, x: "$2", y: "$4", cat: "A" },
+      { id: 3, x: 3, y: null, cat: "A" },
+      { id: 4, x: 4, y: 8, cat: "B" },
+      { id: 5, x: "€5", y: "€10", cat: "B" },
+      { id: 6, x: null, y: 12, cat: "B" },
+      { id: 7, x: 7, y: 14, cat: "C" },
+      { id: 8, x: 8, y: null, cat: "C" },
+      { id: 9, x: 9, y: 18, cat: "C" },
+      { id: 10, x: "10%", y: "20%", cat: "C" },
+      { id: 11, x: 11, y: 22, cat: "C" },
+      { id: 12, x: 12, y: 24, cat: "C" },
+    ];
+    assert.equal(parseNumericCell("$1,250.50"), 1250.5);
+    assert.equal(parseNumericCell("€42.5"), 42.5);
+    assert.equal(parseNumericCell("15%"), 15);
+
+    const tsProfile = profileDataset(staggeredRows, "staggered_nulls");
+    const tsPair = tsProfile.correlations.find(
+      (c) => (c.col1 === "x" && c.col2 === "y") || (c.col1 === "y" && c.col2 === "x")
+    );
+    assert.ok(tsPair, "TS profileDataset must compute (x, y) correlation");
+    assert.ok(Math.abs(tsPair!.correlation - 1.0) < 1e-6, `Expected TS row-aligned r = 1.0, got ${tsPair!.correlation}`);
+    assert.ok(Math.abs((tsPair!.spearmanCorrelation ?? 0) - 1.0) < 1e-6, `Expected TS row-aligned Spearman rho = 1.0, got ${tsPair!.spearmanCorrelation}`);
+    assert.equal(tsPair!.sampleSize, 8, `Expected 8 complete (x,y) pairs, got ${tsPair!.sampleSize}`);
+
+    const pySummary = await PythonCalculationEngine.computeDatasetSummary({
+      datasetName: "staggered_nulls",
+      rows: staggeredRows,
+    });
+    const pyPair = pySummary.correlations.find(
+      (c) => (c.col1 === "x" && c.col2 === "y") || (c.col1 === "y" && c.col2 === "x")
+    );
+    assert.ok(pyPair, "Python dataset_summary must compute (x, y) correlation");
+    assert.ok(Math.abs(pyPair!.r - 1.0) < 1e-6, `Expected Python row-aligned r = 1.0, got ${pyPair!.r}`);
+    console.log(`[PASS] Row-Aligned Missing-Value Correlation Parity (TS + Python): TS r=${tsPair!.correlation} (n=${tsPair!.sampleSize}), Python r=${pyPair!.r}`);
+  }
+
+  // 12. Decision Intelligence Engine: Exact OLS Matrix-Inversion VIF & Exact Local Special Functions
+  {
+    const tP = studentTTwoSidedPValue(2.1213203435596424, 8);
+    assert.ok(Math.abs(tP - 0.066688) < 1e-4, `Expected exact Student-t p=0.066688, got ${tP}`);
+    const fP = fDistributionSf(27.0, 2, 6);
+    assert.ok(Math.abs(fP - 0.001) < 1e-6, `Expected exact Fisher-F(2,6) p=0.001000, got ${fP}`);
+    const cP = chi2Sf(5.9914645, 2);
+    assert.ok(Math.abs(cP - 0.05) < 1e-4, `Expected exact Chi2(2) p=0.05, got ${cP}`);
+
+    const localAnova = PythonCalculationClient.solveAnovaLocal(
+      ["A", "A", "A", "B", "B", "B", "C", "C", "C"],
+      [2, 3, 4, 5, 6, 7, 8, 9, 10]
+    );
+    assert.equal(localAnova.fStatistic, 27);
+    assert.ok(Math.abs(localAnova.pValue - 0.001) < 1e-5, `Expected local ANOVA p=0.001, got ${localAnova.pValue}`);
+    assert.equal(localAnova.significant, true);
+
+    const x1: number[] = [];
+    const x2: number[] = [];
+    const x3: number[] = [];
+    const z: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const a = Math.sin(i * 0.7);
+      const b = Math.cos(i * 1.3);
+      const noise = ((i * 17) % 11 - 5) * 0.002;
+      x1.push(a);
+      x2.push(b);
+      x3.push(a + b + noise);
+      z.push(Math.sin(i * 2.9 + 0.4));
+    }
+    const vifs = computeVIF({ x1, x2, x3, z });
+    assert.ok(vifs.x3 > 100, `Expected severe multicollinearity VIF > 100 for x3 = x1 + x2 + eps, got ${vifs.x3}`);
+    assert.ok(vifs.z >= 1.0 && vifs.z < 1.5, `Expected independent variable z to have VIF ~ 1.0, got ${vifs.z}`);
+    console.log(`[PASS] Exact OLS Matrix-Inversion VIF & Special Functions: VIF(x3)=${vifs.x3}, VIF(z)=${vifs.z}, F(2,6) p=${fP.toFixed(6)}`);
+  }
+
+  // 13. Decision Intelligence Engine: Full-Column Duplicate Detection (>2,000 rows) & Clean Dataset 100% Preservation
+  {
+    const identicalPrefixRows = Array.from({ length: 2200 }, (_, i) => ({
+      c1: "US",
+      c2: "Enterprise",
+      c3: "Active",
+      c4: "Q4",
+      c5: "SaaS",
+      unique_metric: 1000 + i * 3,
+      revenue: 5000 + i * 11,
+    }));
+    const prefixProfile = profileDataset(identicalPrefixRows, "large_prefix_test");
+    assert.equal(prefixProfile.duplicateRowsCount, 0, `Expected 0 duplicates across 2,200 unique rows, got ${prefixProfile.duplicateRowsCount}`);
+
+    const largeCleanRows = Array.from({ length: 2200 }, (_, i) => ({
+      record_id: `REC-${String(i + 1).padStart(5, "0")}`,
+      region: i % 2 === 0 ? "North" : "South",
+      segment: i % 2 === 0 ? "Enterprise" : "MidMarket",
+      units: 100 + (i % 100),
+      revenue: 1000 + (i % 100) * 10,
+    }));
+    const largeProfile = profileDataset(largeCleanRows, "large_clean_test");
+    assert.equal(largeProfile.duplicateRowsCount, 0, `Expected 0 duplicates, got ${largeProfile.duplicateRowsCount}`);
+    assert.equal(largeProfile.scores.completenessScore, 100, `Expected 100% completeness, got ${largeProfile.scores.completenessScore}`);
+    assert.ok(largeProfile.scores.dataQualityScore > 98, `Expected clean dataset quality > 98 (no artificial 98 ceiling), got ${largeProfile.scores.dataQualityScore}`);
+
+    const validation = AnalysisValidator.runFullValidation(largeProfile, largeCleanRows);
+    const correctedCompleteness = validation.pass3_sanityCheck.correctedScores?.completenessScore ?? largeProfile.scores.completenessScore;
+    const correctedIntegrity = validation.pass3_sanityCheck.correctedScores?.integrityScore ?? largeProfile.scores.integrityScore;
+    assert.equal(correctedCompleteness, 100, "Validator must preserve legitimate 100% completeness on clean dataset");
+    assert.equal(correctedIntegrity, 100, "Validator must preserve legitimate 100% integrity on clean dataset");
+
+    const validation2 = AnalysisValidator.runFullValidation(largeProfile, largeCleanRows);
+    assert.deepEqual(
+      validation.pass2_confidenceIntervals.confidenceIntervals,
+      validation2.pass2_confidenceIntervals.confidenceIntervals,
+      "Pass 2 bootstrap confidence intervals must be 100% deterministic across repeated runs"
+    );
+    console.log(`[PASS] Full-Column >2,000-Row Duplicate Detection & Deterministic Validation: duplicates=0, completeness=100%, quality=${largeProfile.scores.dataQualityScore}`);
+  }
+
+  // 14. Decision Intelligence Engine: Strict Schema Normalization, Hallucinated-Column Filtering & Drift Reconciliation
+  {
+    const sampleRows = Array.from({ length: 30 }, (_, i) => ({
+      marketing_spend: 100 + i * 25,
+      revenue: 500 + i * 120 + (i % 3) * 15,
+      region: i % 2 === 0 ? "North" : "South",
+    }));
+    const prof = profileDataset(sampleRows, "marketing_study");
+
+    const normalized = normalizeAnalyzeSummary(
+      {
+        executive_summary: {
+          headline: "Revenue tracks marketing spend strongly",
+          overview: "Across 30 rows, revenue scales linearly with marketing_spend.",
+        },
+        feature_drivers: [
+          { feature: "phantom_column", impact_score: 99, direction: "Positive", explanation: "Hallucinated column" },
+          { feature: "marketing_spend", impact_score: 95, direction: "Positive", explanation: "True column" },
+        ],
+      },
+      prof,
+      null,
+      null,
+      "marketing_study",
+      30,
+      3
+    );
+    assert.ok(Array.isArray(normalized.feature_drivers), "feature_drivers must be an array");
+    assert.ok(
+      normalized.feature_drivers.every((d: any) => d.feature !== "phantom_column"),
+      "normalizeAnalyzeSummary must strip hallucinated column names not present in dataset schema"
+    );
+    assert.ok(
+      normalized.feature_drivers.some((d: any) => d.feature === "marketing_spend"),
+      "normalizeAnalyzeSummary must preserve real schema columns"
+    );
+    assert.ok(Array.isArray(normalized.ml_benchmark_recommendations), "Must include ml_benchmark_recommendations array");
+
+    const reconciled = reconcilePythonAndAi(
+      {
+        status: "completed",
+        engine: "Python 3.11",
+        executionMs: 12,
+        summary: "Verified 30 rows with marketing_spend <-> revenue r = 0.998.",
+        verifiedFacts: [
+          { label: "Total Rows", value: "30", rawValue: 30 },
+          { label: "Top Correlation (marketing_spend ↔ revenue)", value: "r = 0.998", rawValue: 0.998 },
+        ],
+        metrics: {
+          totalRows: 30,
+          completenessPct: 85,
+          duplicateRows: 3,
+          topCorrelations: [{ col1: "marketing_spend", col2: "revenue", r: 0.998 }],
+        },
+      },
+      {
+        status: "completed",
+        model: "Test-LLM",
+        executionMs: 100,
+        summary: "This dataset contains 9,999 rows with zero missing values, zero duplicates, and a correlation of r = 0.12.",
+        insights: ["No missing values detected."],
+        recommendations: [],
+        caveats: [],
+      }
+    );
+    assert.ok(reconciled.numericDriftDetected >= 3, `Reconciler must detect multiple drifts, got ${reconciled.numericDriftDetected}`);
+    assert.ok(reconciled.accuracyScore < 70, `Expected penalized accuracyScore < 70 on multi-drift hallucination, got ${reconciled.accuracyScore}`);
+    console.log(`[PASS] Schema Normalization, Hallucination Stripping & Drift Reconciliation: numericDriftDetected=${reconciled.numericDriftDetected}, accuracyScore=${reconciled.accuracyScore}%`);
+  }
+
+  console.log("\nALL 14 SCIENTIFIC, DECISION INTELLIGENCE, BENCHMARK, SQL, AND SECURITY VERIFICATION SUITES PASSED.");
   process.exit(0);
 }
 

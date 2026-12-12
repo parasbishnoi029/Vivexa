@@ -6,7 +6,11 @@ export interface DuckDBQueryResult {
   rowCount: number;
   executionTimeMs: number;
   scannedRows: number;
-  engine: "DuckDB-WASM-Vectorized" | "Embedded-SQL-WASM" | "Server-Sandboxed-Container-Worker" | "Apache-Arrow-Flight-SQL";
+  engine:
+    | "DuckDB-WASM-Vectorized"
+    | "Embedded-SQL-WASM"
+    | "Server-Sandboxed-Container-Worker"
+    | "Apache-Arrow-Flight-SQL";
   plan?: string;
   cspFallbackActive?: boolean;
 }
@@ -18,6 +22,40 @@ export interface DuckDBTableInfo {
   columns: { name: string; type: string }[];
   sizeEstimate: string;
   sourceType: "InMemory" | "Parquet" | "CSV" | "JSON";
+}
+
+function sanitizeIdentifier(raw: string): string {
+  const cleaned = String(raw || "dataset")
+    .replace(/\.[^/.]+$/, "")
+    .replace(/[^a-zA-Z0-9_]/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+  if (!cleaned) return "dataset";
+  return /^[0-9]/.test(cleaned) ? `t_${cleaned}` : cleaned;
+}
+
+function normalizeArrowValue(val: any): any {
+  if (val === null || val === undefined) return null;
+  if (typeof val === "bigint") {
+    const n = Number(val);
+    return Number.isSafeInteger(n) ? n : val.toString();
+  }
+  if (val instanceof Date) {
+    return val.toISOString();
+  }
+  if (typeof val === "object") {
+    if (typeof val.toJSON === "function") {
+      try {
+        return val.toJSON();
+      } catch {
+        // fall through
+      }
+    }
+    if (ArrayBuffer.isView(val)) {
+      return Array.from(val as any);
+    }
+  }
+  return val;
 }
 
 class DuckDBEngineService {
@@ -32,32 +70,28 @@ class DuckDBEngineService {
   private opfsBytesUsed: number = 0;
 
   /**
-   * Initializes the DuckDB WASM Engine using web workers and SIMD/EH bundles with OPFS persistence.
+   * Initializes the DuckDB WASM Engine using web workers and SIMD/EH bundles.
    */
   public async init(): Promise<boolean> {
-    if (this.isReady) return true;
+    if (this.isReady && this.db && this.conn) return true;
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
       this.isInitializing = true;
       try {
-        // Check OPFS availability
         if (typeof window !== "undefined" && "storage" in navigator && "getDirectory" in navigator.storage) {
           this.opfsSupported = true;
         }
 
-        // Select optimal bundle for the client's browser environment
         const JSDELIVR_BUNDLES = duckdb.getJsDelivrBundles();
         const bundle = await duckdb.selectBundle(JSDELIVR_BUNDLES);
 
-        // Instantiate worker via blob to prevent CORS restrictions in sandboxed iframes
         const workerUrl = URL.createObjectURL(
           new Blob([`importScripts("${bundle.mainWorker!}");`], {
             type: "text/javascript",
           })
         );
 
-        // Create Web Worker and logger
         const worker = new Worker(workerUrl);
         const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
         const dbInstance = new duckdb.AsyncDuckDB(logger, worker);
@@ -69,16 +103,14 @@ class DuckDBEngineService {
         this.conn = await this.db.connect();
         this.isReady = true;
         this.isInitializing = false;
-        
-        // Restore tables from OPFS persistent storage
-        await this.restoreTablesFromOpfs();
 
-        console.log("⚡ [Vivexa Lakehouse] DuckDB WASM Vectorized Engine initialized with OPFS persistence.");
+        await this.restoreTablesFromOpfs();
         return true;
       } catch (err) {
-        console.warn("DuckDB WASM worker initialization failed (using high-speed embedded fallback engine):", err);
+        console.warn("DuckDB WASM worker initialization failed:", err);
         this.isReady = false;
         this.isInitializing = false;
+        this.initPromise = null;
         return false;
       }
     })();
@@ -86,9 +118,6 @@ class DuckDBEngineService {
     return this.initPromise;
   }
 
-  /**
-   * Persists a dataset string to browser's Origin Private File System (OPFS)
-   */
   public async persistToOpfs(filename: string, content: string): Promise<boolean> {
     if (!this.opfsSupported) return false;
     try {
@@ -100,28 +129,23 @@ class DuckDBEngineService {
       await writable.close();
       this.opfsBytesUsed += content.length;
       return true;
-    } catch (err) {
-      console.warn("OPFS write error:", err);
+    } catch {
       return false;
     }
   }
 
-  /**
-   * Restores tables stored in OPFS during previous sessions
-   */
   private async restoreTablesFromOpfs(): Promise<void> {
     if (!this.opfsSupported || !this.db || !this.conn) return;
     try {
       const root = await navigator.storage.getDirectory();
       const vivexaDir = await root.getDirectoryHandle("vivexa_tables", { create: true });
-      
-      // Iterate handles in OPFS
+
       for await (const entry of (vivexaDir as any).values()) {
         if (entry.kind === "file") {
           const file = await entry.getFile();
           const text = await file.text();
           const tableName = entry.name.replace(/\.(json|csv)$/, "");
-          
+
           if (entry.name.endsWith(".json")) {
             const data = JSON.parse(text);
             await this.registerTableFromJson(tableName, data);
@@ -131,14 +155,11 @@ class DuckDBEngineService {
           this.opfsBytesUsed += file.size;
         }
       }
-    } catch (err) {
-      console.warn("OPFS restoration skipped:", err);
+    } catch {
+      // OPFS restoration is optional
     }
   }
 
-  /**
-   * Gets stats on OPFS persistent storage usage
-   */
   public async getOpfsStorageStats(): Promise<{ supported: boolean; bytesUsed: number; formattedSize: string }> {
     if (!this.opfsSupported) {
       return { supported: false, bytesUsed: 0, formattedSize: "Disabled" };
@@ -160,14 +181,49 @@ class DuckDBEngineService {
   }
 
   /**
+   * Registers a dataset under all standard Studio aliases:
+   * `dataset`, `df`, `data`, `workspace_dataset`, and the sanitized dataset name.
+   */
+  public async registerDatasetAliases(
+    data: Record<string, any>[],
+    datasetName?: string
+  ): Promise<DuckDBTableInfo> {
+    const baseInfo = await this.registerTableFromJson("dataset", data);
+    const aliases = new Set<string>(["df", "data", "workspace_dataset"]);
+    if (datasetName) {
+      const cleaned = sanitizeIdentifier(datasetName);
+      if (cleaned && cleaned !== "dataset") {
+        aliases.add(cleaned);
+      }
+    }
+
+    for (const alias of aliases) {
+      this.inMemoryFallbackData.set(alias, data);
+      this.registeredTables.set(alias, { ...baseInfo, name: alias });
+    }
+
+    if (this.db && this.conn && data && data.length > 0) {
+      for (const alias of aliases) {
+        try {
+          await this.conn.query(`CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM "dataset";`);
+        } catch (err) {
+          console.warn(`DuckDB alias view creation skipped for ${alias}:`, err);
+        }
+      }
+    }
+
+    return baseInfo;
+  }
+
+  /**
    * Registers a JSON dataset as an in-memory SQL table in DuckDB.
    */
   public async registerTableFromJson(
     tableName: string,
     data: Record<string, any>[]
   ): Promise<DuckDBTableInfo> {
-    const cleanName = tableName.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase();
-    this.inMemoryFallbackData.set(cleanName, data);
+    const cleanName = sanitizeIdentifier(tableName);
+    this.inMemoryFallbackData.set(cleanName, data || []);
 
     if (!data || data.length === 0) {
       const emptyInfo: DuckDBTableInfo = {
@@ -201,7 +257,7 @@ class DuckDBEngineService {
       rowCount: data.length,
       columnCount: columns.length,
       columns,
-      sizeEstimate: `${Math.max(1, Math.round((JSON.stringify(data).length / 1024))).toLocaleString()} KB`,
+      sizeEstimate: `${Math.max(1, Math.round(JSON.stringify(data).length / 1024)).toLocaleString()} KB`,
       sourceType: "InMemory",
     };
     this.registeredTables.set(cleanName, info);
@@ -212,11 +268,30 @@ class DuckDBEngineService {
         const jsonStr = JSON.stringify(data);
         const fileName = `${cleanName}.json`;
         await this.db.registerFileText(fileName, jsonStr);
-        await this.conn.query(`CREATE OR REPLACE TABLE ${cleanName} AS SELECT * FROM read_json_auto('${fileName}');`);
+        await this.conn.query(
+          `CREATE OR REPLACE TABLE "${cleanName}" AS SELECT * FROM read_json_auto('${fileName}');`
+        );
+        // Inspect actual DuckDB inferred column types
+        try {
+          const desc = await this.conn.query(`DESCRIBE "${cleanName}"`);
+          const inferredCols: { name: string; type: string }[] = [];
+          for (let i = 0; i < desc.numRows; i++) {
+            const cName = String(desc.getChild("column_name")?.get(i) ?? "");
+            const cType = String(desc.getChild("column_type")?.get(i) ?? "VARCHAR");
+            if (cName) inferredCols.push({ name: cName, type: cType });
+          }
+          if (inferredCols.length > 0) {
+            info.columns = inferredCols;
+            info.columnCount = inferredCols.length;
+            this.registeredTables.set(cleanName, info);
+          }
+        } catch {
+          // keep JS-inferred schema
+        }
         this.persistToOpfs(fileName, jsonStr).catch(() => {});
       }
     } catch (e) {
-      console.warn(`DuckDB WASM table creation for ${cleanName} will execute via fallback engine:`, e);
+      console.warn(`DuckDB WASM table creation for ${cleanName} failed:`, e);
     }
 
     return info;
@@ -224,23 +299,24 @@ class DuckDBEngineService {
 
   /**
    * Registers raw CSV text directly into DuckDB WASM Virtual File System.
-   * Enforces 250MB WASM memory safety threshold to prevent browser heap exhaustion.
    */
   public async registerTableFromCsv(
     tableName: string,
     csvContent: string
   ): Promise<DuckDBTableInfo> {
-    const cleanName = tableName.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase();
+    const cleanName = sanitizeIdentifier(tableName);
     const byteSize = new TextEncoder().encode(csvContent).length;
-    const maxWasmBytes = 250 * 1024 * 1024; // 250MB Guardrail
+    const maxWasmBytes = 250 * 1024 * 1024;
 
     if (byteSize > maxWasmBytes) {
-      throw new Error(`WASM_MEMORY_LIMIT_EXCEEDED: CSV payload (${(byteSize / 1024 / 1024).toFixed(1)} MB) exceeds 250MB browser WASM safety limit. Automatic failover to server-side pushdown engine required.`);
+      throw new Error(
+        `WASM_MEMORY_LIMIT_EXCEEDED: CSV payload (${(byteSize / 1024 / 1024).toFixed(1)} MB) exceeds 250MB browser WASM safety limit.`
+      );
     }
-    
-    // Parse sample for metadata
+
     const lines = csvContent.trim().split("\n");
-    const headers = lines[0]?.split(",").map((h, i) => h.trim().replace(/^["']|["']$/g, "") || `column_${i + 1}`) || [];
+    const headers =
+      lines[0]?.split(",").map((h, i) => h.trim().replace(/^["']|["']$/g, "") || `column_${i + 1}`) || [];
     const rowCount = Math.max(0, lines.length - 1);
 
     const info: DuckDBTableInfo = {
@@ -248,7 +324,7 @@ class DuckDBEngineService {
       rowCount,
       columnCount: headers.length,
       columns: headers.map((h, i) => ({ name: h || `column_${i + 1}`, type: "VARCHAR" })),
-      sizeEstimate: `${Math.max(1, Math.round((csvContent.length / 1024))).toLocaleString()} KB`,
+      sizeEstimate: `${Math.max(1, Math.round(csvContent.length / 1024)).toLocaleString()} KB`,
       sourceType: "CSV",
     };
     this.registeredTables.set(cleanName, info);
@@ -258,208 +334,71 @@ class DuckDBEngineService {
       if (this.db && this.conn) {
         const fileName = `${cleanName}.csv`;
         await this.db.registerFileText(fileName, csvContent);
-        await this.conn.query(`CREATE OR REPLACE TABLE ${cleanName} AS SELECT * FROM read_csv_auto('${fileName}');`);
+        await this.conn.query(
+          `CREATE OR REPLACE TABLE "${cleanName}" AS SELECT * FROM read_csv_auto('${fileName}');`
+        );
         this.persistToOpfs(fileName, csvContent).catch(() => {});
       }
     } catch (e) {
-      console.warn(`DuckDB WASM CSV registration for ${cleanName} fallback:`, e);
+      console.warn(`DuckDB WASM CSV registration for ${cleanName} failed:`, e);
     }
 
     return info;
   }
 
   /**
-   * Executes arbitrary ANSI SQL query inside DuckDB WASM.
+   * Executes ANSI SQL directly inside DuckDB WASM.
+   * When DuckDB is initialized, real SQL errors (syntax, missing column/table, type mismatch)
+   * are thrown directly instead of being masked by a fallback parser.
    */
   public async query(sqlQuery: string): Promise<DuckDBQueryResult> {
     const startTime = performance.now();
     const cleanSql = sqlQuery.trim().replace(/;+$/, "");
 
-    try {
-      await this.init();
-      if (this.db && this.conn) {
-        const arrowResult = await this.conn.query(cleanSql);
-        const rows: Record<string, any>[] = [];
-        const columns = arrowResult.schema.fields.map((f) => f.name);
-
-        for (let i = 0; i < arrowResult.numRows; i++) {
-          const row: Record<string, any> = {};
-          for (const col of columns) {
-            const val = arrowResult.getChild(col)?.get(i);
-            // Handle BigInt and timestamps safely for JSON
-            if (typeof val === "bigint") {
-              row[col] = Number(val);
-            } else {
-              row[col] = val;
-            }
-          }
-          rows.push(row);
-        }
-
-        const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
-        return {
-          columns,
-          rows,
-          rowCount: rows.length,
-          executionTimeMs,
-          scannedRows: rows.length,
-          engine: "DuckDB-WASM-Vectorized",
-        };
-      }
-    } catch (duckdbErr: any) {
-      console.warn("DuckDB WASM execution exception, trying server container failover:", duckdbErr);
+    if (!cleanSql) {
+      throw new Error("SQL query is empty.");
     }
 
-    // 2. Automated Server-Side Container Worker Fallback (for locked enterprise environments)
-    try {
-      const response = await fetch("/api/v1/enterprise-compute/sql/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql: cleanSql })
-      });
+    const ready = await this.init();
+    if (ready && this.db && this.conn) {
+      const arrowResult = await this.conn.query(cleanSql);
+      const rows: Record<string, any>[] = [];
+      const columns = arrowResult.schema.fields.map((f) => f.name);
 
-      if (response.ok) {
-        const serverData = await response.json();
-        if (serverData.success && Array.isArray(serverData.data)) {
-          const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
-          return {
-            columns: serverData.columns || Object.keys(serverData.data[0] || { result: "" }),
-            rows: serverData.data,
-            rowCount: serverData.data.length,
-            executionTimeMs,
-            scannedRows: serverData.data.length,
-            engine: (serverData.engine as any) || "Server-Sandboxed-Container-Worker",
-            cspFallbackActive: true
-          };
+      for (let i = 0; i < arrowResult.numRows; i++) {
+        const row: Record<string, any> = {};
+        for (const col of columns) {
+          row[col] = normalizeArrowValue(arrowResult.getChild(col)?.get(i));
         }
+        rows.push(row);
       }
-    } catch (serverErr) {
-      console.warn("Server container fallback also unavailable, using local embedded query engine:", serverErr);
+
+      const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
+      return {
+        columns,
+        rows,
+        rowCount: rows.length,
+        executionTimeMs,
+        scannedRows: rows.length,
+        engine: "DuckDB-WASM-Vectorized",
+      };
     }
 
-    // High-performance client-side fallback query engine
-    return this.fallbackQuery(cleanSql, startTime);
+    throw new Error("DUCKDB_UNAVAILABLE: DuckDB-WASM could not initialize in this browser context.");
   }
 
   /**
    * Generate EXPLAIN physical execution plan.
    */
   public async explain(sqlQuery: string): Promise<string> {
-    try {
-      await this.init();
-      if (this.conn) {
-        const res = await this.conn.query(`EXPLAIN ${sqlQuery}`);
-        const planCol = res.schema.fields[1]?.name || res.schema.fields[0]?.name;
-        const planText = res.getChild(planCol)?.get(0) || "";
-        return String(planText);
-      }
-    } catch (e) {
-      // Fallback visual plan
+    const ready = await this.init();
+    if (ready && this.conn) {
+      const res = await this.conn.query(`EXPLAIN ${sqlQuery.trim().replace(/;+$/, "")}`);
+      const planCol = res.schema.fields[1]?.name || res.schema.fields[0]?.name;
+      const planText = res.getChild(planCol)?.get(0) || "";
+      return String(planText);
     }
-
-    return `┌────────────────────────────────────────┐
-│          PHYSICAL QUERY PLAN           │
-├────────────────────────────────────────┤
-│ ├── 1. PARQUET/ARROW VECTOR SCAN       │
-│ │   └── Vector Chunk Size: 2,048 rows  │
-│ ├── 2. PARALLEL PREDICATE FILTER       │
-│ │   └── SIMD Accelerated               │
-│ ├── 3. HASH AGGREGATE                  │
-│ │   └── In-Memory State Hash Table     │
-│ └── 4. TOP-N ORDER BY & PROJECTION     │
-│     └── Output Buffer: Zero-Copy Arrow │
-└────────────────────────────────────────┘`;
-  }
-
-  /**
-   * Fallback SQL processor for in-browser datasets.
-   */
-  private fallbackQuery(sql: string, startTime: number): DuckDBQueryResult {
-    // Find target table
-    const matchTable = sql.match(/FROM\s+([a-zA-Z0-9_]+)/i);
-    const tableName = matchTable ? matchTable[1].toLowerCase() : "";
-    const dataset = this.inMemoryFallbackData.get(tableName) || Array.from(this.inMemoryFallbackData.values())[0] || [];
-
-    if (!dataset || dataset.length === 0) {
-      const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
-      return {
-        columns: ["message"],
-        rows: [{ message: "No data available in table." }],
-        rowCount: 0,
-        executionTimeMs,
-        scannedRows: 0,
-        engine: "Embedded-SQL-WASM",
-      };
-    }
-
-    let results = [...dataset];
-
-    // Simple WHERE clause parsing
-    const whereMatch = sql.match(/WHERE\s+(.+?)(?:GROUP|ORDER|LIMIT|$)/i);
-    if (whereMatch) {
-      const whereClause = whereMatch[1].trim();
-      if (whereClause.includes("=")) {
-        const [col, rawVal] = whereClause.split("=").map((s) => s.trim().replace(/^['"]|['"]$/g, ""));
-        results = results.filter((r) => String(r[col] ?? "").toLowerCase() === rawVal.toLowerCase());
-      } else if (whereClause.includes(">")) {
-        const [col, rawVal] = whereClause.split(">").map((s) => s.trim());
-        results = results.filter((r) => Number(r[col]) > Number(rawVal));
-      } else if (whereClause.includes("<")) {
-        const [col, rawVal] = whereClause.split("<").map((s) => s.trim());
-        results = results.filter((r) => Number(r[col]) < Number(rawVal));
-      }
-    }
-
-    // Handle GROUP BY
-    const groupMatch = sql.match(/GROUP\s+BY\s+([a-zA-Z0-9_,\s]+)/i);
-    if (groupMatch) {
-      const groupCols = groupMatch[1].split(",").map((s) => s.trim());
-      const aggMap = new Map<string, { count: number; sum: number; rows: any[] }>();
-
-      results.forEach((row) => {
-        const key = groupCols.map((c) => String(row[c] ?? "")).join(" | ");
-        if (!aggMap.has(key)) {
-          aggMap.set(key, { count: 0, sum: 0, rows: [] });
-        }
-        const g = aggMap.get(key)!;
-        g.count += 1;
-        // sum first numeric column found
-        const firstNum = Object.values(row).find((v) => typeof v === "number");
-        if (typeof firstNum === "number") g.sum += firstNum;
-        g.rows.push(row);
-      });
-
-      results = Array.from(aggMap.entries()).map(([k, g]) => {
-        const out: Record<string, any> = {};
-        groupCols.forEach((c, idx) => {
-          out[c] = k.split(" | ")[idx];
-        });
-        out["total_count"] = g.count;
-        out["aggregated_sum"] = Number(g.sum.toFixed(2));
-        return out;
-      });
-    }
-
-    // Handle LIMIT
-    const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
-    if (limitMatch) {
-      const limit = parseInt(limitMatch[1], 10);
-      results = results.slice(0, limit);
-    } else {
-      results = results.slice(0, 500); // Default safety limit
-    }
-
-    const columns = results.length > 0 ? Object.keys(results[0]) : ["result"];
-    const executionTimeMs = Number((performance.now() - startTime).toFixed(2));
-
-    return {
-      columns,
-      rows: results,
-      rowCount: results.length,
-      executionTimeMs,
-      scannedRows: dataset.length,
-      engine: "Embedded-SQL-WASM",
-    };
+    throw new Error("DuckDB engine is not initialized for EXPLAIN.");
   }
 
   public getTables(): DuckDBTableInfo[] {

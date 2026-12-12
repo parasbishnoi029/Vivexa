@@ -1,6 +1,6 @@
 import { pyodideSandbox } from "@/lib/pyodideSandbox";
 import { AdaptiveQueryRouter } from "@/lib/adaptiveQueryRouter";
-import type { Cell, Notebook } from "@/stores/workspaceStore";
+import type { KernelStatus, Notebook, VariableInfo } from "@/stores/workspaceStore";
 
 export interface RunCellParams {
   cellId: string;
@@ -8,6 +8,9 @@ export interface RunCellParams {
   activeNbId: string;
   selectedDatasetId: string;
   selectedDataset: any;
+  datasetRows?: Record<string, any>[];
+  lastSqlRows?: Record<string, any>[];
+  lastSqlKey?: string;
   accessToken?: string;
   controller: AbortController;
   setNotebooks: (updater: Notebook[] | ((prev: Notebook[]) => Notebook[])) => void;
@@ -15,8 +18,9 @@ export interface RunCellParams {
   setCellExecutionMeta: React.Dispatch<
     React.SetStateAction<Record<string, { durationMs: number; timestamp: string }>>
   >;
-  setKernelVariables: (vars: any) => void;
-  setKernelStatus: (status: "Idle" | "Busy" | "Restarting" | "Error") => void;
+  setKernelVariables: (vars: Record<string, VariableInfo>) => void;
+  setKernelStatus: (status: KernelStatus) => void;
+  onSqlResultRows?: (rows: Record<string, any>[], columns: string[]) => void;
   onToastError: (msg: string) => void;
   onCleanupController: () => void;
 }
@@ -27,6 +31,9 @@ export async function runNotebookCell({
   activeNbId,
   selectedDatasetId,
   selectedDataset,
+  datasetRows,
+  lastSqlRows,
+  lastSqlKey,
   accessToken,
   controller,
   setNotebooks,
@@ -34,11 +41,13 @@ export async function runNotebookCell({
   setCellExecutionMeta,
   setKernelVariables,
   setKernelStatus,
+  onSqlResultRows,
   onToastError,
   onCleanupController,
 }: RunCellParams): Promise<void> {
   const startTime = performance.now();
   setKernelStatus("Busy");
+
   setNotebooks((prev) =>
     prev.map((nb) =>
       nb.id !== activeNbId
@@ -57,7 +66,16 @@ export async function runNotebookCell({
     return;
   }
 
-  // Toggle markdown to rendered view
+  // Resolve rows from explicit activeDatasetRows first, then dataset object fields
+  const resolvedRows: Record<string, any>[] | undefined =
+    datasetRows && datasetRows.length > 0
+      ? datasetRows
+      : (selectedDataset as any)?.sample_rows ||
+        (selectedDataset as any)?.preview_data ||
+        (selectedDataset as any)?.rows ||
+        undefined;
+
+  // Markdown cell render toggle
   if (cell.type === "markdown") {
     onCleanupController();
     setMarkdownEditModes((prev) => {
@@ -85,12 +103,24 @@ export async function runNotebookCell({
   // Python execution in browser Pyodide WASM sandbox
   if (cell.type === "python") {
     try {
-      const datasetRows =
-        (selectedDataset as any)?.sample_rows || (selectedDataset as any)?.preview_data || undefined;
-      const pyResult = await pyodideSandbox.execute(cellId, cell.code, datasetRows);
+      const datasetKey = selectedDatasetId
+        ? `${selectedDatasetId}:${resolvedRows?.length || 0}`
+        : `rows:${resolvedRows?.length || 0}`;
+
+      const pyResult = await pyodideSandbox.execute(cellId, cell.code, resolvedRows, {
+        datasetKey,
+        datasetName: selectedDataset?.name || "dataset",
+        sqlRows: lastSqlRows,
+        sqlKey: lastSqlKey,
+      });
+
+      if (controller.signal.aborted) {
+        onCleanupController();
+        setKernelStatus("Idle");
+        return;
+      }
 
       const endTime = performance.now();
-      const execTime = ((endTime - startTime) / 1000).toFixed(2);
       const durationMs = Math.round(endTime - startTime);
 
       setCellExecutionMeta((prev) => ({
@@ -111,15 +141,15 @@ export async function runNotebookCell({
                     return {
                       ...c,
                       isExecuting: false,
-                      executionTime: execTime + "s",
                       output: {
                         type: "error" as const,
+                        engine: pyResult.engine || "Pyodide WASM",
                         error: {
                           error_class: "SecuritySandboxViolation",
-                          message: pyResult.error || "Blocked dangerous system access attempt.",
+                          message: pyResult.error || "Blocked system access attempt.",
                           line_number: null,
                           suggested_fix:
-                            "System syscalls (os, sys, subprocess, socket, ctypes, raw I/O) are blocked by the Zero-Trust Pyodide sandbox. Use pandas, numpy, scipy, and matplotlib for data science computations.",
+                            "System syscalls (os, subprocess, socket, ctypes) are blocked in the browser Python sandbox. Use pandas, numpy, scipy, and matplotlib.",
                         },
                       },
                     };
@@ -129,14 +159,14 @@ export async function runNotebookCell({
                     return {
                       ...c,
                       isExecuting: false,
-                      executionTime: execTime + "s",
                       output: {
                         type: "error" as const,
+                        engine: pyResult.engine || "Pyodide WASM",
                         error: {
                           error_class: "PythonRuntimeError",
-                          message: pyResult.error || "Runtime execution failed",
+                          message: pyResult.error || "Python execution failed.",
                           line_number: null,
-                          suggested_fix: "Check your Python syntax, variable names, and dataset references.",
+                          suggested_fix: "Check your Python syntax, column names, and DataFrame references.",
                           traceback: pyResult.stderr || pyResult.error,
                         },
                       },
@@ -150,24 +180,43 @@ export async function runNotebookCell({
                     return {
                       ...c,
                       isExecuting: false,
-                      executionTime: execTime + "s",
                       output: {
                         type: "chart" as const,
                         images: cleanFigures,
-                        text: pyResult.stdout || "",
+                        text: [pyResult.stdout, pyResult.result].filter(Boolean).join("\n").trim(),
+                        engine: pyResult.engine || "Pyodide WASM",
                       },
                     };
                   }
 
+                  if (Array.isArray(pyResult.tableData) && pyResult.tableData.length > 0) {
+                    return {
+                      ...c,
+                      isExecuting: false,
+                      output: {
+                        type: "table" as const,
+                        data: pyResult.tableData,
+                        rows: pyResult.tableData,
+                        columns: pyResult.columns || Object.keys(pyResult.tableData[0] || {}),
+                        rowCount: pyResult.totalRows ?? pyResult.tableData.length,
+                        text: pyResult.stdout?.trim() || undefined,
+                        engine: pyResult.engine || "Pyodide WASM",
+                      },
+                    };
+                  }
+
+                  const combinedText = [pyResult.stdout, pyResult.result]
+                    .filter((part) => Boolean(part && String(part).trim()))
+                    .join("\n")
+                    .trim();
+
                   return {
                     ...c,
                     isExecuting: false,
-                    executionTime: execTime + "s",
                     output: {
                       type: "text" as const,
-                      text:
-                        (pyResult.stdout + "\n" + (pyResult.result || "")).trim() ||
-                        "Executed successfully in browser WASM sandbox.",
+                      text: combinedText || "Executed cleanly (no stdout produced).",
+                      engine: pyResult.engine || "Pyodide WASM",
                     },
                   };
                 }),
@@ -175,8 +224,17 @@ export async function runNotebookCell({
         )
       );
 
-      if (pyResult.variables) {
-        setKernelVariables(pyResult.variables as any);
+      if (pyResult.variables && Object.keys(pyResult.variables).length > 0) {
+        const formattedVars: Record<string, VariableInfo> = {};
+        for (const [k, v] of Object.entries(pyResult.variables)) {
+          formattedVars[k] = {
+            type: v.type || "object",
+            summary: v.summary || v.value || v.type || "object",
+            value: v.value,
+            size: v.size,
+          };
+        }
+        setKernelVariables(formattedVars);
       }
 
       setKernelStatus("Idle");
@@ -198,9 +256,9 @@ export async function runNotebookCell({
                           type: "error" as const,
                           error: {
                             error_class: "PyodideSandboxException",
-                            message: err.message || "Failed to execute in isolated sandbox.",
+                            message: err?.message || "Failed to execute in browser Python sandbox.",
                             line_number: null,
-                            suggested_fix: "Verify dataset structure and ensure code completes within sandbox timeout.",
+                            suggested_fix: "Restart the Python kernel or verify your dataset is loaded.",
                           },
                         },
                       }
@@ -215,32 +273,46 @@ export async function runNotebookCell({
     }
   }
 
-  // SQL execution via Adaptive Query Pushdown Router
+  // SQL execution via real DuckDB-WASM with clean server SQL failover
   if (cell.type === "sql") {
     try {
-      const datasetRows =
-        (selectedDataset as any)?.sample_rows ||
-        (selectedDataset as any)?.preview_data ||
-        (selectedDataset as any)?.rows ||
-        undefined;
       const datasetInfo = selectedDataset
         ? {
             id: selectedDataset.id,
             name: selectedDataset.name,
-            rowCount: (selectedDataset as any).row_count || datasetRows?.length || 10000,
-            sizeBytes: (selectedDataset as any).size_bytes || 5000000,
+            rowCount:
+              (selectedDataset as any).row_count ||
+              (selectedDataset as any).rows ||
+              resolvedRows?.length ||
+              0,
+            sizeBytes:
+              (selectedDataset as any).size_bytes ||
+              Math.max(1024, (resolvedRows?.length || 1) * 256),
             storageType: (selectedDataset as any).storage_type || "local_wasm",
             remoteWarehouseUrl: (selectedDataset as any).remote_warehouse_url,
           }
         : undefined;
 
-      const routerResult = await AdaptiveQueryRouter.execute(cell.code, datasetInfo, datasetRows);
-      const durationMs = routerResult.durationMs || Math.round(performance.now() - startTime);
+      const routerResult = await AdaptiveQueryRouter.execute(cell.code, datasetInfo, resolvedRows);
 
+      if (controller.signal.aborted) {
+        onCleanupController();
+        setKernelStatus("Idle");
+        return;
+      }
+
+      const durationMs = Math.round(routerResult.durationMs || performance.now() - startTime);
       setCellExecutionMeta((prev) => ({
         ...prev,
         [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() },
       }));
+
+      const engineLabel =
+        routerResult.engine === "DuckDB-WASM-Vectorized"
+          ? "DuckDB-WASM"
+          : routerResult.engine === "Server-OLAP-Streaming"
+            ? "Server SQL"
+            : routerResult.engine;
 
       setNotebooks((prev) =>
         prev.map((nb) =>
@@ -255,44 +327,39 @@ export async function runNotebookCell({
                     return {
                       ...c,
                       isExecuting: false,
-                      executionTime: `${(durationMs / 1000).toFixed(2)}s`,
                       output: {
                         type: "error" as const,
+                        engine: engineLabel,
                         error: {
                           error_class: "SQLQueryError",
-                          message: routerResult.error || "Query execution failed.",
-                          suggested_fix: "Check your SQL table alias and clause syntax.",
+                          message: routerResult.error || "SQL query execution failed.",
+                          suggested_fix:
+                            "Query against table `dataset` (or `df` / `data`) and verify column names in the Schema Explorer.",
                           line_number: null,
                         },
                       },
                     };
                   }
 
-                  if (routerResult.columns && routerResult.rows) {
-                    return {
-                      ...c,
-                      isExecuting: false,
-                      executionTime: `${(durationMs / 1000).toFixed(2)}s`,
-                      output: {
-                        type: "table" as const,
-                        columns: routerResult.columns,
-                        rows: routerResult.rows,
-                        text: `[${
-                          routerResult.engine === "remote_pushdown"
-                            ? "⚡ Remote Warehouse Pushdown"
-                            : "🦆 DuckDB-WASM Local"
-                        }] ${routerResult.rowCount} rows retrieved in ${durationMs}ms.`,
-                      },
-                    };
-                  }
+                  const rows = Array.isArray(routerResult.rows) ? routerResult.rows : [];
+                  const columns =
+                    routerResult.columns && routerResult.columns.length > 0
+                      ? routerResult.columns
+                      : rows.length > 0
+                        ? Object.keys(rows[0])
+                        : [];
 
                   return {
                     ...c,
                     isExecuting: false,
-                    executionTime: `${(durationMs / 1000).toFixed(2)}s`,
                     output: {
-                      type: "text" as const,
-                      text: `Executed successfully via ${routerResult.engine}.`,
+                      type: "table" as const,
+                      data: rows,
+                      rows,
+                      columns,
+                      rowCount: routerResult.rowCount ?? rows.length,
+                      engine: engineLabel,
+                      text: `${rows.length.toLocaleString()} rows in ${durationMs}ms (${engineLabel}) — available in Python as sql_df`,
                     },
                   };
                 }),
@@ -300,33 +367,74 @@ export async function runNotebookCell({
         )
       );
 
+      if (routerResult.success && Array.isArray(routerResult.rows)) {
+        const cols =
+          routerResult.columns && routerResult.columns.length > 0
+            ? routerResult.columns
+            : routerResult.rows.length > 0
+              ? Object.keys(routerResult.rows[0])
+              : [];
+        onSqlResultRows?.(routerResult.rows, cols);
+      }
+
       setKernelStatus("Idle");
       onCleanupController();
       return;
     } catch (sqlErr: any) {
-      console.warn("Adaptive router fallback to backend kernel:", sqlErr);
+      onToastError(sqlErr?.message || "SQL execution failed.");
+      setNotebooks((prev) =>
+        prev.map((nb) =>
+          nb.id !== activeNbId
+            ? nb
+            : {
+                ...nb,
+                cells: nb.cells.map((c) =>
+                  c.id === cellId
+                    ? {
+                        ...c,
+                        isExecuting: false,
+                        output: {
+                          type: "error" as const,
+                          error: {
+                            error_class: "SQLQueryError",
+                            message: sqlErr?.message || "SQL execution failed.",
+                            line_number: null,
+                            suggested_fix: "Check SQL syntax and verify a dataset is attached.",
+                          },
+                        },
+                      }
+                    : c
+                ),
+              }
+        )
+      );
+      setKernelStatus("Idle");
+      onCleanupController();
+      return;
     }
   }
 
-  // Fallback: Backend execution engine
+  // Fallback for any unhandled cell type via authenticated backend route
   try {
     const response = await fetch("/api/v1/notebook/run", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken || ""}`,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       signal: controller.signal,
       body: JSON.stringify({
         code: cell.code,
         type: cell.type,
-        datasetId: selectedDatasetId,
+        datasetId: selectedDatasetId || "none",
+        datasetName: selectedDataset?.name || "dataset",
+        datasetRows: resolvedRows?.slice(0, 5000),
       }),
     });
 
     const result = await response.json();
     if (!result.success || !result.data) {
-      throw new Error(result.error || "Failed to execute cell inside active Python kernel.");
+      throw new Error(result.error || "Cell execution failed.");
     }
 
     const kernelPayload = result.data;
@@ -344,79 +452,51 @@ export async function runNotebookCell({
               ...nb,
               cells: nb.cells.map((c) => {
                 if (c.id !== cellId) return c;
-                let finalOutput: any = null;
-
                 if (kernelPayload.outputType === "error") {
-                  finalOutput = {
-                    type: "error",
-                    error: kernelPayload.error,
-                    text: kernelPayload.text || kernelPayload.error?.message,
-                  };
-                  onToastError(`Cell execution failed with Python ${kernelPayload.error?.error_class || "Exception"}`);
-                } else if (kernelPayload.outputType === "chart") {
-                  finalOutput = {
-                    type: "chart",
-                    images: kernelPayload.images,
-                    text: kernelPayload.text,
-                  };
-                } else if (kernelPayload.outputType === "table") {
-                  finalOutput = {
-                    type: "table",
-                    data: kernelPayload.data,
-                  };
-                } else {
-                  finalOutput = {
-                    type: "text",
-                    text: kernelPayload.text,
+                  return {
+                    ...c,
+                    isExecuting: false,
+                    output: {
+                      type: "error" as const,
+                      error: kernelPayload.error,
+                      text: kernelPayload.text || kernelPayload.error?.message,
+                    },
                   };
                 }
-
-                return { ...c, isExecuting: false, output: finalOutput };
+                if (kernelPayload.outputType === "table") {
+                  const rows = Array.isArray(kernelPayload.data) ? kernelPayload.data : [];
+                  return {
+                    ...c,
+                    isExecuting: false,
+                    output: {
+                      type: "table" as const,
+                      data: rows,
+                      rows,
+                      columns: result.columns || Object.keys(rows[0] || {}),
+                      rowCount: rows.length,
+                      engine: "Server Kernel",
+                    },
+                  };
+                }
+                return {
+                  ...c,
+                  isExecuting: false,
+                  output: {
+                    type: "text" as const,
+                    text: kernelPayload.text || "",
+                    engine: "Server Kernel",
+                  },
+                };
               }),
             }
       )
     );
-
-    if (kernelPayload.variables && Object.keys(kernelPayload.variables).length > 0) {
-      setKernelVariables(kernelPayload.variables);
-    }
   } catch (err: any) {
-    if (err.name === "AbortError") {
-      return;
+    if (err?.name !== "AbortError") {
+      onToastError(err?.message || "Execution error.");
     }
-    console.error(err);
-    onToastError(err.message || "Execution process encountered a connection error.");
-    setNotebooks((prev) =>
-      prev.map((nb) =>
-        nb.id !== activeNbId
-          ? nb
-          : {
-              ...nb,
-              cells: nb.cells.map((c) =>
-                c.id === cellId
-                  ? {
-                      ...c,
-                      isExecuting: false,
-                      output: {
-                        type: "error",
-                        error: {
-                          error_class: "NetworkConnectionError",
-                          message: err.message || "Failed to contact the backend Python kernel wrapper service.",
-                          line_number: null,
-                          suggested_fix: "Ensure your dev server is running and database configuration is set.",
-                        },
-                      },
-                    }
-                  : c
-              ),
-            }
-      )
-    );
   } finally {
     onCleanupController();
-    const stillExecuting = activeNb.cells.some((c) => c.id !== cellId && c.isExecuting);
-    if (!stillExecuting) {
-      setKernelStatus("Idle");
-    }
+    setKernelStatus("Idle");
   }
 }

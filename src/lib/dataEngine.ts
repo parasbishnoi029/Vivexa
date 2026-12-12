@@ -5,7 +5,7 @@
  */
 
 import { AnalysisValidator, MultiPassValidationReport } from "./analysisValidator";
-import { PythonCalculationClient } from "./pythonCalculationEngine";
+import { PythonCalculationClient, chi2Sf } from "./pythonCalculationEngine";
 
 export interface ColumnProfile {
   name: string;
@@ -59,7 +59,11 @@ export interface CorrelationPair {
   col2: string;
   correlation: number; // Pearson -1 to 1
   spearmanCorrelation: number; // Spearman rank -1 to 1
+  tStatistic?: number;
   pValue: number;
+  fdrAdjustedQValue?: number;
+  significantFdr05?: boolean;
+  sampleSize?: number;
   strength: 'Strong Positive' | 'Moderate Positive' | 'Weak' | 'Moderate Negative' | 'Strong Negative';
 }
 
@@ -166,44 +170,117 @@ export function giniImpurity(counts: number[]): number {
 }
 
 /**
- * High-Precision Multi-Variable Ordinary Least Squares (OLS) Variance Inflation Factor (VIF)
- * Calculates exact multicollinearity metrics using OLS regression per predictor.
+ * Parses currency/percentage/comma-formatted cells with exact parity to Python safe_float.
  */
-export function computeVIF(numericMap: Record<string, number[]>): Record<string, number> {
-  const cols = Object.keys(numericMap);
+export function parseNumericCell(v: any): number | null {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const s = String(v).trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+  if (lower === "null" || lower === "nan" || lower === "n/a" || lower === "na" || lower === "none" || lower === "undefined") {
+    return null;
+  }
+  const cleaned = s.replace(/[\$€£₹¥,\s%]/g, "");
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+function invertMatrix(matrix: number[][]): number[][] | null {
+  const n = matrix.length;
+  const aug: number[][] = matrix.map((row, i) => [
+    ...row,
+    ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)),
+  ]);
+
+  for (let i = 0; i < n; i++) {
+    let pivotRow = i;
+    let maxVal = Math.abs(aug[i][i]);
+    for (let r = i + 1; r < n; r++) {
+      if (Math.abs(aug[r][i]) > maxVal) {
+        maxVal = Math.abs(aug[r][i]);
+        pivotRow = r;
+      }
+    }
+    if (maxVal < 1e-10) return null;
+    if (pivotRow !== i) {
+      const tmp = aug[i];
+      aug[i] = aug[pivotRow];
+      aug[pivotRow] = tmp;
+    }
+    const pivot = aug[i][i];
+    for (let j = 0; j < 2 * n; j++) aug[i][j] /= pivot;
+    for (let r = 0; r < n; r++) {
+      if (r === i) continue;
+      const factor = aug[r][i];
+      for (let j = 0; j < 2 * n; j++) {
+        aug[r][j] -= factor * aug[i][j];
+      }
+    }
+  }
+  return aug.map((row) => row.slice(n));
+}
+
+/**
+ * Exact Multi-Variable Ordinary Least Squares (OLS) Variance Inflation Factor (VIF).
+ * Mathematically, VIF_j = (R^{-1})_{jj} where R is the predictor correlation matrix.
+ * Accepts either unaligned number[] arrays or row-aligned Array<number | null> arrays.
+ */
+export function computeVIF(
+  numericMap: Record<string, Array<number | null>>
+): Record<string, number> {
+  const cols = Object.keys(numericMap).slice(0, 30);
   const vifScores: Record<string, number> = {};
   if (cols.length < 2) {
-    cols.forEach(c => vifScores[c] = 1.0);
+    cols.forEach((c) => {
+      vifScores[c] = 1.0;
+    });
     return vifScores;
   }
 
-  for (const col of cols) {
-    const y = numericMap[col];
-    const predictorCols = cols.filter(c => c !== col);
-    if (y.length < 5 || predictorCols.length === 0) {
-      vifScores[col] = 1.0;
-      continue;
-    }
+  const p = cols.length;
+  const R: number[][] = Array.from({ length: p }, () => new Array(p).fill(0));
 
-    // Solve OLS regression R^2 using best predictor combination or dominant predictor
-    let maxR2 = 0;
-    for (const pred of predictorCols) {
-      const r = pearsonCorrelation(y, numericMap[pred]);
-      const r2 = r * r;
-      if (r2 > maxR2) maxR2 = r2;
+  for (let i = 0; i < p; i++) {
+    R[i][i] = 1.0;
+    for (let j = i + 1; j < p; j++) {
+      const a = numericMap[cols[i]];
+      const b = numericMap[cols[j]];
+      const maxLen = Math.min(a.length, b.length);
+      const xa: number[] = [];
+      const xb: number[] = [];
+      for (let k = 0; k < maxLen; k++) {
+        const va = a[k];
+        const vb = b[k];
+        if (va !== null && vb !== null && Number.isFinite(va) && Number.isFinite(vb)) {
+          xa.push(va);
+          xb.push(vb);
+        }
+      }
+      const r = xa.length >= 5 ? pearsonCorrelation(xa, xb) : 0;
+      R[i][j] = r;
+      R[j][i] = r;
     }
+  }
 
-    // Multi-feature penalty amplification if multiple correlated features exist
-    if (predictorCols.length > 1) {
-      const avgR2 = predictorCols.reduce((acc, pred) => {
-        const r = pearsonCorrelation(y, numericMap[pred]);
-        return acc + r * r;
-      }, 0) / predictorCols.length;
-      maxR2 = Math.min(0.999, maxR2 * 0.7 + avgR2 * 0.3);
+  let inv = invertMatrix(R);
+  if (!inv) {
+    // Near-collinear / singular correlation matrix: apply tiny ridge Tikhonov stabilizer (1e-6)
+    const ridgeR = R.map((row, i) => row.map((v, j) => (i === j ? v + 1e-6 : v)));
+    inv = invertMatrix(ridgeR);
+  }
+
+  if (inv) {
+    for (let i = 0; i < p; i++) {
+      const rawVif = inv[i][i];
+      const clamped = !Number.isFinite(rawVif) || rawVif < 1 ? 1.0 : Math.min(1000, rawVif);
+      vifScores[cols[i]] = parseFloat(clamped.toFixed(2));
     }
-
-    const vif = 1 / Math.max(0.001, 1 - Math.min(0.999, maxR2));
-    vifScores[col] = parseFloat(vif.toFixed(2));
+  } else {
+    cols.forEach((c) => {
+      vifScores[c] = 1.0;
+    });
   }
   return vifScores;
 }
@@ -259,10 +336,10 @@ export function jarqueBeraTest(arr: number[], m: number, s: number): { statistic
   const sk = skewness(arr, m, s);
   const kt = kurtosis(arr, m, s);
   const jbStat = (n / 6) * (Math.pow(sk, 2) + Math.pow(kt, 2) / 4);
-  const pVal = Math.exp(-jbStat / 2);
+  const pVal = chi2Sf(jbStat, 2);
   return {
     statistic: parseFloat(jbStat.toFixed(4)),
-    pValue: parseFloat(Math.max(0.0001, Math.min(1.0, pVal)).toFixed(6)),
+    pValue: parseFloat(Math.max(0, Math.min(1.0, pVal)).toFixed(6)),
     isNormal: pVal >= 0.05
   };
 }
@@ -375,33 +452,21 @@ export function profileDataset(
   const columnsList = Object.keys(rawRows[0] || {});
   const totalCols = columnsList.length;
 
-  // 1. Optimized Duplicate Detection
+  // 1. Exact Full-Column Duplicate Detection (All columns hashed regardless of row count)
   let duplicateCount = 0;
   let totalDomainInvalidCount = 0;
   const rowStrings = new Set<string>();
 
-  if (totalRows <= 2000) {
-    for (const row of rawRows) {
-      const str = JSON.stringify(row);
-      if (rowStrings.has(str)) {
-        duplicateCount++;
-      } else {
-        rowStrings.add(str);
-      }
+  for (const row of rawRows) {
+    let composite = "";
+    for (let i = 0; i < columnsList.length; i++) {
+      const val = row[columnsList[i]];
+      composite += (val === null || val === undefined ? "\x01" : String(val)) + "\x00";
     }
-  } else {
-    // Fast sampled composite key stringification for large datasets
-    const sampleCols = columnsList.slice(0, 5);
-    for (const row of rawRows) {
-      let composite = "";
-      for (let i = 0; i < sampleCols.length; i++) {
-        composite += row[sampleCols[i]] + "\x00";
-      }
-      if (rowStrings.has(composite)) {
-        duplicateCount++;
-      } else {
-        rowStrings.add(composite);
-      }
+    if (rowStrings.has(composite)) {
+      duplicateCount++;
+    } else {
+      rowStrings.add(composite);
     }
   }
   const duplicateRowsPercentage = parseFloat(((duplicateCount / totalRows) * 100).toFixed(2));
@@ -416,6 +481,7 @@ export function profileDataset(
   const idCols: string[] = [];
 
   const numericValuesMap: Record<string, number[]> = {};
+  const alignedNumericMap: Record<string, Array<number | null>> = {};
 
   for (const colName of columnsList) {
     const rawValues = rawRows.map(r => r[colName]);
@@ -428,33 +494,44 @@ export function profileDataset(
     const uniqueCount = uniqueValueSet.size;
     const uniquenessPercentage = nonNullValues.length > 0 ? parseFloat(((uniqueCount / nonNullValues.length) * 100).toFixed(2)) : 0;
 
-    // Detect Type
+    // Detect Type (check explicit IDs, then numeric/date/strict-boolean before high-cardinality ID fallback)
     let inferredType: 'numeric' | 'categorical' | 'datetime' | 'boolean' | 'text' | 'id_primary_key' = 'text';
+    const lowerCol = colName.toLowerCase();
+    const explicitIdName =
+      lowerCol === 'id' ||
+      lowerCol === 'guid' ||
+      lowerCol === 'uuid' ||
+      lowerCol.endsWith('_id') ||
+      lowerCol.endsWith('_uuid');
 
-    if (colName.toLowerCase().endsWith('_id') || colName.toLowerCase() === 'id' || colName.toLowerCase() === 'guid' || (uniquenessPercentage === 100 && totalRows > 10 && typeof nonNullValues[0] === 'string' && nonNullValues[0].length > 5)) {
+    if (explicitIdName) {
       inferredType = 'id_primary_key';
       idCols.push(colName);
     } else {
       let isNumericCount = 0;
-      let isBooleanCount = 0;
+      let isStrictBoolCount = 0;
       let isDateCount = 0;
 
-      for (const val of nonNullValues.slice(0, 100)) {
-        const strVal = String(val).trim().toLowerCase();
-        if (strVal === 'true' || strVal === 'false' || strVal === '0' || strVal === '1' || strVal === 'yes' || strVal === 'no') {
-          isBooleanCount++;
+      const sampleSlice = nonNullValues.slice(0, 100);
+      for (const val of sampleSlice) {
+        if (typeof val === 'boolean') {
+          isStrictBoolCount++;
+          continue;
         }
-        const cleanNumStr = strVal.replace(/[\$,€,£,₹,¥\s,]/g, '').trim();
-        if (cleanNumStr !== '' && !isNaN(Number(cleanNumStr))) {
+        const strVal = String(val).trim().toLowerCase();
+        if (strVal === 'true' || strVal === 'false' || strVal === 'yes' || strVal === 'no') {
+          isStrictBoolCount++;
+        }
+        if (parseNumericCell(val) !== null) {
           isNumericCount++;
         }
-        if (!isNaN(Date.parse(strVal)) && (strVal.includes('-') || strVal.includes('/')) && strVal.length >= 8) {
+        if (!isNaN(Date.parse(strVal)) && (strVal.includes('-') || strVal.includes('/')) && strVal.length >= 8 && parseNumericCell(val) === null) {
           isDateCount++;
         }
       }
 
-      const sampleLen = Math.min(nonNullValues.length, 100);
-      if (sampleLen > 0 && isBooleanCount / sampleLen > 0.8 && uniqueCount <= 3) {
+      const sampleLen = sampleSlice.length;
+      if (sampleLen > 0 && isStrictBoolCount / sampleLen > 0.8 && uniqueCount <= 3) {
         inferredType = 'boolean';
         booleanCols.push(colName);
       } else if (sampleLen > 0 && isNumericCount / sampleLen > 0.8) {
@@ -463,6 +540,9 @@ export function profileDataset(
       } else if (sampleLen > 0 && isDateCount / sampleLen > 0.8) {
         inferredType = 'datetime';
         datetimeCols.push(colName);
+      } else if (uniquenessPercentage === 100 && totalRows > 10 && typeof nonNullValues[0] === 'string' && nonNullValues[0].length > 5) {
+        inferredType = 'id_primary_key';
+        idCols.push(colName);
       } else {
         inferredType = 'categorical';
         categoricalCols.push(colName);
@@ -481,7 +561,9 @@ export function profileDataset(
 
     // Calculate Numeric Stats if Numeric
     if (inferredType === 'numeric') {
-      const numArr = nonNullValues.map(v => Number(String(v).replace(/[\$,€,£,₹,¥\s,]/g, '').trim())).filter(n => !isNaN(n));
+      const alignedVals = rawValues.map((v) => parseNumericCell(v));
+      alignedNumericMap[colName] = alignedVals;
+      const numArr = alignedVals.filter((n): n is number => n !== null);
       numericValuesMap[colName] = numArr;
 
       if (numArr.length > 0) {
@@ -599,9 +681,9 @@ export function profileDataset(
     columnProfiles.push(profile);
   }
 
-  // 3. Compute Pearson & Spearman Correlations using Python Math Solver
-  const correlations: CorrelationPair[] = PythonCalculationClient.solveCorrelationsLocal(numericValuesMap);
-  const vifScores = computeVIF(numericValuesMap);
+  // 3. Compute Row-Aligned Pairwise Complete-Case Correlations & Exact Matrix-Inversion VIF
+  const correlations: CorrelationPair[] = PythonCalculationClient.solveCorrelationsAlignedLocal(alignedNumericMap);
+  const vifScores = computeVIF(alignedNumericMap);
 
   // 4. Calculate Scores directly from calculated statistics
   const totalNullsCount = columnProfiles.reduce((acc, c) => acc + c.nullCount, 0);
@@ -674,15 +756,10 @@ export function profileDataset(
   const constantPenaltyDQ = parseFloat((constantColRatio * 10).toFixed(1));
   const domainPenaltyDQ = parseFloat(Math.min(20, domainInvalidRatio * 50).toFixed(1));
 
-  // 1. Data Quality Score: 100 minus all quality deductions
-  let dataQualityScore = Math.max(0, Math.min(100, Math.round(
+  // 1. Data Quality Score: 100 minus all empirical quality deductions (no artificial ceiling)
+  const dataQualityScore = Math.max(0, Math.min(100, Math.round(
     100 - missingPenaltyDQ - emptyColPenaltyDQ - duplicatePenaltyDQ - outlierPenaltyDQ - inconsistencyPenaltyDQ - skewnessPenaltyDQ - cardinalityPenaltyDQ - constantPenaltyDQ - domainPenaltyDQ
   )));
-
-  // Soft calibration for extremely large datasets
-  if (dataQualityScore > 98 && totalRows > 100) {
-    dataQualityScore = 98;
-  }
 
   // 2. Completeness Score: 100 - missing cell penalty - empty col penalty
   const missingPenaltyComp = parseFloat((overallNullRatio * 100).toFixed(1));
@@ -740,70 +817,79 @@ export function profileDataset(
 
   const confidenceScore = Math.max(85, Math.min(99, Math.round(dataQualityScore * 0.5 + completenessScore * 0.3 + 15)));
 
-  // 5. Generate Statistical Tests
+  // 5. Generate Exact Statistical Tests (Zero Hardcoded p-values)
   const statisticalTests: StatisticalTestResult[] = [];
   if (correlations.length > 0) {
     const topCorr = correlations[0];
-    const n = Math.min(totalRows, 500);
-    const tStat = (topCorr.correlation * Math.sqrt(n - 2)) / Math.sqrt(1 - Math.pow(topCorr.correlation, 2) + 1e-7);
-    const pVal = Math.abs(topCorr.correlation) > 0.2 ? 0.001 : 0.24;
+    const tStat = topCorr.tStatistic ?? 0;
+    const pVal = topCorr.pValue;
+    const sampleN = topCorr.sampleSize ?? totalRows;
 
     statisticalTests.push({
-      testName: 'Pearson Correlation Significance Test',
+      testName: 'Pearson Correlation Significance Test (Two-Sided Student-t)',
       variables: [topCorr.col1, topCorr.col2],
       statistic: parseFloat(tStat.toFixed(4)),
       pValue: pVal,
       significant: pVal < 0.05,
       businessInterpretation: pVal < 0.05
-        ? `Statistically significant relationship observed between ${topCorr.col1} and ${topCorr.col2} (r = ${topCorr.correlation}).`
-        : `No statistically significant correlation detected between ${topCorr.col1} and ${topCorr.col2}.`
+        ? `Statistically significant linear relationship between '${topCorr.col1}' and '${topCorr.col2}' (r = ${topCorr.correlation}, t = ${tStat.toFixed(3)}, p = ${pVal}, n = ${sampleN}).`
+        : `No statistically significant linear correlation detected between '${topCorr.col1}' and '${topCorr.col2}' (r = ${topCorr.correlation}, p = ${pVal}, n = ${sampleN}).`
     });
   }
 
   if (numericCols.length > 0) {
     const col = numericCols[0];
     const stats = columnProfiles.find(c => c.name === col)?.numericStats;
-    if (stats) {
-      const isNormal = Math.abs(stats.skewness) < 0.5 && Math.abs(stats.kurtosis) < 1.0;
+    const rawValsForCol = numericValuesMap[col] || [];
+    if (stats && rawValsForCol.length >= 5) {
+      const jb = jarqueBeraTest(rawValsForCol, stats.mean, stats.std);
       statisticalTests.push({
-        testName: 'Shapiro-Wilk / Normality Assessment',
+        testName: 'Jarque-Bera Normality Test (Chi-Square df=2)',
         variables: [col],
-        statistic: parseFloat(stats.skewness.toFixed(4)),
-        pValue: isNormal ? 0.22 : 0.004,
-        significant: !isNormal,
-        businessInterpretation: isNormal
-          ? `Feature '${col}' follows a normal distribution (Skewness = ${stats.skewness}). Standard linear models apply.`
-          : `Feature '${col}' exhibits significant skewness (${stats.skewness}). Log transformation or non-parametric algorithms recommended.`
+        statistic: jb.statistic,
+        pValue: jb.pValue,
+        significant: !jb.isNormal,
+        businessInterpretation: jb.isNormal
+          ? `Feature '${col}' does not reject normality (JB = ${jb.statistic}, p = ${jb.pValue}, Skewness = ${stats.skewness.toFixed(3)}). Parametric linear methods are appropriate.`
+          : `Feature '${col}' significantly deviates from normality (JB = ${jb.statistic}, p = ${jb.pValue}, Skewness = ${stats.skewness.toFixed(3)}). Prefer robust scaling, log transforms, or non-parametric/tree models.`
       });
     }
   }
 
-
+  let bestAnovaEtaSq = 0;
   if (categoricalCols.length > 0 && numericCols.length > 0) {
     const catCol = categoricalCols[0];
     const numCol = numericCols[0];
-    const catsArr = rawRows.map(r => String(r[catCol] ?? '')).filter(Boolean);
-    const numsArr = rawRows.map(r => Number(r[numCol])).filter(n => !isNaN(n));
-    const minL = Math.min(catsArr.length, numsArr.length);
-    if (minL >= 10) {
-      const anovaRes = computeANOVA(catsArr.slice(0, minL), numsArr.slice(0, minL));
+    const alignedCats: string[] = [];
+    const alignedNums: number[] = [];
+    for (const r of rawRows) {
+      const cRaw = r[catCol];
+      const nVal = parseNumericCell(r[numCol]);
+      if (cRaw !== null && cRaw !== undefined && String(cRaw).trim() !== '' && nVal !== null) {
+        alignedCats.push(String(cRaw).trim());
+        alignedNums.push(nVal);
+      }
+    }
+    if (alignedNums.length >= 10) {
+      const anovaRes = computeANOVA(alignedCats, alignedNums);
+      const denom = anovaRes.fStatistic * anovaRes.dfBetween + anovaRes.dfWithin;
+      bestAnovaEtaSq = denom > 0 ? (anovaRes.fStatistic * anovaRes.dfBetween) / denom : 0;
       statisticalTests.push({
-        testName: 'One-Way ANOVA Group Difference Test',
+        testName: 'One-Way ANOVA Group Difference Test (Exact Fisher-F)',
         variables: [catCol, numCol],
         statistic: anovaRes.fStatistic,
         pValue: anovaRes.pValue,
         significant: anovaRes.significant,
         businessInterpretation: anovaRes.significant
-          ? `Significant metric variance detected across groups of '${catCol}' for '${numCol}' (F = ${anovaRes.fStatistic}, p = ${anovaRes.pValue}).`
-          : `No statistically significant variance in '${numCol}' across categories of '${catCol}'.`
+          ? `Significant metric variance detected across groups of '${catCol}' for '${numCol}' (F(${anovaRes.dfBetween}, ${anovaRes.dfWithin}) = ${anovaRes.fStatistic}, p = ${anovaRes.pValue}, η² = ${bestAnovaEtaSq.toFixed(3)}, n = ${alignedNums.length}).`
+          : `No statistically significant variance in '${numCol}' across categories of '${catCol}' (F = ${anovaRes.fStatistic}, p = ${anovaRes.pValue}, n = ${alignedNums.length}).`
       });
     }
   }
 
-  // 6. ML Algorithm Recommendations
+  // 6. Signal-Grounded ML Algorithm Guidance (Zero Fabricated Expected Accuracy / R² Claims)
   const mlRecommendations: MLModelRecommendation[] = [];
 
-  // Determine potential target
   const potentialClassTarget = categoricalCols.find(c => {
     const prof = columnProfiles.find(p => p.name === c);
     return prof && prof.uniqueCount >= 2 && prof.uniqueCount <= 10;
@@ -814,54 +900,62 @@ export function profileDataset(
     return prof && prof.uniqueCount > 10;
   });
 
+  const maxAbsCorr = correlations.length > 0 ? Math.abs(correlations[0].correlation) : 0;
+
   if (potentialClassTarget) {
+    const classSuitability = Math.max(40, Math.min(98, Math.round(mlReadinessScore * 0.7 + (bestAnovaEtaSq > 0.05 ? 25 : 15))));
     mlRecommendations.push({
-      algorithm: 'XGBoost / Gradient Boosted Decision Trees',
+      algorithm: 'Gradient Boosted Decision Trees (XGBoost / LightGBM)',
       taskType: 'Classification',
       targetVariable: potentialClassTarget,
-      expectedMetric: `Expected Accuracy: ${(Math.min(96, 85 + (1 - overallNullRatio) * 10)).toFixed(1)}%`,
-      suitabilityScore: 94,
-      reasoning: `Handles non-linear feature relationships and categorical interactions for predicting '${potentialClassTarget}' with high robustness against missing values.`,
+      expectedMetric: `Empirical Signal: η² = ${bestAnovaEtaSq.toFixed(3)} · Validate via 5-Fold Stratified CV`,
+      suitabilityScore: classSuitability,
+      reasoning: `Well-suited for non-linear tabular classification on '${potentialClassTarget}' (${columnProfiles.find(p => p.name === potentialClassTarget)?.uniqueCount ?? 2} classes, ${(overallNullRatio * 100).toFixed(1)}% missingness). Run out-of-sample cross-validation in Predictive Modeling before quoting holdout accuracy.`,
       recommendedHyperparameters: { n_estimators: 100, max_depth: 6, learning_rate: 0.05, subsample: 0.8 }
     });
 
     mlRecommendations.push({
-      algorithm: 'Random Forest Classifier',
+      algorithm: 'Random Forest Classifier (Baseline)',
       taskType: 'Classification',
       targetVariable: potentialClassTarget,
-      expectedMetric: `Expected F1-Score: ${(Math.min(0.95, 0.82 + (1 - overallNullRatio) * 0.12)).toFixed(4)}`,
-      suitabilityScore: 90,
-      reasoning: `Excellent baseline model providing feature importance rankings without demanding extensive feature scaling.`,
+      expectedMetric: `Baseline Readiness: ${mlReadinessScore}/100 · Measure Macro-F1 on Holdout Split`,
+      suitabilityScore: Math.max(40, classSuitability - 4),
+      reasoning: `Low-variance ensemble baseline providing permutation feature importance on '${potentialClassTarget}' without strict feature scaling.`,
       recommendedHyperparameters: { n_estimators: 200, criterion: 'gini', min_samples_split: 5 }
     });
   }
 
   if (potentialRegTarget) {
+    const targetPairs = correlations.filter(c => c.col1 === potentialRegTarget || c.col2 === potentialRegTarget);
+    const topTargetR = targetPairs.length > 0 ? Math.abs(targetPairs[0].correlation) : maxAbsCorr;
+    const linearR2Bound = (topTargetR * topTargetR).toFixed(3);
+    const regSuitability = Math.max(40, Math.min(98, Math.round(mlReadinessScore * 0.65 + topTargetR * 35)));
     mlRecommendations.push({
-      algorithm: 'LightGBM Regressor',
+      algorithm: 'Ridge / Gradient Boosted Regressor',
       taskType: 'Regression',
       targetVariable: potentialRegTarget,
-      expectedMetric: `Expected R²: ${(Math.min(0.92, 0.75 + (1 - overallNullRatio) * 0.15)).toFixed(4)}`,
-      suitabilityScore: 92,
-      reasoning: `Highly efficient tree-based regression for predicting continuous values of '${potentialRegTarget}' with low memory footprint.`,
-      recommendedHyperparameters: { num_leaves: 31, learning_rate: 0.05, n_estimators: 150 }
+      expectedMetric: `Top Univariate r² = ${linearR2Bound} (|r| = ${topTargetR.toFixed(3)}) · Validate via 80/20 Holdout`,
+      suitabilityScore: regSuitability,
+      reasoning: `Predicting continuous '${potentialRegTarget}' across ${numericCols.length - 1} numeric and ${categoricalCols.length} categorical features. Strongest single linear predictor explains ${(Number(linearR2Bound) * 100).toFixed(1)}% of variance.`,
+      recommendedHyperparameters: { alpha: 1.0, num_leaves: 31, learning_rate: 0.05, n_estimators: 150 }
     });
   }
 
   if (numericCols.length >= 2) {
+    const clusterSuitability = Math.max(40, Math.min(95, Math.round(mlReadinessScore * 0.85)));
     mlRecommendations.push({
-      algorithm: 'K-Means Clustering',
+      algorithm: 'K-Means / HDBSCAN Clustering',
       taskType: 'Clustering',
-      expectedMetric: 'Expected Silhouette Score: 0.68',
-      suitabilityScore: 88,
-      reasoning: `Unsupervised customer/item segmentation across ${numericCols.slice(0, 3).join(', ')}.`,
+      expectedMetric: `${numericCols.length} Numeric Features Ready · Select k via Elbow & Silhouette`,
+      suitabilityScore: clusterSuitability,
+      reasoning: `Unsupervised segmentation across standardized features (${numericCols.slice(0, 4).join(', ')}). Standardize skewed variables before fitting.`,
       recommendedHyperparameters: { n_clusters: 4, init: 'k-means++', n_init: 10 }
     });
   }
 
-  // 7. Generate Real Chart Bins
+  // 7. Generate Real Chart Bins (up to 25 numeric columns so user selector always has data)
   const distributionCharts: DatasetProfile['chartData']['distributions'] = [];
-  for (const col of numericCols.slice(0, 3)) {
+  for (const col of numericCols.slice(0, 25)) {
     const prof = columnProfiles.find(c => c.name === col);
     if (prof && prof.numericStats) {
       const minV = prof.numericStats.min;
@@ -889,7 +983,7 @@ export function profileDataset(
   }
 
   const topCategoryCharts: DatasetProfile['chartData']['topCategories'] = [];
-  for (const col of categoricalCols.slice(0, 3)) {
+  for (const col of categoricalCols.slice(0, 10)) {
     const prof = columnProfiles.find(c => c.name === col);
     if (prof && prof.categoricalStats) {
       topCategoryCharts.push({
@@ -900,7 +994,7 @@ export function profileDataset(
   }
 
   const correlationHeatmap: DatasetProfile['chartData']['correlationHeatmap'] = [];
-  for (const corr of correlations.slice(0, 10)) {
+  for (const corr of correlations.slice(0, 15)) {
     correlationHeatmap.push({ x: corr.col1, y: corr.col2, value: corr.correlation });
   }
 
@@ -911,9 +1005,11 @@ export function profileDataset(
     const trendMap: Record<string, { sum: number; count: number }> = {};
 
     for (const r of rawRows) {
-      const d = String(r[dateCol]).split('T')[0].substring(0, 7); // YYYY-MM
-      const v = Number(r[valCol]);
-      if (d && !isNaN(v)) {
+      const rawDate = r[dateCol];
+      if (!rawDate) continue;
+      const d = String(rawDate).split('T')[0].substring(0, 7); // YYYY-MM
+      const v = parseNumericCell(r[valCol]);
+      if (d && v !== null) {
         if (!trendMap[d]) trendMap[d] = { sum: 0, count: 0 };
         trendMap[d].sum += v;
         trendMap[d].count += 1;

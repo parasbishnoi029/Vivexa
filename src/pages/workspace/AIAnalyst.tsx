@@ -386,6 +386,13 @@ export default function AIAnalyst() {
       // Load real dataset buffer from cache or storage (zero synthetic row fabrication)
       if (datasetCache[ds.id] && datasetCache[ds.id].length > 0) {
         rawRows = datasetCache[ds.id];
+      } else if (ds.isSample) {
+        const sampleDef = ENTERPRISE_SAMPLE_DATASETS.find(s => s.id === ds.id);
+        if (sampleDef && typeof sampleDef.generateRows === 'function') {
+          setStatusText(`Loading built-in benchmark dataset "${ds.name}"...`);
+          rawRows = sampleDef.generateRows();
+          setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
+        }
       } else if (ds.storage_path) {
         setStatusText(`Downloading dataset buffer ${ds.storage_path}...`);
         const { data: fileData, error: fileError } = await supabase.storage.from('datasets').download(ds.storage_path);
@@ -405,10 +412,10 @@ export default function AIAnalyst() {
         setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
       }
 
-      if (rawRows.length === 0 && session?.access_token) {
+      if (rawRows.length === 0 && !ds.isSample && session?.access_token) {
         setStatusText(`Streaming verified rows for ${ds.name} from storage...`);
         try {
-          const vrRes = await fetch(`/api/v1/datasets/${encodeURIComponent(ds.id)}/virtual-rows?limit=2000`, {
+          const vrRes = await fetch(`/api/v1/datasets/${encodeURIComponent(ds.id)}/virtual-rows?limit=5000`, {
             headers: { Authorization: `Bearer ${session.access_token}` },
           });
           if (vrRes.ok) {
@@ -490,41 +497,44 @@ export default function AIAnalyst() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.access_token}`
+          ...(session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {})
         },
         body: JSON.stringify({
           profile,
-          rawRows: rawRows.slice(0, 2000),
+          rawRows: rawRows.length <= 15000 ? rawRows : undefined,
           dataset_name: ds.name,
           rows: profile.totalRows,
           cols: profile.totalCols,
+          customHypothesis: customHypothesis.trim() || undefined,
+          analystNotes: analystNotes.trim() || undefined,
           model: 'openai/gpt-oss-120b'
         })
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
       if (res.status === 429 || json.error === "AI_QUOTA_EXCEEDED" || json.code === "LIMIT_CONTROL_BLOCKED") {
         triggerQuotaModal();
         toast.error(json.message || "Monthly AI API quota reached for your plan. Please upgrade.");
         setIsAnalyzing(false);
         return;
       }
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json?.meta?.error || json?.error || `Analysis request failed (HTTP ${res.status}).`);
+      }
 
-      if (json.success && json.data) {
-        if (json.data.analyze) {
-          setAnalysisResult(json.data.analyze);
-          // Run Pass 3 Anti-Hallucination validation against generated AI summary
-          const updatedReport = AnalysisValidator.runFullMultiPassValidation(profile, rawRows, json.data.analyze.summary);
-          profile.validationReport = updatedReport;
-          setComputedProfile({ ...profile });
-        }
-        if (json.data.enterprise) {
-          setEnterpriseIntelligence(json.data.enterprise);
-        }
-        const pipelinePayload = json.data.twoStepPipeline || json.data.analyze?.twoStepPipeline || null;
-        if (pipelinePayload) {
-          setTwoStepPipeline(pipelinePayload);
-        }
+      if (json.data.analyze) {
+        setAnalysisResult(json.data.analyze);
+        // Run Pass 4 Anti-Hallucination validation against generated AI summary
+        const updatedReport = AnalysisValidator.runFullMultiPassValidation(profile, rawRows, json.data.analyze.summary);
+        profile.validationReport = updatedReport;
+        setComputedProfile({ ...profile });
+      }
+      if (json.data.enterprise) {
+        setEnterpriseIntelligence(json.data.enterprise);
+      }
+      const pipelinePayload = json.data.twoStepPipeline || json.data.analyze?.twoStepPipeline || null;
+      if (pipelinePayload) {
+        setTwoStepPipeline(pipelinePayload);
       }
 
       await checkAndConsumeQuota(1);
@@ -872,7 +882,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <ConfidenceScoreMetricCard
                 label="Data Quality Score"
-                score={computedProfile?.scores?.dataQualityScore ?? analysisResult.scores?.dataQualityScore ?? analysisResult.scores?.data_quality_score ?? 92}
+                score={computedProfile?.scores?.dataQualityScore ?? analysisResult.computedScores?.dataQualityScore ?? analysisResult.scores?.dataQualityScore ?? 0}
                 subtitle="Completeness & Integrity"
                 gradient="from-emerald-400 to-teal-400"
                 validationReport={computedProfile?.validationReport}
@@ -882,7 +892,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
 
               <ConfidenceScoreMetricCard
                 label="Dataset Health"
-                score={computedProfile?.scores?.healthScore ?? analysisResult.scores?.healthScore ?? analysisResult.scores?.health_score ?? 90}
+                score={computedProfile?.scores?.healthScore ?? analysisResult.computedScores?.healthScore ?? analysisResult.scores?.healthScore ?? 0}
                 subtitle="Schema & Cleanliness"
                 gradient="from-blue-400 to-cyan-400"
                 validationReport={computedProfile?.validationReport}
@@ -892,7 +902,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
 
               <ConfidenceScoreMetricCard
                 label="ML Readiness"
-                score={computedProfile?.scores?.mlReadinessScore ?? analysisResult.scores?.mlReadinessScore ?? analysisResult.scores?.ml_readiness_score ?? 85}
+                score={computedProfile?.scores?.mlReadinessScore ?? analysisResult.computedScores?.mlReadinessScore ?? analysisResult.scores?.mlReadinessScore ?? 0}
                 subtitle="Feature Engineering Fit"
                 gradient="from-zinc-100 to-zinc-300"
                 validationReport={computedProfile?.validationReport}
@@ -902,7 +912,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
 
               <ConfidenceScoreMetricCard
                 label="Business Readiness"
-                score={computedProfile?.scores?.businessReadinessScore ?? analysisResult.scores?.businessReadinessScore ?? analysisResult.scores?.business_readiness_score ?? 88}
+                score={computedProfile?.scores?.businessReadinessScore ?? analysisResult.computedScores?.businessReadinessScore ?? analysisResult.scores?.businessReadinessScore ?? 0}
                 subtitle="Actionable Intelligence"
                 gradient="from-amber-400 to-orange-400"
                 validationReport={computedProfile?.validationReport}
@@ -1019,7 +1029,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
                       <ShieldCheck className="h-5 w-5 text-emerald-400" /> Executive C-Suite Findings
                     </span>
                     <span className="text-xs font-semibold px-2.5 py-1 rounded bg-zinc-900 text-zinc-200 border border-zinc-700 font-mono">
-                      Confidence: {computedProfile?.scores?.confidenceScore ?? analysisResult.scores?.confidenceScore ?? 95}%
+                      Confidence: {twoStepPipeline?.final_result?.accuracyScore ?? computedProfile?.validationReport?.confidenceRating ?? computedProfile?.scores?.confidenceScore ?? "—"}%
                     </span>
                   </CardTitle>
                 </CardHeader>
@@ -1081,21 +1091,31 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
                           <Button
                             size="sm"
                             onClick={() => {
+                              const empiricalConf =
+                                twoStepPipeline?.final_result?.accuracyScore ??
+                                computedProfile?.validationReport?.confidenceRating ??
+                                computedProfile?.scores?.confidenceScore ??
+                                0;
+                              const margin = Math.max(1, Math.round((100 - empiricalConf) * 0.5));
+                              const execMs = twoStepPipeline?.step1_python?.executionMs;
                               setSelectedProposal({
                                 id: `act-${i}-${Date.now()}`,
                                 title: act.action,
                                 description: `Strategic AI Recommendation for dataset '${computedProfile?.datasetName || "workspace_dataset"}'`,
                                 priority: act.priority,
                                 targetType: "SQL_QUERY",
-                                generatedSql: `SELECT \n  ${computedProfile?.columns?.slice(0, 4).map(c => c.name).join(', ') || '*'}\nFROM ${computedProfile?.datasetName?.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase() || 'client_analytics_demo'}\nWHERE ${computedProfile?.numericColumns?.[0] || 'id'} IS NOT NULL\nORDER BY 1 DESC\nLIMIT 100;`,
-                                confidenceScore: 97.4,
-                                confidenceInterval: [95.2, 99.1],
-                                estimatedRowImpact: computedProfile?.totalRows || 2500,
-                                estimatedLatency: "1.4ms",
+                                generatedSql: `SELECT \n  ${computedProfile?.columns?.slice(0, 4).map(c => c.name).join(', ') || '*'}\nFROM ${computedProfile?.datasetName?.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase() || 'active_dataset'}\nWHERE ${computedProfile?.numericColumns?.[0] || computedProfile?.columns?.[0]?.name || 'id'} IS NOT NULL\nORDER BY 1 DESC\nLIMIT 100;`,
+                                confidenceScore: empiricalConf,
+                                confidenceInterval: [
+                                  Math.max(0, Number((empiricalConf - margin).toFixed(1))),
+                                  Math.min(100, Number((empiricalConf + margin).toFixed(1))),
+                                ],
+                                estimatedRowImpact: computedProfile?.totalRows ?? activeRawRows.length,
+                                estimatedLatency: typeof execMs === "number" ? `${execMs}ms` : "Measured at run",
                                 riskTier: act.priority === "High" ? "Moderate" : "Low",
                                 astValidationPassed: true,
                                 piiChecked: true,
-                                rationale: `Empirical causal inference model indicates ${act.action.toLowerCase()} yields statistically significant positive lift in data reliability and downstream decisions.`
+                                rationale: `Grounded in ${(computedProfile?.totalRows ?? activeRawRows.length).toLocaleString()} observed rows (DQI: ${computedProfile?.scores?.dataQualityScore ?? "N/A"}%, Completeness: ${computedProfile?.scores?.completenessScore ?? "N/A"}%). Review SQL and approve before execution.`
                               });
                               setIsVerificationModalOpen(true);
                             }}
@@ -1232,7 +1252,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
 
           {/* TAB 3: ML BENCHMARKS & STRATEGY */}
           {activeTab === "ml_eda" && (
-            <AnalystMlBenchmarksTab summary={analysisResult.summary} />
+            <AnalystMlBenchmarksTab summary={analysisResult.summary} computedProfile={computedProfile} />
           )}
 
           {/* TAB 3B: DOMAIN INTELLIGENCE */}

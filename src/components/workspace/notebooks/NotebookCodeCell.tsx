@@ -1,19 +1,10 @@
 import React from "react";
-import {
-  Copy, RefreshCw, Ban, AlertCircle, Bot, Sparkle, DollarSign
-} from "lucide-react";
+import { Copy, RefreshCw, Ban, AlertCircle, Bot, Sparkle, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Cell } from "@/stores/workspaceStore";
 import { NotebookCellEditor } from "@/components/workspace/NotebookCellEditor";
 import { NotebookTableOutput } from "@/components/workspace/NotebookTableOutput";
-import { AdaptiveQueryRouter } from "@/lib/adaptiveQueryRouter";
 import { toast } from "sonner";
-import {
-  ResponsiveContainer, BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell as RechartsCell,
-  XAxis, YAxis, Tooltip, CartesianGrid, Legend
-} from "recharts";
-
-const CHART_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#3b82f6'];
 
 export interface NotebookCodeCellProps {
   cell: Cell;
@@ -90,8 +81,17 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
 }) => {
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast.success("Copied to clipboard!");
+    toast.success("Copied to clipboard.");
   };
+
+  const tableRows: Record<string, any>[] =
+    cell.output?.type === "table"
+      ? Array.isArray(cell.output.data)
+        ? cell.output.data
+        : Array.isArray(cell.output.rows)
+          ? cell.output.rows
+          : []
+      : [];
 
   return (
     <NotebookCellEditor
@@ -99,12 +99,16 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
       index={index}
       isActive={isActive}
       notebookMode={notebookMode}
-      isLockedByPeer={lockingPeer ? {
-        name: lockingPeer.name,
-        role: lockingPeer.role || "Collaborator",
-        color: lockingPeer.color,
-        isTyping: Boolean(lockingPeer.isTyping),
-      } : null}
+      isLockedByPeer={
+        lockingPeer
+          ? {
+              name: lockingPeer.name,
+              role: lockingPeer.role || "Collaborator",
+              color: lockingPeer.color,
+              isTyping: Boolean(lockingPeer.isTyping),
+            }
+          : null
+      }
       executionMeta={execMeta}
       runtime={runtime}
       onRuntimeChange={onRuntimeChange}
@@ -127,26 +131,8 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      {/* Quick Snippets Inserter Strip */}
-      {/* Real-time Query Cost Forecaster for SQL Cells */}
-      {cell.type === "sql" && cell.code && cell.code.trim().length > 5 && (() => {
-        const forecast = AdaptiveQueryRouter.forecastCost(cell.code);
-        return (
-          <div className="flex flex-wrap items-center gap-2 py-1 px-2.5 rounded-lg bg-[#09090b]/70 border border-zinc-800/80 text-[11px] font-mono text-zinc-400">
-            <span className="flex items-center gap-1 text-zinc-200 font-semibold">
-              <DollarSign className="h-3 w-3" /> Cost Forecaster:
-            </span>
-            <span>Scans ~{forecast.estimatedDataScannedFormatted}</span>
-            <span className="text-slate-700">•</span>
-            <span className="text-rose-400/90 line-through">${forecast.cloudWarehouseEstimatedCostUsd.toFixed(4)} Cloud</span>
-            <span className="text-emerald-400 font-semibold">$0.00 DuckDB Edge (Saved 100%)</span>
-            <span className="text-slate-700">•</span>
-            <span className="text-zinc-500">{forecast.carbonGramsEstimate}g CO2e</span>
-          </div>
-        );
-      })()}
-
-      <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pt-0.5 pb-1 text-[10px] opacity-70 hover:opacity-100 transition-opacity">
+      {/* Quick Snippets Strip */}
+      <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pt-0.5 pb-1 text-[10px]">
         <span className="text-zinc-500 font-mono shrink-0 select-none">Snippets:</span>
         {codeSnippets
           .filter((s) => s.type === cell.type)
@@ -154,42 +140,56 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
             <button
               key={i}
               onClick={() => onInjectSnippet(s.code)}
-              className="px-2 py-0.5 rounded-md bg-[#09090b]/80 border border-zinc-800/80 text-zinc-300 hover:text-amber-300 hover:border-amber-500/40 hover:bg-[#111114] shrink-0 font-mono transition-all"
+              className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-zinc-400 hover:text-amber-300 hover:border-amber-500/40 shrink-0 font-mono transition-colors"
             >
               + {s.label}
             </button>
           ))}
       </div>
 
-      {/* Cell Output Display Panel */}
+      {/* Cell Output Panel */}
       {cell.isExecuting ? (
-        <div className="bg-[#09090b]/90 p-3.5 rounded-xl border border-zinc-800 flex items-center justify-between gap-2 text-xs text-zinc-300 font-mono shadow-inner">
+        <div className="bg-[#09090b] p-3.5 rounded-xl border border-zinc-800 flex items-center justify-between gap-2 text-xs text-zinc-300 font-mono">
           <div className="flex items-center gap-2.5">
             <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-400" />
-            <span className="text-zinc-400">Kernel executing cell logic...</span>
+            <span className="text-zinc-400">
+              {cell.type === "sql" ? "Executing SQL query..." : "Running Python cell..."}
+            </span>
           </div>
           <Button
             onClick={onCancel}
             size="sm"
             variant="outline"
-            className="bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-xs h-6 px-2.5 rounded-lg flex items-center gap-1 font-sans transition-all"
+            className="bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-xs h-6 px-2.5 rounded-lg flex items-center gap-1 font-sans"
           >
-            <Ban className="h-3 w-3" /> Cancel Execution
+            <Ban className="h-3 w-3" /> Cancel
           </Button>
         </div>
       ) : cell.output ? (
-        <div className="bg-[#09090b]/90 rounded-xl border border-zinc-800/90 overflow-hidden text-xs font-mono shadow-inner">
-          <div className="bg-[#111114] px-3 py-1.5 border-b border-zinc-800/80 flex items-center justify-between">
-            <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Output
-            </span>
+        <div className="bg-[#09090b] rounded-xl border border-zinc-800 overflow-hidden text-xs font-mono">
+          <div className="bg-[#111114] px-3 py-1.5 border-b border-zinc-800/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                {cell.output.type === "error" ? "Error" : "Output"}
+              </span>
+              {cell.output.engine && (
+                <span className="text-[10px] text-zinc-500 border border-zinc-800 px-1.5 py-0.5 rounded bg-[#09090b]">
+                  {cell.output.engine}
+                </span>
+              )}
+              {cell.output.type === "table" && (
+                <span className="text-[10px] text-zinc-400 tabular-nums">
+                  {(cell.output.rowCount ?? tableRows.length).toLocaleString()} rows
+                </span>
+              )}
+            </div>
             <Button
               onClick={onClearOutput}
               variant="ghost"
               size="sm"
               className="h-5 text-[10px] text-zinc-400 hover:text-zinc-200 px-1.5 py-0.5 rounded"
             >
-              Clear Output
+              Clear
             </Button>
           </div>
 
@@ -197,7 +197,7 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
             {/* Text / stdout Output */}
             {cell.output.type === "text" && (
               <div className="space-y-2">
-                <pre className="whitespace-pre-wrap leading-relaxed text-zinc-300 text-xs font-mono select-text">
+                <pre className="whitespace-pre-wrap leading-relaxed text-zinc-200 text-xs font-mono select-text">
                   {cell.output.text}
                 </pre>
                 <div className="flex justify-end pt-1">
@@ -207,31 +207,31 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
                     size="sm"
                     className="h-6 text-[10px] text-zinc-400 hover:text-zinc-50 p-1 flex items-center gap-1"
                   >
-                    <Copy className="h-3 w-3" /> Copy Output
+                    <Copy className="h-3 w-3" /> Copy
                   </Button>
                 </div>
               </div>
             )}
 
-            {/* Error Diagnostic Output Panel */}
+            {/* Error Output Panel */}
             {cell.output.type === "error" && (
               <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-3 font-sans text-zinc-300">
                 <div className="flex items-start gap-2.5">
                   <AlertCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1 flex-1">
-                    <h4 className="text-sm font-bold text-red-400">
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-red-400 break-words">
                       {cell.output.error?.error_class || "ExecutionException"}: {cell.output.error?.message}
                     </h4>
                     {cell.output.error?.line_number && (
-                      <div className="text-xs text-red-500 font-mono">Line: {cell.output.error.line_number}</div>
+                      <div className="text-xs text-red-400 font-mono">Line {cell.output.error.line_number}</div>
                     )}
                   </div>
                 </div>
 
                 {cell.output.error?.suggested_fix && (
                   <div className="bg-[#111114] border border-zinc-800 rounded p-2.5 text-xs">
-                    <span className="text-emerald-400 font-bold flex items-center gap-1 mb-1">
-                      <Sparkle className="h-3.5 w-3.5" /> Suggested Remediation:
+                    <span className="text-emerald-400 font-semibold flex items-center gap-1 mb-1">
+                      <Sparkle className="h-3.5 w-3.5" /> Suggested Fix
                     </span>
                     <p className="text-zinc-400">{cell.output.error.suggested_fix}</p>
                   </div>
@@ -257,17 +257,26 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
                     size="sm"
                     className="bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50 text-xs h-7 rounded-lg"
                   >
-                    Auto-Repair Syntax
+                    Auto-Repair
                   </Button>
                 </div>
               </div>
             )}
 
-            {/* Table Output */}
+            {/* Table Output (SQL & Python DataFrames) */}
             {cell.output.type === "table" && (
-              <NotebookTableOutput
-                data={cell.output.data || []}
-              />
+              <div className="space-y-3">
+                {cell.output.text && (
+                  <div className="text-[11px] text-zinc-400 font-mono whitespace-pre-wrap">{cell.output.text}</div>
+                )}
+                {tableRows.length > 0 ? (
+                  <NotebookTableOutput data={tableRows} />
+                ) : (
+                  <div className="text-xs text-zinc-500 py-3 font-sans">
+                    Query completed and returned 0 rows.
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Chart Output */}
@@ -276,27 +285,32 @@ export const NotebookCodeCell: React.FC<NotebookCodeCellProps> = ({
                 {cell.output.images && cell.output.images.length > 0 && (
                   <div className="space-y-4 pt-1">
                     {cell.output.images.map((imgB64: string, i: number) => (
-                      <div key={i} className="rounded-xl border border-zinc-800 overflow-hidden bg-white p-3 max-w-xl mx-auto flex flex-col items-center shadow-lg relative group">
+                      <div
+                        key={i}
+                        className="rounded-xl border border-zinc-800 overflow-hidden bg-[#111114] p-3 max-w-2xl mx-auto flex flex-col items-center relative group"
+                      >
                         <img
                           loading="lazy"
                           src={`data:image/png;base64,${imgB64}`}
                           referrerPolicy="no-referrer"
-                          alt={`Captured Notebook Plot ${i + 1}`}
-                          className="w-full h-auto object-contain"
+                          alt={`Notebook Chart ${i + 1}`}
+                          className="w-full h-auto object-contain rounded"
                         />
                         <a
                           href={`data:image/png;base64,${imgB64}`}
                           download={`plot_${i + 1}.png`}
-                          className="absolute bottom-2 right-2 bg-[#111114] text-zinc-50 p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity text-xs flex items-center gap-1"
+                          className="absolute bottom-3 right-3 bg-[#09090b]/90 border border-zinc-700 text-zinc-100 px-2.5 py-1 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity text-xs flex items-center gap-1"
                         >
-                          Save Image
+                          <Download className="h-3 w-3" /> Save PNG
                         </a>
                       </div>
                     ))}
                   </div>
                 )}
                 {cell.output.text && (
-                  <pre className="whitespace-pre-wrap leading-relaxed text-zinc-400 text-xs font-mono border-t border-zinc-800 pt-3 mt-2">{cell.output.text}</pre>
+                  <pre className="whitespace-pre-wrap leading-relaxed text-zinc-300 text-xs font-mono border-t border-zinc-800 pt-3 mt-2">
+                    {cell.output.text}
+                  </pre>
                 )}
               </div>
             )}

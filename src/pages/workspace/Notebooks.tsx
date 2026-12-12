@@ -1,17 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
-import { useWorkspaceStore, Notebook, Cell } from "@/stores/workspaceStore";
+import { useWorkspaceStore, Notebook, Cell, createStarterNotebook } from "@/stores/workspaceStore";
 import { useNotebookModalStore } from "@/stores/notebookModalStore";
 import { useCollaborationStore } from "@/stores/collaborationStore";
 import { supabase } from "@/lib/supabase";
+import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
+import { duckdbEngine } from "@/lib/duckdbEngine";
+import { pyodideSandbox, PyodideRuntimeStatus } from "@/lib/pyodideSandbox";
 import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import NotebookCopilot from "@/components/workspace/NotebookCopilot";
 import { NotebookToolbar } from "@/components/workspace/notebooks/NotebookToolbar";
 import { NotebookCellList } from "@/components/workspace/notebooks/NotebookCellList";
 import { NotebookFindReplaceBar } from "@/components/workspace/NotebookFindReplaceBar";
 import { NotebookPresentationView } from "@/components/workspace/NotebookPresentationView";
-import { NotebookShortcutsModal } from "@/components/workspace/NotebookShortcutsModal";
 import { NotebookModalsProvider } from "@/components/workspace/NotebookModalsProvider";
 import { CollaborativeCursorOverlay } from "@/components/workspace/CollaborativeCursorOverlay";
 import {
@@ -27,6 +29,36 @@ import {
 import { NotebookInlineModals } from "@/components/workspace/notebooks/NotebookInlineModals";
 import { runNotebookCell } from "@/components/workspace/notebooks/notebookExecutor";
 
+interface SchemaColumn {
+  name: string;
+  type: string;
+}
+
+function inferSchemaFromRows(rows: Record<string, any>[]): SchemaColumn[] {
+  if (!rows || rows.length === 0) return [];
+  const sample = rows.slice(0, 25);
+  return Object.keys(rows[0]).map((col) => {
+    let numericCount = 0;
+    let boolCount = 0;
+    let nonNullCount = 0;
+    for (const r of sample) {
+      const val = r[col];
+      if (val === null || val === undefined || val === "") continue;
+      nonNullCount++;
+      if (typeof val === "number") numericCount++;
+      else if (typeof val === "boolean") boolCount++;
+      else if (typeof val === "string") {
+        const cleaned = val.replace(/[$,£€¥%\s,]/g, "");
+        if (cleaned !== "" && !Number.isNaN(Number(cleaned))) numericCount++;
+      }
+    }
+    let type = "TEXT";
+    if (nonNullCount > 0 && numericCount === nonNullCount) type = "NUMBER";
+    else if (nonNullCount > 0 && boolCount === nonNullCount) type = "BOOL";
+    return { name: col, type };
+  });
+}
+
 export default function Notebooks() {
   const { user, session } = useAuthStore();
   const modalStore = useNotebookModalStore();
@@ -37,22 +69,31 @@ export default function Notebooks() {
     kernelStatus,
     selectedDatasetId,
     selectedDataset,
+    activeDatasetRows,
     setNotebooks,
     setActiveNbId,
     setKernelVariables,
     setKernelStatus,
     setSelectedDatasetId,
     setSelectedDataset,
+    setActiveDatasetRows,
   } = useWorkspaceStore();
 
   const [showSandboxPolicyModal, setShowSandboxPolicyModal] = useState(false);
   const [isSandboxResetting, setIsSandboxResetting] = useState(false);
+  const [pyodideStatus, setPyodideStatus] = useState<PyodideRuntimeStatus>(() => pyodideSandbox.getRuntimeStatus().status);
+  const [pyodideDetail, setPyodideDetail] = useState<string>(() => pyodideSandbox.getRuntimeStatus().detail);
+  const [installedPackages, setInstalledPackages] = useState<string[]>(() => pyodideSandbox.getInstalledPackages());
+  const [isLoadingDatasetRows, setIsLoadingDatasetRows] = useState(false);
+
   const abortControllersRef = useRef<Record<string, AbortController>>({});
+  const lastSqlRowsRef = useRef<Record<string, any>[]>([]);
+  const lastSqlKeyRef = useRef<string>("");
+  const [lastSqlMeta, setLastSqlMeta] = useState<{ rowCount: number; columns: string[] } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showVariableExplorer, setShowVariableExplorer] = useState(true);
   const [showPackageManager, setShowPackageManager] = useState(false);
-  const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   const [customPackageName, setCustomPackageName] = useState("");
   const [installingPackage, setInstallingPackage] = useState(false);
 
@@ -64,7 +105,7 @@ export default function Notebooks() {
   const [ctrlMChordActive, setCtrlMChordActive] = useState(false);
   const [copiedCell, setCopiedCell] = useState<Cell | null>(null);
   const lastKeyPressRef = useRef<{ key: string; time: number }>({ key: "", time: 0 });
-  const ctrlMTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const ctrlMTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -79,8 +120,8 @@ export default function Notebooks() {
   useEffect(() => {
     try {
       localStorage.setItem("vivexa_notebook_ai_prompt", aiPrompt);
-    } catch (e) {
-      console.warn("localStorage write failed:", e);
+    } catch {
+      // ignore storage errors
     }
   }, [aiPrompt]);
 
@@ -100,71 +141,9 @@ export default function Notebooks() {
     }
   });
   const [isAutosaving, setIsAutosaving] = useState(false);
-  const autosaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cloudSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasHydratedNotebooksRef = useRef(false);
-
-  const saveNotebooksToLocalStorage = useCallback(() => {
-    try {
-      setIsAutosaving(true);
-      const now = new Date();
-      localStorage.setItem("vivexa_notebooks_autosave", JSON.stringify(notebooks));
-      localStorage.setItem("vivexa_notebook_active_id", activeNbId);
-      localStorage.setItem("vivexa_notebooks_saved_at", now.toISOString());
-      setLastAutosavedAt(now);
-    } catch (err) {
-      console.warn("[Notebooks] Local storage write failed:", err);
-    } finally {
-      setIsAutosaving(false);
-    }
-  }, [notebooks, activeNbId]);
-
-  useEffect(() => {
-    try {
-      const savedRaw = localStorage.getItem("vivexa_notebooks_autosave");
-      const savedActiveId = localStorage.getItem("vivexa_notebook_active_id");
-      if (savedRaw) {
-        const parsed = JSON.parse(savedRaw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (notebooks.length === 0 || !notebooks.some((n) => n.cells?.length > 0)) {
-            setNotebooks(parsed);
-            if (savedActiveId && parsed.some((n: Notebook) => n.id === savedActiveId)) {
-              setActiveNbId(savedActiveId);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.warn("[Notebooks] Failed to hydrate from localStorage:", err);
-    }
-    hasHydratedNotebooksRef.current = true;
-  }, []);
-
-  useEffect(() => {
-    if (!hasHydratedNotebooksRef.current || notebooks.length === 0) return;
-    if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
-
-    setIsAutosaving(true);
-    autosaveTimeoutRef.current = setTimeout(() => {
-      saveNotebooksToLocalStorage();
-    }, 500);
-
-    return () => {
-      if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
-    };
-  }, [notebooks, activeNbId, saveNotebooksToLocalStorage]);
-
-  useEffect(() => {
-    const handleBeforeUnload = () => saveNotebooksToLocalStorage();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") saveNotebooksToLocalStorage();
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [saveNotebooksToLocalStorage]);
 
   const [, setMarkdownEditModes] = useState<Record<string, boolean>>({});
   const [localDatasets, setLocalDatasets] = useState<any[]>([]);
@@ -184,12 +163,203 @@ export default function Notebooks() {
   });
   const [snapshotName, setSnapshotName] = useState("");
 
+  // Subscribe to live Pyodide WASM worker status
+  useEffect(() => {
+    return pyodideSandbox.subscribeStatus((status, detail) => {
+      setPyodideStatus(status);
+      if (detail) setPyodideDetail(detail);
+      setInstalledPackages(pyodideSandbox.getInstalledPackages());
+    });
+  }, []);
+
+  // Ensure notebooks state ALWAYS has at least one real notebook in the store
+  useEffect(() => {
+    if (notebooks.length === 0) {
+      const starter = createStarterNotebook();
+      setNotebooks([starter]);
+      setActiveNbId(starter.id);
+    } else if (!notebooks.some((n) => n.id === activeNbId)) {
+      setActiveNbId(notebooks[0].id);
+    }
+  }, [notebooks, activeNbId, setNotebooks, setActiveNbId]);
+
   const activeNb = useMemo(
-    () =>
-      notebooks.find((n) => n.id === activeNbId) ||
-      notebooks[0] || { id: "nb-1", name: "Default Notebook", cells: [], updatedAt: "Just now" },
+    () => notebooks.find((n) => n.id === activeNbId) || notebooks[0] || createStarterNotebook(),
     [notebooks, activeNbId]
   );
+
+  const datasetSchema = useMemo<SchemaColumn[]>(() => {
+    if (activeDatasetRows && activeDatasetRows.length > 0) {
+      return inferSchemaFromRows(activeDatasetRows);
+    }
+    if (Array.isArray(selectedDataset?.columns)) {
+      return selectedDataset.columns.map((c: any) =>
+        typeof c === "string"
+          ? { name: c, type: "TEXT" }
+          : { name: c.name || String(c), type: (c.type || "TEXT").toUpperCase() }
+      );
+    }
+    return [];
+  }, [activeDatasetRows, selectedDataset]);
+
+  const saveNotebooksToLocalStorage = useCallback(() => {
+    try {
+      setIsAutosaving(true);
+      const now = new Date();
+      localStorage.setItem("vivexa_notebooks_autosave", JSON.stringify(notebooks));
+      localStorage.setItem("vivexa_notebook_active_id", activeNbId);
+      localStorage.setItem("vivexa_notebooks_saved_at", now.toISOString());
+      setLastAutosavedAt(now);
+    } catch (err) {
+      console.warn("[Notebooks] Local storage write failed:", err);
+    } finally {
+      setIsAutosaving(false);
+    }
+  }, [notebooks, activeNbId]);
+
+  // Sync active notebook to backend persistence (/api/v1/notebook/saved) when signed in
+  const syncActiveNotebookToServer = useCallback(
+    async (nb: Notebook) => {
+      if (!session?.access_token || !nb || !nb.name) return;
+      try {
+        const res = await fetch("/api/v1/notebook/saved", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            id: nb.savedId,
+            title: nb.name,
+            datasetId: selectedDatasetId || null,
+            cells: nb.cells.map(({ id, type, code }) => ({ id, type, code })),
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          const serverId = json?.data?.notebook?.id || json?.data?.id;
+          if (serverId && !nb.savedId) {
+            setNotebooks((prev) =>
+              prev.map((item) => (item.id === nb.id ? { ...item, savedId: String(serverId) } : item))
+            );
+          }
+        }
+      } catch {
+        // local persistence still holds notebook state
+      }
+    },
+    [session?.access_token, selectedDatasetId, setNotebooks]
+  );
+
+  // Hydrate notebooks from localStorage + backend /api/v1/notebook/saved on mount
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrateNotebooks() {
+      let hydrated: Notebook[] = [];
+      try {
+        const savedRaw = localStorage.getItem("vivexa_notebooks_autosave");
+        const savedActiveId = localStorage.getItem("vivexa_notebook_active_id");
+        if (savedRaw) {
+          const parsed = JSON.parse(savedRaw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            hydrated = parsed;
+            if (notebooks.length === 0 || (notebooks.length === 1 && notebooks[0].id === "nb-starter-1")) {
+              setNotebooks(parsed);
+              if (savedActiveId && parsed.some((n: Notebook) => n.id === savedActiveId)) {
+                setActiveNbId(savedActiveId);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("[Notebooks] Failed to hydrate from localStorage:", err);
+      }
+
+      if (session?.access_token) {
+        try {
+          const resp = await fetch("/api/v1/notebook/saved", {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (resp.ok && !cancelled) {
+            const payload = await resp.json().catch(() => null);
+            const rows = Array.isArray(payload?.data?.notebooks)
+              ? payload.data.notebooks
+              : Array.isArray(payload?.data)
+                ? payload.data
+                : [];
+            if (rows.length > 0) {
+              const serverNotebooks: Notebook[] = rows.map((row: any) => ({
+                id: `saved-${row.id}`,
+                savedId: String(row.id),
+                name: row.title || "Untitled Notebook",
+                cells: Array.isArray(row.cells_json)
+                  ? row.cells_json
+                  : Array.isArray(row.cells)
+                    ? row.cells
+                    : [],
+                updatedAt: row.updated_at || new Date().toISOString(),
+              }));
+              setNotebooks((prev) => {
+                const existingSavedIds = new Set(prev.map((p) => p.savedId).filter(Boolean));
+                const existingNames = new Set(prev.map((p) => p.name));
+                const merged = [...prev];
+                for (const snb of serverNotebooks) {
+                  if (!existingSavedIds.has(snb.savedId) && !existingNames.has(snb.name)) {
+                    merged.push(snb);
+                  }
+                }
+                return merged.length > 0 ? merged : hydrated.length > 0 ? hydrated : [createStarterNotebook()];
+              });
+            }
+          }
+        } catch {
+          // ignore network failure on initial sync
+        }
+      }
+
+      hasHydratedNotebooksRef.current = true;
+    }
+    hydrateNotebooks();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token]);
+
+  // Debounced autosave (localStorage + cloud backup)
+  useEffect(() => {
+    if (!hasHydratedNotebooksRef.current || notebooks.length === 0) return;
+    if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
+    if (cloudSaveTimeoutRef.current) clearTimeout(cloudSaveTimeoutRef.current);
+
+    setIsAutosaving(true);
+    autosaveTimeoutRef.current = setTimeout(() => {
+      saveNotebooksToLocalStorage();
+    }, 500);
+
+    if (session?.access_token && activeNb) {
+      cloudSaveTimeoutRef.current = setTimeout(() => {
+        syncActiveNotebookToServer(activeNb);
+      }, 2500);
+    }
+
+    return () => {
+      if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
+      if (cloudSaveTimeoutRef.current) clearTimeout(cloudSaveTimeoutRef.current);
+    };
+  }, [notebooks, activeNbId, activeNb, session?.access_token, saveNotebooksToLocalStorage, syncActiveNotebookToServer]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => saveNotebooksToLocalStorage();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") saveNotebooksToLocalStorage();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [saveNotebooksToLocalStorage]);
 
   const {
     joinRoom,
@@ -216,41 +386,202 @@ export default function Notebooks() {
     };
   }, [activeNb?.id, user]);
 
-  useEffect(() => {
-    async function loadDatasets() {
+  // Hydrate rows for a dataset and register into DuckDB + kernel variables
+  const hydrateDatasetRows = useCallback(
+    async (ds: any) => {
+      if (!ds) {
+        setActiveDatasetRows([]);
+        return;
+      }
+
+      setIsLoadingDatasetRows(true);
       try {
-        const { data, error } = await supabase
-          .from("datasets")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (!error && data) {
-          setLocalDatasets(data);
-          if (data.length > 0 && !selectedDatasetId) {
-            setSelectedDatasetId(data[0].id);
-            setSelectedDataset(data[0]);
+        let rows: Record<string, any>[] = [];
+
+        // 1. Check built-in sample datasets first
+        const sampleDef = ENTERPRISE_SAMPLE_DATASETS.find((s) => s.id === ds.id);
+        if (sampleDef) {
+          rows = sampleDef.generateRows();
+        } else if (Array.isArray(ds.sample_rows) && ds.sample_rows.length > 0) {
+          rows = ds.sample_rows;
+        } else if (Array.isArray(ds.preview_data) && ds.preview_data.length > 0) {
+          rows = ds.preview_data;
+        } else if (Array.isArray(ds.rows) && ds.rows.length > 0) {
+          rows = ds.rows;
+        } else if (ds.id && !String(ds.id).startsWith("sample-")) {
+          // 2. Fetch hydrated rows from backend dataset virtual-rows API
+          try {
+            const headers: Record<string, string> = {};
+            if (session?.access_token) {
+              headers["Authorization"] = `Bearer ${session.access_token}`;
+            }
+            const vrRes = await fetch(`/api/v1/datasets/${encodeURIComponent(ds.id)}/virtual-rows?limit=5000`, {
+              headers,
+            });
+            if (vrRes.ok) {
+              const vrJson = await vrRes.json().catch(() => null);
+              const fetchedRows = vrJson?.rows || vrJson?.data?.rows || vrJson?.data || [];
+              if (Array.isArray(fetchedRows) && fetchedRows.length > 0) {
+                rows = fetchedRows;
+              }
+            }
+          } catch (err) {
+            console.warn("[Notebooks] virtual-rows fetch failed:", err);
           }
         }
-      } catch (err) {
-        console.error("Failed to load workspace datasets", err);
+
+        setActiveDatasetRows(rows);
+
+        const colNames = rows.length > 0 ? Object.keys(rows[0]) : [];
+        const enrichedDs = {
+          ...ds,
+          row_count: rows.length || ds.row_count || ds.rows || 0,
+          col_count: colNames.length || ds.cols || (Array.isArray(ds.columns) ? ds.columns.length : 0),
+          columns: colNames.length > 0 ? colNames : ds.columns || [],
+          sample_rows: rows,
+        };
+        setSelectedDataset(enrichedDs);
+
+        // Pre-register into DuckDB-WASM so SQL queries run instantly
+        if (rows.length > 0) {
+          duckdbEngine.registerDatasetAliases(rows, ds.name).catch((e) => {
+            console.warn("[Notebooks] DuckDB pre-registration skipped:", e);
+          });
+        }
+
+        // Keep kernel variables panel in sync with actual loaded shape
+        setKernelVariables({
+          df: {
+            type: "DataFrame",
+            summary:
+              rows.length > 0
+                ? `DataFrame (${rows.length.toLocaleString()} × ${colNames.length})`
+                : "Empty DataFrame",
+          },
+          ...(lastSqlRowsRef.current.length > 0
+            ? {
+                sql_df: {
+                  type: "DataFrame",
+                  summary: `DataFrame (${lastSqlRowsRef.current.length.toLocaleString()} × ${Object.keys(lastSqlRowsRef.current[0] || {}).length})`,
+                },
+              }
+            : {}),
+          metadata: { type: "dict", summary: `${ds.name} (${rows.length.toLocaleString()} rows)` },
+          schema: { type: "dict", summary: `${colNames.length} columns` },
+        });
+      } finally {
+        setIsLoadingDatasetRows(false);
+      }
+    },
+    [session?.access_token, setActiveDatasetRows, setSelectedDataset, setKernelVariables]
+  );
+
+  // Load workspace datasets (backend API -> Supabase fallback + built-in sample datasets)
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDatasets() {
+      const sampleList = ENTERPRISE_SAMPLE_DATASETS.map((s) => ({
+        id: s.id,
+        name: s.name,
+        type: "sample",
+        row_count: s.rowCount,
+        cols: s.columns.length,
+        columns: s.columns,
+        description: s.description,
+        isSample: true,
+      }));
+
+      let remoteDatasets: any[] = [];
+
+      // 1. Try unified backend /api/v1/datasets (works in both Pure-Postgres and Supabase modes)
+      if (session?.access_token) {
+        try {
+          const resp = await fetch("/api/v1/datasets", {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (resp.ok) {
+            const payload = await resp.json().catch(() => null);
+            const items = Array.isArray(payload?.data)
+              ? payload.data
+              : Array.isArray(payload?.datasets)
+                ? payload.datasets
+                : Array.isArray(payload)
+                  ? payload
+                  : [];
+            remoteDatasets = items;
+          }
+        } catch {
+          // fall through to Supabase
+        }
+      }
+
+      // 2. Fallback to Supabase table if backend returned nothing
+      if (remoteDatasets.length === 0) {
+        try {
+          const { data, error } = await supabase
+            .from("datasets")
+            .select("*")
+            .order("created_at", { ascending: false });
+          if (!error && Array.isArray(data)) {
+            remoteDatasets = data;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (cancelled) return;
+
+      const combined = [
+        ...remoteDatasets.map((d) => ({ ...d, isSample: false })),
+        ...sampleList.filter((s) => !remoteDatasets.some((r) => r.id === s.id)),
+      ];
+
+      setLocalDatasets(combined);
+
+      // Select persisted dataset or first available dataset and hydrate rows
+      const currentTarget =
+        combined.find((d) => d.id === selectedDatasetId) ||
+        combined[0] ||
+        null;
+
+      if (currentTarget) {
+        if (currentTarget.id !== selectedDatasetId) {
+          setSelectedDatasetId(currentTarget.id);
+        }
+        await hydrateDatasetRows(currentTarget);
       }
     }
-    loadDatasets();
-  }, [user]);
 
-  const handleDatasetChange = (datasetId: string) => {
+    loadDatasets();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, session?.access_token]);
+
+  const handleDatasetChange = async (datasetId: string) => {
     setSelectedDatasetId(datasetId);
+    if (!datasetId) {
+      setSelectedDataset(null);
+      setActiveDatasetRows([]);
+      return;
+    }
     const ds = localDatasets.find((d) => d.id === datasetId);
     if (ds) {
-      setSelectedDataset(ds);
-      toast.success(`Attached active dataset: ${ds.name}`);
+      await hydrateDatasetRows(ds);
+      toast.success(`Attached dataset: ${ds.name}`);
     }
   };
 
-  const updateNotebooksWithUndo = (newNotebooks: Notebook[]) => {
-    setUndoStack((prev) => [...prev, notebooks]);
-    setRedoStack([]);
-    setNotebooks(newNotebooks);
-  };
+  const updateNotebooksWithUndo = useCallback(
+    (newNotebooks: Notebook[]) => {
+      setUndoStack((prev) => [...prev.slice(-29), notebooks]);
+      setRedoStack([]);
+      setNotebooks(newNotebooks);
+    },
+    [notebooks, setNotebooks]
+  );
 
   const handleUndo = () => {
     if (undoStack.length === 0) {
@@ -279,23 +610,34 @@ export default function Notebooks() {
   const handleCreateNotebook = (templateCells?: Cell[], title?: string) => {
     const newId = `nb-${Date.now()}`;
     const name = title || newNbTitle.trim() || `Notebook ${notebooks.length + 1}`;
-    const defaultCells: Cell[] = templateCells || [
-      {
-        id: `c-${Date.now()}-1`,
-        type: "markdown",
-        code: `# ${name}\n*Data Science notebook grounded in dataset variables.*`,
-      },
-      {
-        id: `c-${Date.now()}-2`,
-        type: "python",
-        code: `# Start analysis\nif df is not None:\n    print(df.head())\nelse:\n    print("No dataset selected.")`,
-      },
-    ];
+    const defaultCells: Cell[] = templateCells
+      ? templateCells.map((c, idx) => ({ ...c, id: `c-${Date.now()}-${idx}` }))
+      : [
+          {
+            id: `c-${Date.now()}-1`,
+            type: "markdown",
+            code: `# ${name}\n*Python & SQL analysis grounded in the attached dataset.*`,
+            output: {
+              type: "markdown",
+              text: `# ${name}\n*Python & SQL analysis grounded in the attached dataset.*`,
+            },
+          },
+          {
+            id: `c-${Date.now()}-2`,
+            type: "sql",
+            code: "SELECT *\nFROM dataset\nLIMIT 15;",
+          },
+          {
+            id: `c-${Date.now()}-3`,
+            type: "python",
+            code: "# Start analysis\nprint(df.shape)\ndf.head(10)",
+          },
+        ];
 
     const newNb: Notebook = {
       id: newId,
       name,
-      updatedAt: "Just now",
+      updatedAt: new Date().toISOString(),
       cells: defaultCells,
     };
 
@@ -303,7 +645,7 @@ export default function Notebooks() {
     setActiveNbId(newId);
     setNewNotebookModal(false);
     setNewNbTitle("");
-    toast.success(`Created new notebook: "${name}"`);
+    toast.success(`Created notebook: "${name}"`);
   };
 
   const handleRenameNotebook = (nbId: string) => {
@@ -311,7 +653,7 @@ export default function Notebooks() {
     updateNotebooksWithUndo(notebooks.map((nb) => (nb.id === nbId ? { ...nb, name: renameTitle.trim() } : nb)));
     setRenamingNbId(null);
     setRenameTitle("");
-    toast.success("Notebook renamed!");
+    toast.success("Notebook renamed.");
   };
 
   const handleDuplicateNotebook = (nbId: string) => {
@@ -320,30 +662,44 @@ export default function Notebooks() {
     const dupId = `nb-${Date.now()}`;
     const dupName = `${target.name} (Copy)`;
     const dupCells = target.cells.map((c, i) => ({ ...c, id: `c-${Date.now()}-${i}` }));
-    updateNotebooksWithUndo([...notebooks, { id: dupId, name: dupName, updatedAt: "Just now", cells: dupCells }]);
+    updateNotebooksWithUndo([
+      ...notebooks,
+      { id: dupId, name: dupName, updatedAt: new Date().toISOString(), cells: dupCells },
+    ]);
     setActiveNbId(dupId);
     toast.success(`Duplicated notebook: "${dupName}"`);
   };
 
-  const handleDeleteNotebook = (nbId: string) => {
+  const handleDeleteNotebook = async (nbId: string) => {
     if (notebooks.length <= 1) {
       toast.error("Cannot delete the last remaining notebook.");
       return;
     }
+    const target = notebooks.find((n) => n.id === nbId);
     const filtered = notebooks.filter((n) => n.id !== nbId);
     updateNotebooksWithUndo(filtered);
     if (activeNbId === nbId) setActiveNbId(filtered[0].id);
+
+    if (target?.savedId && session?.access_token) {
+      fetch(`/api/v1/notebook/saved/${encodeURIComponent(target.savedId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      }).catch(() => {});
+    }
     toast.success("Deleted notebook.");
   };
 
-  const handleAutoSave = () => {
+  const handleAutoSave = async () => {
     saveNotebooksToLocalStorage();
-    toast.success("Autosave: Notebook changes synchronized and saved locally.");
+    if (session?.access_token && activeNb) {
+      await syncActiveNotebookToServer(activeNb);
+    }
+    toast.success("Notebook saved.");
   };
 
   const createSnapshot = () => {
     if (!snapshotName.trim()) {
-      toast.error("Please enter a name for this notebook backup version.");
+      toast.error("Enter a name for this version snapshot.");
       return;
     }
     const newSnapshot: NotebookSnapshot = {
@@ -356,76 +712,143 @@ export default function Notebooks() {
     setSnapshots(updated);
     localStorage.setItem("vivexa_notebook_snapshots", JSON.stringify(updated));
     setSnapshotName("");
-    toast.success(`Version snapshot "${newSnapshot.name}" backup saved!`);
+    toast.success(`Saved snapshot "${newSnapshot.name}".`);
   };
 
   const restoreSnapshot = (snap: NotebookSnapshot) => {
     updateNotebooksWithUndo(snap.data);
-    toast.success(`Restored notebook back to version: "${snap.name}"`);
+    toast.success(`Restored snapshot "${snap.name}".`);
   };
 
-  const updateCellCode = (cellId: string, code: string) => {
-    setNotebooks((prev) =>
-      prev.map((nb) =>
-        nb.id !== activeNbId
-          ? nb
-          : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, code } : c)) }
-      )
-    );
-  };
+  const updateCellCode = useCallback(
+    (cellId: string, code: string) => {
+      setNotebooks((prev) =>
+        prev.map((nb) =>
+          nb.id !== activeNbId
+            ? nb
+            : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, code } : c)) }
+        )
+      );
+    },
+    [activeNbId, setNotebooks]
+  );
 
-  const updateCellType = (cellId: string, type: "python" | "sql" | "markdown") => {
-    setNotebooks((prev) =>
-      prev.map((nb) =>
-        nb.id !== activeNbId
-          ? nb
-          : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, type } : c)) }
-      )
-    );
-  };
+  const updateCellType = useCallback(
+    (cellId: string, type: "python" | "sql" | "markdown") => {
+      setNotebooks((prev) =>
+        prev.map((nb) =>
+          nb.id !== activeNbId
+            ? nb
+            : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, type } : c)) }
+        )
+      );
+    },
+    [activeNbId, setNotebooks]
+  );
 
-  const insertCellAt = (index: number, type: "python" | "sql" | "markdown", initialCode = "") => {
-    const newCell: Cell = {
-      id: `c-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      type,
-      code:
-        initialCode ||
-        (type === "markdown"
-          ? "## Analysis Findings\n"
-          : type === "sql"
-            ? "SELECT * FROM dataset LIMIT 10;"
-            : "# Write Python data analysis code\n"),
-    };
-    const updatedCells = [...activeNb.cells];
-    updatedCells.splice(index, 0, newCell);
-    updateNotebooksWithUndo(
-      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
-    );
-    toast.success(`Inserted new ${type.toUpperCase()} cell!`);
-  };
+  const insertCellAt = useCallback(
+    (index: number, type: "python" | "sql" | "markdown", initialCode = "") => {
+      const newCell: Cell = {
+        id: `c-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        type,
+        code:
+          initialCode ||
+          (type === "markdown"
+            ? "## Analysis Notes\n"
+            : type === "sql"
+              ? "SELECT * FROM dataset LIMIT 15;"
+              : "# Python analysis\ndf.head(10)"),
+      };
+      const updatedCells = [...activeNb.cells];
+      updatedCells.splice(index, 0, newCell);
+      updateNotebooksWithUndo(
+        notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
+      );
+      return newCell.id;
+    },
+    [activeNb.cells, activeNbId, notebooks, updateNotebooksWithUndo]
+  );
 
-  const executeCell = async (cellId: string) => {
-    const controller = new AbortController();
-    abortControllersRef.current[cellId] = controller;
-    await runNotebookCell({
-      cellId,
+  const handleInsertColumnIntoActiveCell = useCallback(
+    (columnName: string) => {
+      const targetId = activeFocusedCellId || activeNb.cells.find((c) => c.type !== "markdown")?.id;
+      if (!targetId) {
+        navigator.clipboard?.writeText(columnName).catch(() => {});
+        toast.success(`Copied column "${columnName}"`);
+        return;
+      }
+      const cell = activeNb.cells.find((c) => c.id === targetId);
+      if (!cell) return;
+      const snippet = cell.type === "python" ? `df["${columnName}"]` : `"${columnName}"`;
+      const separator = cell.code && !cell.code.endsWith("\n") && !cell.code.endsWith(" ") ? " " : "";
+      updateCellCode(targetId, `${cell.code}${separator}${snippet}`);
+      toast.success(`Inserted ${snippet} into active cell`);
+    },
+    [activeFocusedCellId, activeNb.cells, updateCellCode]
+  );
+
+  const executeCell = useCallback(
+    async (cellId: string) => {
+      const latestNotebooks = useWorkspaceStore.getState().notebooks;
+      const latestNb = latestNotebooks.find((n) => n.id === activeNbId) || activeNb;
+      const controller = new AbortController();
+      abortControllersRef.current[cellId] = controller;
+
+      await runNotebookCell({
+        cellId,
+        activeNb: latestNb,
+        activeNbId,
+        selectedDatasetId,
+        selectedDataset,
+        datasetRows: useWorkspaceStore.getState().activeDatasetRows,
+        lastSqlRows: lastSqlRowsRef.current,
+        lastSqlKey: lastSqlKeyRef.current,
+        accessToken: session?.access_token,
+        controller,
+        setNotebooks,
+        setMarkdownEditModes,
+        setCellExecutionMeta,
+        setKernelVariables,
+        setKernelStatus,
+        onSqlResultRows: (rows, columns) => {
+          lastSqlRowsRef.current = rows;
+          lastSqlKeyRef.current = `sql-${Date.now()}-${rows.length}`;
+          setLastSqlMeta({ rowCount: rows.length, columns });
+          const currentVars = useWorkspaceStore.getState().kernelVariables;
+          setKernelVariables({
+            ...currentVars,
+            sql_df: {
+              type: "DataFrame",
+              summary: `DataFrame (${rows.length.toLocaleString()} × ${columns.length}) from SQL`,
+            },
+          });
+        },
+        onToastError: (msg) => toast.error(msg),
+        onCleanupController: () => {
+          delete abortControllersRef.current[cellId];
+        },
+      });
+    },
+    [
       activeNb,
       activeNbId,
       selectedDatasetId,
       selectedDataset,
-      accessToken: session?.access_token,
-      controller,
+      session?.access_token,
       setNotebooks,
-      setMarkdownEditModes,
-      setCellExecutionMeta,
       setKernelVariables,
       setKernelStatus,
-      onToastError: (msg) => toast.error(msg),
-      onCleanupController: () => {
-        delete abortControllersRef.current[cellId];
-      },
-    });
-  };
+    ]
+  );
+
+  const runCellSequence = useCallback(
+    async (cellIds: string[]) => {
+      for (const id of cellIds) {
+        await executeCell(id);
+      }
+    },
+    [executeCell]
+  );
 
   const cancelCellExecution = (cellId: string) => {
     if (abortControllersRef.current[cellId]) {
@@ -440,16 +863,14 @@ export default function Notebooks() {
               ...nb,
               cells: nb.cells.map((c) =>
                 c.id === cellId
-                  ? { ...c, isExecuting: false, output: { type: "text", text: "⚠️ Cell execution cancelled by user." } }
+                  ? { ...c, isExecuting: false, output: { type: "text", text: "Execution cancelled by user." } }
                   : c
               ),
             }
       )
     );
     toast.info("Cell execution cancelled.");
-    if (!activeNb.cells.some((c) => c.id !== cellId && c.isExecuting)) {
-      setKernelStatus("Idle");
-    }
+    setKernelStatus("Idle");
   };
 
   const focusCellInDOM = (cellId: string, enterEditMode = false) => {
@@ -459,17 +880,22 @@ export default function Notebooks() {
     if (enterEditMode) {
       setNotebookMode("edit");
       setTimeout(() => {
+        const cmContent = document.querySelector(
+          `[data-cell-editor="${cellId}"] .cm-content`
+        ) as HTMLElement | null;
+        if (cmContent) {
+          cmContent.focus();
+          return;
+        }
         const textarea = document.querySelector(`textarea[data-cell-id="${cellId}"]`) as HTMLTextAreaElement | null;
         if (textarea) {
           textarea.focus();
-          const len = textarea.value.length;
-          textarea.setSelectionRange(len, len);
         }
       }, 40);
     } else {
       setNotebookMode("command");
       const activeEl = document.activeElement;
-      if (activeEl instanceof HTMLElement && (activeEl.tagName === "TEXTAREA" || activeEl.tagName === "INPUT")) {
+      if (activeEl instanceof HTMLElement) {
         activeEl.blur();
       }
     }
@@ -487,17 +913,13 @@ export default function Notebooks() {
 
   const runAndAdvanceCell = async (cellId: string) => {
     await executeCell(cellId);
-    const idx = activeNb.cells.findIndex((c) => c.id === cellId);
+    const currentCells = useWorkspaceStore.getState().notebooks.find((n) => n.id === activeNbId)?.cells || activeNb.cells;
+    const idx = currentCells.findIndex((c) => c.id === cellId);
     if (idx !== -1) {
-      if (idx < activeNb.cells.length - 1) {
-        focusCellInDOM(activeNb.cells[idx + 1].id, true);
+      if (idx < currentCells.length - 1) {
+        focusCellInDOM(currentCells[idx + 1].id, true);
       } else {
-        const newCellId = `c-${Date.now()}`;
-        updateNotebooksWithUndo(
-          notebooks.map((nb) =>
-            nb.id === activeNbId ? { ...nb, cells: [...activeNb.cells, { id: newCellId, type: "python", code: "" }] } : nb
-          )
-        );
+        const newCellId = insertCellAt(currentCells.length, currentCells[idx].type === "sql" ? "sql" : "python", "");
         focusCellInDOM(newCellId, true);
       }
     }
@@ -509,14 +931,10 @@ export default function Notebooks() {
 
   const runAndInsertBelow = async (cellId: string) => {
     await executeCell(cellId);
-    const idx = activeNb.cells.findIndex((c) => c.id === cellId);
-    const insertIdx = idx !== -1 ? idx + 1 : activeNb.cells.length;
-    const newCellId = `c-${Date.now()}`;
-    const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
-    updateNotebooksWithUndo(
-      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
-    );
+    const currentCells = useWorkspaceStore.getState().notebooks.find((n) => n.id === activeNbId)?.cells || activeNb.cells;
+    const idx = currentCells.findIndex((c) => c.id === cellId);
+    const insertIdx = idx !== -1 ? idx + 1 : currentCells.length;
+    const newCellId = insertCellAt(insertIdx, "python", "");
     focusCellInDOM(newCellId, true);
   };
 
@@ -524,13 +942,7 @@ export default function Notebooks() {
     const targetId = cellId || activeFocusedCellId || activeNb.cells[0]?.id;
     const idx = targetId ? activeNb.cells.findIndex((c) => c.id === targetId) : 0;
     const insertIdx = idx !== -1 ? Math.max(0, idx) : 0;
-    const newCellId = `c-${Date.now()}`;
-    const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
-    updateNotebooksWithUndo(
-      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
-    );
-    toast.success("Inserted cell above (A / Ctrl+M A)");
+    const newCellId = insertCellAt(insertIdx, "python", "");
     focusCellInDOM(newCellId, true);
   };
 
@@ -538,13 +950,7 @@ export default function Notebooks() {
     const targetId = cellId || activeFocusedCellId || activeNb.cells[activeNb.cells.length - 1]?.id;
     const idx = targetId ? activeNb.cells.findIndex((c) => c.id === targetId) : activeNb.cells.length - 1;
     const insertIdx = idx !== -1 ? idx + 1 : activeNb.cells.length;
-    const newCellId = `c-${Date.now()}`;
-    const updatedCells = [...activeNb.cells];
-    updatedCells.splice(insertIdx, 0, { id: newCellId, type: "python", code: "" });
-    updateNotebooksWithUndo(
-      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
-    );
-    toast.success("Inserted cell below (B / Ctrl+M B)");
+    const newCellId = insertCellAt(insertIdx, "python", "");
     focusCellInDOM(newCellId, true);
   };
 
@@ -571,12 +977,12 @@ export default function Notebooks() {
     const cell = activeNb.cells.find((c) => c.id === targetId);
     if (!cell) return;
     setCopiedCell({ ...cell });
-    toast.info("Copied cell to buffer (Press V or Ctrl+M V to paste)");
+    toast.info("Copied cell.");
   };
 
   const pasteActiveCell = (cellId?: string | null) => {
     if (!copiedCell) {
-      toast.error("Clipboard buffer is empty. Press C or Ctrl+M C to copy first.");
+      toast.error("Clipboard buffer is empty.");
       return;
     }
     const targetId = cellId || activeFocusedCellId;
@@ -588,7 +994,6 @@ export default function Notebooks() {
     updateNotebooksWithUndo(
       notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
     );
-    toast.success("Pasted cell below (V / Ctrl+M V)");
     focusCellInDOM(newCellId, false);
   };
 
@@ -599,7 +1004,6 @@ export default function Notebooks() {
     if (!cell) return;
     setCopiedCell({ ...cell });
     deleteActiveCell(targetId);
-    toast.info("Cut cell to clipboard (X / Ctrl+M X)");
   };
 
   const moveCell = (cellId: string, direction: "up" | "down") => {
@@ -612,31 +1016,59 @@ export default function Notebooks() {
     setNotebooks(notebooks.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: newCells })));
   };
 
-  const restartKernel = () => {
+  const restartKernel = async () => {
+    setKernelStatus("Restarting");
+    setIsSandboxResetting(true);
+    lastSqlRowsRef.current = [];
+    lastSqlKeyRef.current = "";
+    setLastSqlMeta(null);
+    await pyodideSandbox.resetSandbox();
+    const rowCount = activeDatasetRows.length;
+    const colCount = rowCount > 0 ? Object.keys(activeDatasetRows[0]).length : 0;
     setKernelVariables({
-      df: { type: "DataFrame", summary: "Loaded Dataset Frame" },
-      metadata: { type: "dict", summary: "Dataset Metadata" },
-      schema: { type: "dict", summary: "Schema Definition" },
-      summary: { type: "dict", summary: "Statistical Summary" },
-      column_info: { type: "dict", summary: "Detailed Column Meta" },
+      df: {
+        type: "DataFrame",
+        summary: rowCount > 0 ? `DataFrame (${rowCount.toLocaleString()} × ${colCount})` : "Empty DataFrame",
+      },
+      metadata: { type: "dict", summary: selectedDataset?.name || "Dataset metadata" },
+      schema: { type: "dict", summary: `${colCount} columns` },
     });
+    setIsSandboxResetting(false);
     setKernelStatus("Idle");
-    toast.success("Kernel state re-initialized. Memory variables reloaded from current active dataset.");
+    toast.success("Python & SQL kernel restarted.");
   };
 
+  // Global Jupyter Command Mode shortcuts (properly ignoring CodeMirror & inputs while typing!)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement;
-      const isCellTextarea = activeEl && activeEl.tagName === "TEXTAREA" && activeEl.hasAttribute("data-cell-id");
+      const activeEl = document.activeElement as HTMLElement | null;
+      const cellEditorEl = activeEl?.closest("[data-cell-editor]") as HTMLElement | null;
+      const isInsideCodeEditor = Boolean(
+        cellEditorEl ||
+          activeEl?.closest(".cm-editor") ||
+          activeEl?.isContentEditable ||
+          (activeEl?.tagName === "TEXTAREA" && activeEl.hasAttribute("data-cell-id"))
+      );
       const isOtherInput =
-        activeEl && (activeEl.tagName === "INPUT" || (activeEl.tagName === "TEXTAREA" && !isCellTextarea));
+        !isInsideCodeEditor &&
+        Boolean(activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT"));
 
       if (isOtherInput && e.key !== "Escape") return;
+
       const currentCellId =
-        (isCellTextarea ? activeEl.getAttribute("data-cell-id") : null) ||
+        cellEditorEl?.getAttribute("data-cell-editor") ||
+        (activeEl?.tagName === "TEXTAREA" ? activeEl.getAttribute("data-cell-id") : null) ||
         activeFocusedCellId ||
         activeNb.cells[0]?.id;
 
+      // Save shortcut
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleAutoSave();
+        return;
+      }
+
+      // Ctrl+M Jupyter chord
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "m") {
         e.preventDefault();
         setNotebookMode("command");
@@ -644,7 +1076,6 @@ export default function Notebooks() {
         setCtrlMChordActive(true);
         if (ctrlMTimerRef.current) clearTimeout(ctrlMTimerRef.current);
         ctrlMTimerRef.current = setTimeout(() => setCtrlMChordActive(false), 2200);
-        toast.info("Ctrl+M active: Press A, B, D, M, Y, Q, C, V, X, K, J, or H");
         return;
       }
 
@@ -654,16 +1085,10 @@ export default function Notebooks() {
         if (key === "a") insertCellAbove(currentCellId);
         else if (key === "b") insertCellBelow(currentCellId);
         else if (key === "d") deleteActiveCell(currentCellId);
-        else if (key === "m" && currentCellId) {
-          updateCellType(currentCellId, "markdown");
-          toast.success("Converted cell to Markdown");
-        } else if (key === "y" && currentCellId) {
-          updateCellType(currentCellId, "python");
-          toast.success("Converted cell to Python");
-        } else if (key === "q" && currentCellId) {
-          updateCellType(currentCellId, "sql");
-          toast.success("Converted cell to SQL");
-        } else if (key === "c") copyActiveCell(currentCellId);
+        else if (key === "m" && currentCellId) updateCellType(currentCellId, "markdown");
+        else if (key === "y" && currentCellId) updateCellType(currentCellId, "python");
+        else if (key === "q" && currentCellId) updateCellType(currentCellId, "sql");
+        else if (key === "c") copyActiveCell(currentCellId);
         else if (key === "v") pasteActiveCell(currentCellId);
         else if (key === "x") cutActiveCell(currentCellId);
         else if (key === "k" || key === "arrowup") {
@@ -672,7 +1097,7 @@ export default function Notebooks() {
         } else if (key === "j" || key === "arrowdown") {
           const idx = activeNb.cells.findIndex((c) => c.id === currentCellId);
           if (idx !== -1 && idx < activeNb.cells.length - 1) focusCellInDOM(activeNb.cells[idx + 1].id, false);
-        } else if (key === "h") setShowKeyboardShortcuts(true);
+        } else if (key === "h") modalStore.openModal("showKeyboardShortcuts");
         else if (key === "i") restartKernel();
         else handled = false;
 
@@ -684,6 +1109,18 @@ export default function Notebooks() {
         }
       }
 
+      // If user is typing inside CodeMirror or a cell textarea, only intercept Escape (run shortcuts are handled by cell editor)
+      if (isInsideCodeEditor) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setNotebookMode("command");
+          if (activeEl instanceof HTMLElement) activeEl.blur();
+          if (currentCellId) focusCellInDOM(currentCellId, false);
+        }
+        return;
+      }
+
+      // Run shortcuts when in Command Mode
       if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         if (currentCellId) runAndAdvanceCell(currentCellId);
@@ -697,21 +1134,6 @@ export default function Notebooks() {
       if (e.key === "Enter" && e.altKey) {
         e.preventDefault();
         if (currentCellId) runAndInsertBelow(currentCellId);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        createSnapshot();
-        return;
-      }
-
-      if (isCellTextarea) {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setNotebookMode("command");
-          if (activeEl instanceof HTMLElement) activeEl.blur();
-          if (currentCellId) focusCellInDOM(currentCellId, false);
-        }
         return;
       }
 
@@ -752,15 +1174,12 @@ export default function Notebooks() {
       } else if (key === "y" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
         updateCellType(currentCellId, "python");
-        toast.success("Converted cell to Python Code (Y)");
       } else if (key === "m" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
         updateCellType(currentCellId, "markdown");
-        toast.success("Converted cell to Markdown (M)");
       } else if (key === "q" && !e.ctrlKey && !e.metaKey && currentCellId) {
         e.preventDefault();
         updateCellType(currentCellId, "sql");
-        toast.success("Converted cell to SQL (Q)");
       } else if (key === "c" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         copyActiveCell(currentCellId);
@@ -792,7 +1211,7 @@ export default function Notebooks() {
         setShowFindReplace((prev) => !prev);
       } else if (key === "h" || e.key === "?") {
         e.preventDefault();
-        setShowKeyboardShortcuts(true);
+        modalStore.openModal("showKeyboardShortcuts");
       }
     };
 
@@ -800,31 +1219,27 @@ export default function Notebooks() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [notebooks, activeNbId, selectedDatasetId, activeFocusedCellId, ctrlMChordActive, copiedCell, undoStack]);
 
+  // Install package directly into browser Pyodide WASM runtime via loadPackage / micropip
   const installPackageByName = async (packageName: string) => {
+    const cleanPkg = packageName.trim();
+    if (!cleanPkg) return;
     try {
-      const response = await fetch("/api/v1/notebook/install", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
-        },
-        body: JSON.stringify({ packageName }),
-      });
-      const result = await response.json();
-      if (result.success) {
-        toast.success(result.data.message || `Installed ${packageName}`);
+      const res = await pyodideSandbox.installPackage(cleanPkg);
+      if (res.success) {
+        setInstalledPackages(res.installedPackages);
+        toast.success(`Installed "${cleanPkg}" into Python WASM runtime.`);
       } else {
-        toast.error(result.data?.message || `Failed to install package ${packageName}`);
+        toast.error(res.error || `Could not install "${cleanPkg}".`);
       }
     } catch (err: any) {
-      toast.error(`Package install failed: ${err.message}`);
+      toast.error(`Package install failed: ${err?.message || "Unknown error"}`);
     }
   };
 
   const handlePackageInstall = async () => {
     if (!customPackageName.trim()) return;
     setInstallingPackage(true);
-    toast.info(`Installing Python library: ${customPackageName}...`);
+    toast.info(`Installing ${customPackageName.trim()} via Pyodide...`);
     await installPackageByName(customPackageName);
     setCustomPackageName("");
     setInstallingPackage(false);
@@ -834,11 +1249,11 @@ export default function Notebooks() {
     const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
     if (!quota.allowed) {
       triggerLimitModal();
-      toast.error("Monthly AI API quota limit reached for your plan. Please upgrade.");
+      toast.error("Monthly AI API quota limit reached for your plan.");
       return;
     }
 
-    toast.info("AI Copilot Error Doctor analyzing trace & generating fix...");
+    toast.info("AI Error Doctor analyzing trace & generating fix...");
     const cell = activeNb.cells.find((c) => c.id === cellId);
     if (!cell) return;
 
@@ -847,7 +1262,7 @@ export default function Notebooks() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
           mode: "fix_error",
@@ -856,33 +1271,47 @@ export default function Notebooks() {
           cellError: cell.output?.error || { message: errMessage },
           allCells: activeNb.cells,
           datasetMeta: selectedDataset
-            ? { name: selectedDataset.name, columns: selectedDataset.columns, rows: selectedDataset.rows }
+            ? {
+                name: selectedDataset.name,
+                columns: datasetSchema.map((c) => c.name),
+                rows: activeDatasetRows.length || selectedDataset.row_count,
+              }
             : null,
         }),
       });
 
       const resJson = await response.json();
       if (resJson.success && resJson.data) {
-        const { repaired_code, root_cause, suggested_fix_summary, requires_package_install, package_name, target_type } =
-          resJson.data;
+        const {
+          repaired_code,
+          root_cause,
+          suggested_fix_summary,
+          requires_package_install,
+          package_name,
+          target_type,
+        } = resJson.data;
 
         if (requires_package_install && package_name) {
-          toast.info(`Auto-installing required Python library: ${package_name}...`);
+          toast.info(`Installing required Python package: ${package_name}...`);
           await installPackageByName(package_name);
         }
 
         if (repaired_code) {
           updateCellCode(cellId, extractCodeFromMarkdown(repaired_code));
-          if (target_type && (target_type === "python" || target_type === "sql" || target_type === "markdown") && target_type !== cell.type) {
+          if (
+            target_type &&
+            (target_type === "python" || target_type === "sql" || target_type === "markdown") &&
+            target_type !== cell.type
+          ) {
             updateCellType(cellId, target_type);
           }
-          toast.success(`AI Fixed: ${suggested_fix_summary || "Repaired code cell!"}`);
-          setTimeout(() => executeCell(cellId), 300);
+          toast.success(`Repaired: ${suggested_fix_summary || "Updated cell code"}`);
+          setTimeout(() => executeCell(cellId), 250);
         } else {
-          toast.error(`Root Cause: ${root_cause || "Unable to generate code fix"}`);
+          toast.error(`Root Cause: ${root_cause || "Unable to generate repair."}`);
         }
       } else {
-        throw new Error(resJson.error || "Unable to parse repair suggestions.");
+        throw new Error(resJson.error || "Unable to generate repair suggestions.");
       }
     } catch (e: any) {
       toast.error("AI Repair failed: " + e.message);
@@ -897,52 +1326,79 @@ export default function Notebooks() {
     if (!cell) return;
 
     if (action === "fix") {
-      handleAiAutoFix(cellId, cell.output?.error?.message || "unknown syntax or runtime error");
+      handleAiAutoFix(cellId, cell.output?.error?.message || "runtime error");
       return;
     }
 
     const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
     if (!quota.allowed) {
       triggerLimitModal();
-      toast.error("Monthly AI API quota limit reached for your plan. Please upgrade.");
+      toast.error("Monthly AI API quota limit reached for your plan.");
       return;
     }
 
-    toast.info(`AI Copilot generating ${action} action...`);
+    toast.info(`Running AI ${action}...`);
+    const modeMap: Record<string, string> = {
+      explain: "explain_cell",
+      optimize: "refactor_cell",
+      visualize: "generate_cell",
+      docstring: "explain_cell",
+    };
     const promptMap: Record<string, string> = {
-      explain: `Explain the following ${cell.type} code step-by-step with clear, concise bullet points for a data science executive report. Return clean markdown formatted text:\n\n${cell.code}`,
-      optimize: `Optimize the following ${cell.type} code for high performance, vectorization (using pandas/numpy/duckdb), and clean structure. Return ONLY the code block:\n\n${cell.code}`,
-      visualize: `Generate a matplotlib / seaborn visualization code block corresponding to this dataset or logic. Return clean Python code:\n\n${cell.code}`,
-      docstring: `Generate an executive Markdown documentation header and purpose description for this code block:\n\n${cell.code}`,
+      explain: "Explain this cell concisely in Markdown bullet points.",
+      optimize: "Optimize this code for vectorization, readability, and performance.",
+      visualize: `Generate a matplotlib chart in Python based on this logic and dataset columns (${datasetSchema.map((c) => c.name).join(", ")}).`,
+      docstring: "Write a brief Markdown heading and executive summary describing what this cell computes.",
     };
 
     try {
-      const response = await fetch("/api/v1/gemini/chat", {
+      const response = await fetch("/api/v1/notebook/copilot", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
-          message: promptMap[action],
-          context: `Active dataset is: ${selectedDataset?.name || "None"}. User wants code to put in a notebook.`,
+          mode: modeMap[action],
+          prompt: promptMap[action],
+          cellCode: cell.code,
+          cellType: cell.type,
+          allCells: activeNb.cells,
+          datasetMeta: selectedDataset
+            ? {
+                name: selectedDataset.name,
+                columns: datasetSchema.map((c) => c.name),
+                rows: activeDatasetRows.length || selectedDataset.row_count,
+              }
+            : null,
         }),
       });
 
       const result = await response.json();
-      if (result.success && result.data) {
-        const text = result.data.text || result.data.python_code || result.data.sql_code || "";
-        const cellIdx = activeNb.cells.findIndex((c) => c.id === cellId);
+      if (!result.success || !result.data) {
+        throw new Error(result.error || "Copilot action failed.");
+      }
 
-        if (action === "explain" || action === "docstring") {
-          insertCellAt(Math.max(0, cellIdx), "markdown", text);
-          toast.success("Inserted AI Markdown documentation!");
-        } else if (action === "optimize") {
-          updateCellCode(cellId, extractCodeFromMarkdown(text));
-          toast.success("Cell code optimized and vectorized!");
-        } else if (action === "visualize") {
-          insertCellAt(cellIdx + 1, "python", extractCodeFromMarkdown(text));
-          toast.success("Added new AI visualization cell!");
+      const data = result.data;
+      const cellIdx = activeNb.cells.findIndex((c) => c.id === cellId);
+
+      if (action === "explain" || action === "docstring") {
+        const mdText = data.explanation || data.text || "";
+        if (mdText) {
+          insertCellAt(Math.max(0, cellIdx), "markdown", mdText);
+          toast.success("Inserted Markdown summary.");
+        }
+      } else if (action === "optimize") {
+        const optimized = extractCodeFromMarkdown(data.new_code || data.code || data.text || "");
+        if (optimized) {
+          updateCellCode(cellId, optimized);
+          toast.success("Optimized cell code.");
+        }
+      } else if (action === "visualize") {
+        const plotCode = extractCodeFromMarkdown(data.code || data.new_code || data.code_snippet || data.text || "");
+        if (plotCode) {
+          insertCellAt(cellIdx + 1, "python", plotCode);
+          toast.success("Added visualization cell.");
         }
       }
     } catch (e: any) {
@@ -955,44 +1411,50 @@ export default function Notebooks() {
     const quota = checkAndConsumeQuota(1, (session?.user as any)?.id);
     if (!quota.allowed) {
       triggerLimitModal();
-      toast.error("Monthly AI API quota limit reached for your plan. Please upgrade.");
+      toast.error("Monthly AI API quota limit reached for your plan.");
       return;
     }
 
-    toast.info("AI Copilot generating interactive notebook logic...");
+    toast.info("Generating notebook code...");
     try {
-      const response = await fetch("/api/v1/gemini/chat", {
+      const response = await fetch("/api/v1/notebook/copilot", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token}`,
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify({
-          message: aiPrompt,
-          context: `Active dataset is: ${selectedDataset?.name || "None"}. User wants executable code in python_code or sql_code.`,
+          mode: "generate_cell",
+          prompt: aiPrompt,
+          allCells: activeNb.cells,
+          datasetMeta: selectedDataset
+            ? {
+                name: selectedDataset.name,
+                columns: datasetSchema.map((c) => c.name),
+                rows: activeDatasetRows.length || selectedDataset.row_count,
+              }
+            : null,
         }),
       });
       const result = await response.json();
       if (result.success && result.data) {
         const data = result.data;
-        const cleanCode = extractCodeFromMarkdown(data.python_code || data.sql_code || data.text);
+        const cleanCode = extractCodeFromMarkdown(data.code || data.code_snippet || data.text || "");
+        const cellType: "python" | "sql" = data.cell_type === "sql" || data.snippet_type === "sql" ? "sql" : "python";
         if (targetCellId) {
           updateCellCode(targetCellId, cleanCode);
+          updateCellType(targetCellId, cellType);
         } else {
-          updateNotebooksWithUndo(
-            notebooks.map((nb) =>
-              nb.id !== activeNbId
-                ? nb
-                : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type: data.sql_code ? "sql" : "python", code: cleanCode }] }
-            )
-          );
+          insertCellAt(activeNb.cells.length, cellType, cleanCode);
         }
         setAiModalOpen(false);
         setAiPrompt("");
-        toast.success("AI code generated and injected!");
+        toast.success("Code generated and added.");
+      } else {
+        throw new Error(result.error || "Code generation failed.");
       }
-    } catch {
-      toast.error("Failed to generate AI code.");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to generate code.");
     }
   };
 
@@ -1004,7 +1466,8 @@ export default function Notebooks() {
     a.href = url;
     a.download = fileName;
     a.click();
-    toast.success(`Exported notebook as .${format.toUpperCase()}`);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported .${format}`);
   };
 
   const filteredCells = useMemo(() => {
@@ -1021,14 +1484,20 @@ export default function Notebooks() {
 
       <NotebookLeftSidebar
         notebooks={notebooks}
-        activeNbId={activeNbId}
+        activeNbId={activeNb.id}
         activeNb={activeNb}
         renamingNbId={renamingNbId}
         renameTitle={renameTitle}
         localDatasets={localDatasets}
         selectedDatasetId={selectedDatasetId}
         selectedDataset={selectedDataset}
+        datasetRowCount={activeDatasetRows.length}
+        datasetSchema={datasetSchema}
+        isLoadingDatasetRows={isLoadingDatasetRows}
+        onInsertColumn={handleInsertColumnIntoActiveCell}
         kernelStatus={kernelStatus}
+        pyodideStatus={pyodideStatus}
+        pyodideDetail={pyodideDetail}
         isSandboxResetting={isSandboxResetting}
         snapshots={snapshots}
         snapshotName={snapshotName}
@@ -1042,36 +1511,48 @@ export default function Notebooks() {
         handleCreateNotebook={handleCreateNotebook}
         handleDatasetChange={handleDatasetChange}
         setShowSandboxPolicyModal={setShowSandboxPolicyModal}
-        setIsSandboxResetting={setIsSandboxResetting}
+        onRestartKernel={restartKernel}
         setSnapshotName={setSnapshotName}
         createSnapshot={createSnapshot}
         restoreSnapshot={restoreSnapshot}
       />
 
-      <div className="flex-1 space-y-6">
+      <div className="flex-1 min-w-0 space-y-5">
         <NotebookToolbar
           activeNb={activeNb}
           kernelStatus={kernelStatus}
+          pyodideStatus={pyodideStatus}
           selectedDatasetName={selectedDataset?.name}
+          datasetRowCount={activeDatasetRows.length}
           isPresentationMode={isPresentationMode}
           setIsPresentationMode={setIsPresentationMode}
-          setShowSnippetsDrawer={(val) => (val ? modalStore.openModal("showSnippetsDrawer") : modalStore.closeModal("showSnippetsDrawer"))}
+          setShowSnippetsDrawer={(val) =>
+            val ? modalStore.openModal("showSnippetsDrawer") : modalStore.closeModal("showSnippetsDrawer")
+          }
           setShowVariableInspectorModal={(val) =>
-            val ? modalStore.openModal("showVariableInspectorModal") : modalStore.closeModal("showVariableInspectorModal")
+            val
+              ? modalStore.openModal("showVariableInspectorModal")
+              : modalStore.closeModal("showVariableInspectorModal")
           }
           setCopilotOpen={setCopilotOpen}
           runAllCells={() => {
-            toast.info("Running entire notebook sequence top-to-bottom...");
-            activeNb.cells.forEach((c) => executeCell(c.id));
+            const runnableIds = activeNb.cells.map((c) => c.id);
+            if (runnableIds.length === 0) return;
+            toast.info(`Running ${runnableIds.length} cells in sequence...`);
+            runCellSequence(runnableIds);
           }}
           restartKernel={restartKernel}
           clearAllOutputs={() => {
             setNotebooks((prev) =>
-              prev.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: nb.cells.map((c) => ({ ...c, output: undefined })) }))
+              prev.map((nb) =>
+                nb.id !== activeNb.id ? nb : { ...nb, cells: nb.cells.map((c) => ({ ...c, output: undefined })) }
+              )
             );
-            toast.success("Cleared all execution output panels.");
+            toast.success("Cleared all outputs.");
           }}
-          setShowKeyboardShortcuts={setShowKeyboardShortcuts}
+          setShowKeyboardShortcuts={(val) =>
+            val ? modalStore.openModal("showKeyboardShortcuts") : modalStore.closeModal("showKeyboardShortcuts")
+          }
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           ctrlMChordActive={ctrlMChordActive}
@@ -1109,7 +1590,7 @@ export default function Notebooks() {
                     const regex = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g");
                     const updatedCells = activeNb.cells.map((c) => ({ ...c, code: c.code.replace(regex, replaceTerm) }));
                     updateNotebooksWithUndo(
-                      notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: updatedCells } : nb))
+                      notebooks.map((nb) => (nb.id === activeNb.id ? { ...nb, cells: updatedCells } : nb))
                     );
                   }}
                   onJumpToCell={(cId) => document.getElementById(cId)?.scrollIntoView({ behavior: "smooth" })}
@@ -1127,7 +1608,9 @@ export default function Notebooks() {
               currentUserId={currentUserId}
               cellRuntimes={cellRuntimes}
               setCellRuntimes={setCellRuntimes}
-              insertCellAt={insertCellAt}
+              insertCellAt={(index, type) => {
+                insertCellAt(index, type);
+              }}
               executeCell={executeCell}
               runAndAdvanceCell={runAndAdvanceCell}
               runInPlaceCell={runInPlaceCell}
@@ -1137,17 +1620,23 @@ export default function Notebooks() {
               cancelCellExecution={cancelCellExecution}
               runCellsAbove={(cellId) => {
                 const idx = activeNb.cells.findIndex((c) => c.id === cellId);
-                if (idx <= 0) return toast.info("No cells above to execute.");
-                const above = activeNb.cells.slice(0, idx);
-                toast.info(`Executing ${above.length} cells above...`);
-                above.forEach((c) => executeCell(c.id));
+                if (idx <= 0) {
+                  toast.info("No cells above to run.");
+                  return;
+                }
+                const aboveIds = activeNb.cells.slice(0, idx).map((c) => c.id);
+                toast.info(`Running ${aboveIds.length} cells above in sequence...`);
+                runCellSequence(aboveIds);
               }}
               runCellsBelow={(cellId) => {
                 const idx = activeNb.cells.findIndex((c) => c.id === cellId);
-                if (idx === -1 || idx === activeNb.cells.length - 1) return toast.info("No cells below to execute.");
-                const below = activeNb.cells.slice(idx + 1);
-                toast.info(`Executing ${below.length} cells below...`);
-                below.forEach((c) => executeCell(c.id));
+                if (idx === -1 || idx === activeNb.cells.length - 1) {
+                  toast.info("No cells below to run.");
+                  return;
+                }
+                const belowIds = activeNb.cells.slice(idx + 1).map((c) => c.id);
+                toast.info(`Running ${belowIds.length} cells below in sequence...`);
+                runCellSequence(belowIds);
               }}
               updateCellCode={updateCellCode}
               updateCellType={updateCellType}
@@ -1157,7 +1646,7 @@ export default function Notebooks() {
                 const idx = activeNb.cells.findIndex((c) => c.id === cellId);
                 const newCells = [...activeNb.cells];
                 newCells.splice(idx + 1, 0, { ...cell, id: `c-${Date.now()}`, output: undefined });
-                updateNotebooksWithUndo(notebooks.map((nb) => (nb.id === activeNbId ? { ...nb, cells: newCells } : nb)));
+                updateNotebooksWithUndo(notebooks.map((nb) => (nb.id === activeNb.id ? { ...nb, cells: newCells } : nb)));
                 toast.success("Cell duplicated.");
               }}
               deleteCell={deleteCell}
@@ -1170,7 +1659,9 @@ export default function Notebooks() {
               clearOutput={(cellId) =>
                 setNotebooks((prev) =>
                   prev.map((nb) =>
-                    nb.id !== activeNbId ? nb : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, output: undefined } : c)) }
+                    nb.id !== activeNb.id
+                      ? nb
+                      : { ...nb, cells: nb.cells.map((c) => (c.id === cellId ? { ...c, output: undefined } : c)) }
                   )
                 )
               }
@@ -1179,19 +1670,10 @@ export default function Notebooks() {
                 const cell = activeNb.cells.find((c) => c.id === cellId);
                 if (!cell) return;
                 updateCellCode(cellId, cell.code ? `${cell.code}\n\n${snippetCode}` : snippetCode);
-                toast.success("Injected code snippet!");
+                toast.success("Inserted snippet.");
               }}
               addCell={(type, initialCode?: string) => {
-                const code =
-                  initialCode ||
-                  (type === "markdown"
-                    ? "## Analysis Commentary\nExplain your insights and correlation findings..."
-                    : type === "python"
-                      ? `# Write Python analysis\nimport pandas as pd\n\nif df is not None:\n    print(df.describe())\nelse:\n    print("No active dataframe found.")`
-                      : "SELECT * FROM dataset LIMIT 5;");
-                updateNotebooksWithUndo(
-                  notebooks.map((nb) => (nb.id !== activeNbId ? nb : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type, code }] }))
-                );
+                insertCellAt(activeNb.cells.length, type, initialCode);
               }}
               onFixWithCopilot={(cellId, errorText) => {
                 const cell = activeNb.cells.find((c) => c.id === cellId);
@@ -1214,13 +1696,17 @@ export default function Notebooks() {
         showVariableExplorer={showVariableExplorer}
         setShowVariableExplorer={setShowVariableExplorer}
         kernelVariables={kernelVariables}
+        lastSqlMeta={lastSqlMeta}
         showPackageManager={showPackageManager}
         setShowPackageManager={setShowPackageManager}
         customPackageName={customPackageName}
         setCustomPackageName={setCustomPackageName}
         installingPackage={installingPackage}
+        installedPackages={installedPackages}
         handlePackageInstall={handlePackageInstall}
-        setShowKeyboardShortcuts={setShowKeyboardShortcuts}
+        setShowKeyboardShortcuts={(val) =>
+          val ? modalStore.openModal("showKeyboardShortcuts") : modalStore.closeModal("showKeyboardShortcuts")
+        }
       />
 
       <NotebookInlineModals
@@ -1239,8 +1725,6 @@ export default function Notebooks() {
         setShowSandboxPolicyModal={setShowSandboxPolicyModal}
       />
 
-      <NotebookShortcutsModal isOpen={showKeyboardShortcuts} onClose={() => setShowKeyboardShortcuts(false)} />
-
       <NotebookCopilot
         isOpen={copilotOpen}
         onClose={() => setCopilotOpen(false)}
@@ -1252,11 +1736,7 @@ export default function Notebooks() {
           if (newType) updateCellType(cellId, newType);
         }}
         onAddCell={(type, initialCode) => {
-          updateNotebooksWithUndo(
-            notebooks.map((nb) =>
-              nb.id !== activeNbId ? nb : { ...nb, cells: [...nb.cells, { id: `c-${Date.now()}`, type, code: initialCode }] }
-            )
-          );
+          insertCellAt(activeNb.cells.length, type, initialCode || "");
         }}
         onExecuteCell={executeCell}
         onInstallPackage={installPackageByName}
@@ -1271,6 +1751,9 @@ export default function Notebooks() {
         activeFocusedCellId={activeFocusedCellId}
         updateCellCode={updateCellCode}
         updateCellType={updateCellType}
+        onAddCell={(type, code) => {
+          insertCellAt(activeNb.cells.length, type, code);
+        }}
         executeCell={executeCell}
       />
     </div>

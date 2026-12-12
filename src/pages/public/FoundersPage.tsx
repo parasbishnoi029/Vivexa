@@ -5,20 +5,40 @@ import { PublicFooter } from "@/components/landing/PublicFooter";
 import { AppBackground } from "@/components/layout/AppBackground";
 import { SEOHead } from "@/components/seo/SEOHead";
 import {
-  Github, Linkedin, ExternalLink, Code2, Brain, Sparkles, Rocket,
+  Github, Linkedin, ExternalLink, Code2, Brain, BarChart3, Sparkles, Rocket,
   Award, BookOpen, Layers, CheckCircle2, ArrowRight, ShieldCheck,
   Cpu, Terminal, Zap, Target, Compass, Briefcase, GraduationCap, ChevronRight
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
+interface FounderProfile {
+  name: string;
+  role: string;
+  institution: string;
+  image: string;
+  about: string;
+  skills: string[];
+  github?: string;
+  linkedin?: string;
+  portfolio?: string;
+  icon: typeof Code2;
+  responsibilities: string[];
+  projects: {
+    title: string;
+    desc: string;
+    tags: string[];
+  }[];
+}
+
 export default function FoundersPage() {
   const [hoveredFounder, setHoveredFounder] = useState<string | null>(null);
   const [activeProjectTab, setActiveProjectTab] = useState<Record<string, number>>({
     "Paras": 0,
-    "Karunya Sharma": 0
+    "Karunya Sharma": 0,
+    "Sarthak Singh": 0
   });
 
-  const founders = [
+  const founders: FounderProfile[] = [
     {
       name: "Paras",
       role: "Founder & CEO",
@@ -78,6 +98,40 @@ export default function FoundersPage() {
           tags: ["PyTorch", "Prophet", "Time-Series"]
         }
       ]
+    },
+    {
+      name: "Sarthak Singh",
+      role: "Co-Founder & Business Analyst",
+      institution: "BS in Applied AI and Data Science, IIT Jodhpur (2025–2029)",
+      image: "/assets/aistudio/WhatsApp_Image_2026-12-12_at_8.21.46_PM_d0abcb69.jpeg",
+      about: "Applied AI & Data Science undergraduate at IIT Jodhpur focused on data-driven business intelligence, analytical problem-solving, and AI-powered innovation. Sarthak bridges business strategy and technology through data analytics, AI research, market intelligence, and intelligent automation. At Vivexa, he contributes to business analysis, strategic development, and translating complex business requirements into scalable technology-driven solutions.",
+      skills: [
+        "Python",
+        "SQL",
+        "MySQL",
+        "Data Analytics",
+        "Data Visualization",
+        "Artificial Intelligence",
+        "AI Research",
+        "Business Analysis",
+        "Market Research",
+        "Strategic Planning",
+        "AI Automation"
+      ],
+      icon: BarChart3,
+      responsibilities: [
+        "Business Intelligence & Data Analytics",
+        "AI Research & Innovation",
+        "Strategic Planning & Market Research",
+        "AI Automation & Digital Solutions"
+      ],
+      projects: [
+        {
+          title: "CodeSense-AI — Intelligent Code Analysis",
+          desc: "An AI-powered code analysis project focused on detecting programming errors, analysing code structures, and generating contextual explanations to improve debugging and developer productivity.",
+          tags: ["Python", "AI Code Analysis", "Developer Productivity"]
+        }
+      ]
     }
   ];
 
@@ -90,11 +144,12 @@ export default function FoundersPage() {
   return (
     <div className="relative min-h-screen bg-[#09090b] text-zinc-50 selection:bg-zinc-800/80">
       <SEOHead
-        title="Meet the Founders | Paras & Karunya Sharma (IIT Jodhpur) - Vivexa"
-        description="Meet the visionaries behind Vivexa AI: Paras (Founder & CEO) and Karunya Sharma (Co-Founder & CTO), AI and Data Science researchers from IIT Jodhpur."
+        title="Meet the Founders | Paras, Karunya Sharma & Sarthak Singh (IIT Jodhpur) - Vivexa"
+        description="Meet the visionaries behind Vivexa AI: Paras (Founder & CEO), Karunya Sharma (Co-Founder & CTO), and Sarthak Singh (Co-Founder & Business Analyst), AI and Data Science innovators from IIT Jodhpur."
         keywords={[
           "Paras Bishnoi",
           "Karunya Sharma",
+          "Sarthak Singh",
           "IIT Jodhpur AI Founders",
           "Vivexa Founders",
           "Applied AI IIT Jodhpur",
@@ -132,6 +187,17 @@ export default function FoundersPage() {
               "https://www.linkedin.com/in/karunyasharma",
               "https://github.com/karunyasharma"
             ]
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "Person",
+            "name": "Sarthak Singh",
+            "jobTitle": "Co-Founder & Business Analyst",
+            "affiliation": {
+              "@type": "Organization",
+              "name": "Vivexa AI"
+            },
+            "alumniOf": "Indian Institute of Technology Jodhpur"
           }
         ]}
       />
@@ -175,7 +241,7 @@ export default function FoundersPage() {
           </div>
 
           {/* Founders Profiles Cards */}
-          <div className="grid md:grid-cols-2 gap-12">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {founders.map((founder, idx) => {
               const Icon = founder.icon;
               const activeProjIdx = activeProjectTab[founder.name] || 0;
@@ -190,7 +256,7 @@ export default function FoundersPage() {
                   transition={{ delay: idx * 0.15 }}
                   onMouseEnter={() => setHoveredFounder(founder.name)}
                   onMouseLeave={() => setHoveredFounder(null)}
-                  className={`bg-[#111114] border rounded-3xl p-8 backdrop-blur-xl shadow-2xl flex flex-col justify-between relative overflow-hidden transition-all duration-300 ${
+                  className={`bg-[#111114] border rounded-3xl p-7 backdrop-blur-xl shadow-2xl flex flex-col justify-between relative overflow-hidden transition-all duration-300 ${
                     hoveredFounder === founder.name
                       ? "border-zinc-700"
                       : "border-zinc-800/80"
@@ -204,16 +270,16 @@ export default function FoundersPage() {
                   <div className="space-y-6 relative z-10">
                     
                     {/* Header: Photo and Credentials */}
-                    <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 text-center sm:text-left">
+                    <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center sm:items-start lg:items-center xl:items-start gap-5 text-center sm:text-left lg:text-center xl:text-left">
                       <div className="relative shrink-0 group">
                         {/* Interactive gradient border ring around photo */}
                         <div className="absolute -inset-1 rounded-2xl bg-zinc-100 text-zinc-950 blur opacity-40 group-hover:opacity-100 transition-opacity" />
-                        <div className="relative h-28 w-28 rounded-2xl overflow-hidden border border-zinc-800 bg-[#09090b]">
+                        <div className="relative h-24 w-24 rounded-2xl overflow-hidden border border-zinc-800 bg-[#09090b]">
                           <img loading="lazy"
                             src={founder.image}
                             alt={founder.name}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                            className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
                             onError={(e) => {
                               // Standard professional avatar fallback if portfolio is temporarily unreachable
                               (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(founder.name)}&background=0D1117&color=818CF8&size=256&bold=true`;
@@ -229,8 +295,8 @@ export default function FoundersPage() {
                         <h2 className="text-2xl font-black text-zinc-100">{founder.name}</h2>
                         <div className="text-xs font-bold text-zinc-200 uppercase tracking-widest">{founder.role}</div>
                         
-                        <div className="flex items-center justify-center sm:justify-start gap-1.5 text-xs text-zinc-400 pt-1">
-                          <GraduationCap className="h-4 w-4 text-zinc-500" />
+                        <div className="flex items-start justify-center sm:justify-start lg:justify-center xl:justify-start gap-1.5 text-xs text-zinc-400 pt-1">
+                          <GraduationCap className="h-4 w-4 text-zinc-500 shrink-0 mt-0.5" />
                           <span>{founder.institution}</span>
                         </div>
                       </div>
@@ -247,7 +313,7 @@ export default function FoundersPage() {
                         <Briefcase className="h-3.5 w-3.5" />
                         <span>Core Directives</span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
                         {founder.responsibilities.map((resp, i) => (
                           <div key={i} className="flex items-center gap-2 bg-[#09090b]/40 p-2.5 rounded-xl border border-zinc-800/40 text-[11px] text-zinc-300">
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
@@ -314,35 +380,47 @@ export default function FoundersPage() {
 
                   {/* Social & Portfolio Links */}
                   <div className="pt-6 mt-6 border-t border-zinc-800/60 flex items-center justify-between gap-3 relative z-10 bg-transparent">
-                    <a
-                      href={founder.portfolio}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 text-xs font-bold text-zinc-50 bg-zinc-900 hover:bg-zinc-800/80 border border-zinc-700 px-4 py-2 rounded-xl transition-all"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" /> Visit Full Portfolio
-                    </a>
+                    {founder.portfolio ? (
+                      <a
+                        href={founder.portfolio}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 text-xs font-bold text-zinc-50 bg-zinc-900 hover:bg-zinc-800/80 border border-zinc-700 px-4 py-2 rounded-xl transition-all"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> Visit Full Portfolio
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-2 text-xs font-bold text-zinc-300 bg-[#09090b] border border-zinc-800 px-4 py-2 rounded-xl">
+                        <GraduationCap className="h-3.5 w-3.5 text-zinc-400" /> IIT Jodhpur • 2025–2029
+                      </span>
+                    )}
 
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={founder.github}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="p-2.5 bg-[#09090b] border border-zinc-900 rounded-xl text-zinc-400 hover:text-zinc-50 hover:border-zinc-700 transition-all"
-                        title="GitHub Profile"
-                      >
-                        <Github className="h-4 w-4" />
-                      </a>
-                      <a
-                        href={founder.linkedin}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="p-2.5 bg-[#09090b] border border-zinc-900 rounded-xl text-zinc-400 hover:text-zinc-50 hover:border-zinc-700 transition-all"
-                        title="LinkedIn Network"
-                      >
-                        <Linkedin className="h-4 w-4" />
-                      </a>
-                    </div>
+                    {(founder.github || founder.linkedin) && (
+                      <div className="flex items-center gap-2">
+                        {founder.github && (
+                          <a
+                            href={founder.github}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-2.5 bg-[#09090b] border border-zinc-900 rounded-xl text-zinc-400 hover:text-zinc-50 hover:border-zinc-700 transition-all"
+                            title="GitHub Profile"
+                          >
+                            <Github className="h-4 w-4" />
+                          </a>
+                        )}
+                        {founder.linkedin && (
+                          <a
+                            href={founder.linkedin}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-2.5 bg-[#09090b] border border-zinc-900 rounded-xl text-zinc-400 hover:text-zinc-50 hover:border-zinc-700 transition-all"
+                            title="LinkedIn Network"
+                          >
+                            <Linkedin className="h-4 w-4" />
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </motion.div>
               );
@@ -378,7 +456,7 @@ export default function FoundersPage() {
           <div className="bg-[#111114] p-10 rounded-3xl border border-zinc-700 text-center space-y-6">
             <span className="text-[10px] font-bold text-zinc-200 uppercase tracking-widest block">Ready to Begin?</span>
             <h3 className="text-3xl font-black text-zinc-50 max-w-xl mx-auto leading-tight">Automate your enterprise analytics live</h3>
-            <p className="text-xs text-zinc-400 max-w-xl mx-auto leading-relaxed">Explore Vivexa with a sandboxed playground or schedule a 1-on-1 walkthrough with Paras and Karunya today.</p>
+            <p className="text-xs text-zinc-400 max-w-xl mx-auto leading-relaxed">Explore Vivexa with a sandboxed playground or schedule a 1-on-1 walkthrough with Paras, Karunya, and Sarthak today.</p>
             <div className="flex flex-wrap justify-center gap-4 pt-2">
               <Link to="/register" className="px-8 py-3 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-bold rounded-xl text-xs shadow-lg transition-transform hover:scale-[1.02]">
                 Start Free Trial

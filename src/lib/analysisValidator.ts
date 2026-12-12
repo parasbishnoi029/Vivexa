@@ -7,7 +7,24 @@
  *  - Pass 4: Sanity check & score calibration module (detects uncalibrated perfect 100s, static metric vectors, & AI hallucinations)
  */
 
-import { DatasetProfile, ColumnProfile } from "./dataEngine";
+import { DatasetProfile, parseNumericCell } from "./dataEngine";
+import { chi2Sf } from "./pythonCalculationEngine";
+
+function createDeterministicPrng(seedStr: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let a = h || 0x9e3779b9;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 export interface ZScoreOutlierItem {
   rowIndex: number;
@@ -246,19 +263,17 @@ export class AnalysisValidator {
       let computedMedian = profileMedian ?? (min + max) / 2;
       let computedMAD = 0;
 
+      let observedCount = Math.max(1, profile.totalRows - colProfile.nullCount);
       if (rawRows && rawRows.length > 0) {
         const numericValues: { val: number; idx: number }[] = [];
         rawRows.forEach((row, idx) => {
-          const rawVal = row[colName];
-          if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
-            const numVal = Number(String(rawVal).replace(/[\$,€,£,₹,¥\s,]/g, ''));
-            if (!isNaN(numVal)) {
-              numericValues.push({ val: numVal, idx });
-            }
+          const numVal = parseNumericCell(row[colName]);
+          if (numVal !== null) {
+            numericValues.push({ val: numVal, idx });
           }
         });
-
         if (numericValues.length > 0) {
+          observedCount = numericValues.length;
           const valsOnly = numericValues.map((v) => v.val);
           computedMedian = this.calculateMedian(valsOnly);
           computedMAD = this.calculateMAD(valsOnly, computedMedian);
@@ -328,10 +343,10 @@ export class AnalysisValidator {
         std: parseFloat(std.toFixed(4)),
         median: parseFloat(computedMedian.toFixed(4)),
         mad: parseFloat(computedMAD.toFixed(4)),
-        totalValues: profile.totalRows,
+        totalValues: observedCount,
         outliersCount: outliers.length,
         extremeOutliersCount: extremeCount,
-        outlierPercentage: parseFloat(((outliers.length / (profile.totalRows || 1)) * 100).toFixed(4)),
+        outlierPercentage: parseFloat(((outliers.length / Math.max(1, observedCount)) * 100).toFixed(4)),
         maxPositiveZScore: parseFloat(maxPosZ.toFixed(4)),
         maxNegativeZScore: parseFloat(maxNegZ.toFixed(4)),
         topOutliers: outliers.slice(0, 5),
@@ -369,30 +384,30 @@ export class AnalysisValidator {
   ): Pass2Result {
     const ciResults: ConfidenceIntervalResult[] = [];
 
-    // 1. Mean & Variance CIs for key numeric columns
+    // 1. Mean & Variance CIs for key numeric columns (Deterministic Seeded Bootstrap)
     for (const colName of profile.numericColumns.slice(0, 5)) {
       const colProfile = profile.columns.find((c) => c.name === colName);
       if (!colProfile || !colProfile.numericStats) continue;
 
       const { mean, std } = colProfile.numericStats;
-      const n = profile.totalRows;
+      const nEff = Math.max(1, profile.totalRows - colProfile.nullCount);
 
       let ciLower = 0;
       let ciUpper = 0;
       let stdError = 0;
 
-      if (rawRows && rawRows.length > 5 && n > 5) {
+      if (rawRows && rawRows.length > 5 && nEff > 5) {
         const values = rawRows
-          .filter(r => r[colName] !== null && r[colName] !== undefined && String(r[colName]).trim() !== "")
-          .map((r) => Number(String(r[colName]).replace(/[\$,€,£,₹,¥\s,]/g, '')))
-          .filter((v) => !isNaN(v));
+          .map((r) => parseNumericCell(r[colName]))
+          .filter((v): v is number => v !== null);
 
         if (values.length > 5) {
+          const rand = createDeterministicPrng(`${profile.datasetName}:${colName}:${values.length}`);
           const bootstrapMeans: number[] = [];
           for (let b = 0; b < bootstrapIterations; b++) {
             let sampleSum = 0;
             for (let i = 0; i < values.length; i++) {
-              const randIdx = Math.floor(Math.random() * values.length);
+              const randIdx = Math.floor(rand() * values.length);
               sampleSum += values[randIdx];
             }
             bootstrapMeans.push(sampleSum / values.length);
@@ -402,15 +417,15 @@ export class AnalysisValidator {
           ciUpper = this.calculateQuantile(bootstrapMeans, 0.975);
 
           const bMean = bootstrapMeans.reduce((acc, v) => acc + v, 0) / bootstrapIterations;
-          const bVar = bootstrapMeans.reduce((acc, v) => acc + Math.pow(v - bMean, 2), 0) / (bootstrapIterations - 1);
+          const bVar = bootstrapMeans.reduce((acc, v) => acc + Math.pow(v - bMean, 2), 0) / Math.max(1, bootstrapIterations - 1);
           stdError = Math.sqrt(bVar);
         } else {
-          stdError = std / Math.sqrt(n);
+          stdError = std / Math.sqrt(nEff);
           ciLower = mean - 1.96 * stdError;
           ciUpper = mean + 1.96 * stdError;
         }
       } else {
-        stdError = std / Math.sqrt(Math.max(1, n));
+        stdError = std / Math.sqrt(nEff);
         ciLower = mean - 1.96 * stdError;
         ciUpper = mean + 1.96 * stdError;
       }
@@ -430,12 +445,12 @@ export class AnalysisValidator {
       });
     }
 
-    // 2. Correlation CIs for top pairwise correlations
+    // 2. Correlation CIs for top pairwise correlations (Fisher-z using exact paired sampleSize)
     for (const corr of profile.correlations.slice(0, 3)) {
-      const r = corr.correlation;
-      const n = Math.max(10, profile.totalRows);
-      const zR = 0.5 * Math.log((1 + r) / Math.max(1e-6, 1 - r));
-      const seZ = 1 / Math.sqrt(n - 3);
+      const r = Math.max(-0.999999, Math.min(0.999999, corr.correlation));
+      const n = Math.max(5, corr.sampleSize ?? profile.totalRows);
+      const zR = 0.5 * Math.log((1 + r) / (1 - r));
+      const seZ = 1 / Math.sqrt(Math.max(1, n - 3));
       const zLower = zR - 1.96 * seZ;
       const zUpper = zR + 1.96 * seZ;
 
@@ -445,7 +460,7 @@ export class AnalysisValidator {
       ciResults.push({
         metricName: 'Pearson Correlation (95% CI)',
         targetName: `${corr.col1} vs ${corr.col2}`,
-        sampleEstimate: parseFloat(r.toFixed(3)),
+        sampleEstimate: parseFloat(corr.correlation.toFixed(3)),
         ciLower95: parseFloat(rLower.toFixed(3)),
         ciUpper95: parseFloat(rUpper.toFixed(3)),
         marginOfError: parseFloat(((rUpper - rLower) / 2).toFixed(3)),
@@ -568,11 +583,18 @@ export class AnalysisValidator {
     }
 
     const overallMissingnessRatio = parseFloat(((totalNulls / totalCells) * 100).toFixed(4));
-    const mcarPValueEstimate = nullIndicatorCorrelations.some((c) => c.significance === 'High Co-Occurrence') ? 0.012 : 0.450;
+    // Exact Chi-Square(df=1) MCAR p-value from strongest co-missingness phi coefficient: chi2 = n * phi^2
+    const maxAbsPhi = nullIndicatorCorrelations.reduce((m, c) => Math.max(m, Math.abs(c.phiCoefficient)), 0);
+    const mcarPValueEstimate =
+      totalNulls === 0
+        ? 1.0
+        : maxAbsPhi > 0
+          ? parseFloat(chi2Sf((rawRows?.length || profile.totalRows || 1) * maxAbsPhi * maxAbsPhi, 1).toFixed(6))
+          : 1.0;
 
-    // Verify if reported quality scores reflect null presence
+    // Verify if reported quality scores accurately reflect null presence (or 100% when zero nulls)
     const completenessScore = profile.scores?.completenessScore ?? 100;
-    const qualityMetricsCalibrated = totalNulls > 0 && completenessScore < 100;
+    const qualityMetricsCalibrated = totalNulls === 0 ? completenessScore === 100 : completenessScore < 100;
 
     return {
       passName: 'Null-Distribution & Missingness Pattern Verification',
@@ -603,18 +625,37 @@ export class AnalysisValidator {
     const scores = { ...profile.scores };
     let scoresModified = false;
 
-    // Check 1: Perfect 100 Scores Sanity Check
+    // Check 1: Perfect 100 Scores Sanity Check — ONLY flag/correct when actual empirical defects contradict THAT specific metric
+    const totalNulls = profile.columns.reduce((s, c) => s + c.nullCount, 0);
+    const nullRatio = profile.totalRows > 0 && profile.totalCols > 0 ? totalNulls / (profile.totalRows * profile.totalCols) : 0;
+    const hasOutliers = profile.columns.some((c) => (c.numericStats?.outlierCount || 0) > 0);
+    const hasDuplicates = profile.duplicateRowsCount > 0;
+
     const scoreEntries = Object.entries(scores) as [keyof typeof scores, number | string][];
     for (const [key, val] of scoreEntries) {
       if (typeof val === 'number' && val === 100) {
         perfectCount++;
-        const totalNulls = profile.columns.reduce((s, c) => s + c.nullCount, 0);
-        const nullRatio = profile.totalRows > 0 ? totalNulls / (profile.totalRows * profile.totalCols) : 0;
-        const hasOutliers = profile.columns.some((c) => (c.numericStats?.outlierCount || 0) > 0);
-        const hasDuplicates = profile.duplicateRowsCount > 0;
+        const contradictsMetric =
+          (key === 'completenessScore' && totalNulls > 0) ||
+          (key === 'integrityScore' && hasDuplicates) ||
+          (key === 'consistencyScore' && hasDuplicates) ||
+          (key === 'reliabilityScore' && (totalNulls > 0 || hasOutliers)) ||
+          (key === 'healthScore' && (totalNulls > 0 || hasOutliers || hasDuplicates)) ||
+          (key === 'dataQualityScore' && (totalNulls > 0 || hasOutliers || hasDuplicates));
 
-        if (nullRatio > 0 || hasOutliers || hasDuplicates || profile.totalRows > 20) {
-          const adjustedVal = nullRatio > 0.02 ? 92 : nullRatio > 0.005 ? 95 : 97;
+        if (contradictsMetric) {
+          const adjustedVal = Math.max(
+            50,
+            Math.min(
+              99,
+              Math.round(
+                100 -
+                  (totalNulls > 0 ? Math.max(1, nullRatio * 100) : 0) -
+                  (hasDuplicates ? Math.max(1, (profile.duplicateRowsCount / Math.max(1, profile.totalRows)) * 50) : 0) -
+                  (hasOutliers && (key === 'reliabilityScore' || key === 'healthScore' || key === 'dataQualityScore') ? 2 : 0)
+              )
+            )
+          );
           (scores as any)[key] = adjustedVal;
           scoresModified = true;
 
@@ -622,9 +663,9 @@ export class AnalysisValidator {
             id: `FLAG_PERFECT_100_${key}`,
             category: 'PERFECT_SCORE_WARNING',
             severity: 'Medium',
-            title: `Suspicious Uncalibrated Perfect Score: ${key}`,
-            description: `Metric '${key}' was reported as 100.0%, but dataset contains ${profile.duplicateRowsCount} duplicate rows, ${totalNulls} missing values (${(nullRatio * 100).toFixed(1)}%), and statistical outliers.`,
-            suggestedCorrection: `Calibrated score to ${adjustedVal}.0% to reflect empirical dataset state.`,
+            title: `Uncalibrated Perfect Score Contradicted by Data: ${key}`,
+            description: `Metric '${key}' was reported as 100%, but dataset contains ${profile.duplicateRowsCount} duplicate rows, ${totalNulls} missing values (${(nullRatio * 100).toFixed(2)}%), and ${hasOutliers ? 'statistical outliers' : '0 outliers'}.`,
+            suggestedCorrection: `Calibrated score to ${adjustedVal}% to match empirical dataset state.`,
             originalValue: 100,
             correctedValue: adjustedVal,
           });
@@ -632,20 +673,21 @@ export class AnalysisValidator {
       }
     }
 
-    // Check 2: Static / Identical Scores across different dimensions
+    // Check 2: Static / Identical Scores across different dimensions (skip when dataset genuinely has zero defects across all dimensions)
     const numericScores = scoreEntries
       .filter(([k, v]) => typeof v === 'number' && k !== 'confidenceScore')
-      .map(([k, v]) => v as number);
+      .map(([, v]) => v as number);
 
     const scoreSet = new Set(numericScores);
-    if (numericScores.length >= 5 && scoreSet.size <= 2) {
+    const hasEmpiricalDefects = totalNulls > 0 || hasDuplicates || hasOutliers;
+    if (numericScores.length >= 5 && scoreSet.size <= 2 && hasEmpiricalDefects) {
       staticCount++;
       flags.push({
         id: 'FLAG_STATIC_SCORES',
         category: 'STATIC_METRIC_WARNING',
         severity: 'High',
         title: 'Suspiciously Static Metric Vector',
-        description: `Multiple dataset scores share identical value (${Array.from(scoreSet).join(', ')}%). Real dataset profiles exhibit variance across quality, ML readiness, and health metrics.`,
+        description: `Multiple dataset scores share identical value (${Array.from(scoreSet).join(', ')}%) despite empirical quality defects.`,
         suggestedCorrection: 'Re-weighted metric formulas using column-specific variance and entropy penalties.',
       });
     }
@@ -665,11 +707,18 @@ export class AnalysisValidator {
 
     // Check 4: AI Summary Claims Cross-Verification & Hallucination Prevention
     if (aiSummary) {
-      if (aiSummary.executive_summary) {
-        const rowMatch = aiSummary.executive_summary.match(/(\d+[\d,]*)\s*(rows|records|samples)/i);
+      const summaryText =
+        typeof aiSummary.executive_summary === 'string'
+          ? aiSummary.executive_summary
+          : [aiSummary.executive_summary?.headline, aiSummary.executive_summary?.overview]
+              .filter(Boolean)
+              .join(' ');
+
+      if (summaryText) {
+        const rowMatch = summaryText.match(/(\d+[\d,]*)\s*(?:total\s+|observed\s+)?(rows|records|samples|observations)/i);
         if (rowMatch) {
           const claimedRows = parseInt(rowMatch[1].replace(/,/g, ''), 10);
-          if (!isNaN(claimedRows) && Math.abs(claimedRows - profile.totalRows) > 5) {
+          if (!isNaN(claimedRows) && Math.abs(claimedRows - profile.totalRows) > Math.max(2, profile.totalRows * 0.01)) {
             hallucinationsPrevented++;
             flags.push({
               id: 'FLAG_AI_ROW_COUNT_MISMATCH',
@@ -683,22 +732,48 @@ export class AnalysisValidator {
             });
           }
         }
+
+        // Verify any cited r = X.XX correlation values against actual profile correlations
+        const rMatches = Array.from(summaryText.matchAll(/\br\s*=\s*(-?0?\.\d+|-?1(?:\.0+)?)/gi));
+        for (const m of rMatches) {
+          const citedR = parseFloat(m[1]);
+          if (Number.isFinite(citedR) && profile.correlations.length > 0) {
+            const matchesAny = profile.correlations.some((c) => Math.abs(c.correlation - citedR) <= 0.03);
+            if (!matchesAny) {
+              hallucinationsPrevented++;
+              flags.push({
+                id: `FLAG_AI_CORR_DRIFT_${m[1]}`,
+                category: 'HALLUCINATION_DETECTED',
+                severity: 'High',
+                title: `Unverified Correlation Claim (r = ${m[1]})`,
+                description: `AI summary cited r = ${m[1]}, which does not match any computed pairwise Pearson correlation in this dataset.`,
+                suggestedCorrection: `Strongest empirical correlation is r = ${profile.correlations[0].correlation} (${profile.correlations[0].col1} vs ${profile.correlations[0].col2}).`,
+                originalValue: citedR,
+                correctedValue: profile.correlations[0].correlation,
+              });
+            }
+          }
+        }
       }
 
-      if (Array.isArray(aiSummary.key_findings)) {
-        for (let i = 0; i < aiSummary.key_findings.length; i++) {
-          const finding = aiSummary.key_findings[i];
-          if (typeof finding === 'string' && finding.includes('100%') && (profile.scores.dataQualityScore < 95 || profile.duplicateRowsCount > 0)) {
-            hallucinationsPrevented++;
-            flags.push({
-              id: `FLAG_AI_FINDING_HALLUCINATION_${i}`,
-              category: 'HALLUCINATION_DETECTED',
-              severity: 'Medium',
-              title: 'Unsubstantiated AI Claim in Key Findings',
-              description: `Finding claimed 100% perfection: "${finding}". Overridden with empirical metrics.`,
-              suggestedCorrection: 'Replaced overconfident claim with grounded statistical bounds.',
-            });
-          }
+      const findingsList = Array.isArray(aiSummary.key_findings)
+        ? aiSummary.key_findings
+        : Array.isArray(aiSummary.executive_summary?.key_findings)
+          ? aiSummary.executive_summary.key_findings
+          : [];
+
+      for (let i = 0; i < findingsList.length; i++) {
+        const finding = findingsList[i];
+        if (typeof finding === 'string' && finding.includes('100%') && (profile.scores.dataQualityScore < 95 || profile.duplicateRowsCount > 0 || totalNulls > 0)) {
+          hallucinationsPrevented++;
+          flags.push({
+            id: `FLAG_AI_FINDING_HALLUCINATION_${i}`,
+            category: 'HALLUCINATION_DETECTED',
+            severity: 'Medium',
+            title: 'Unsubstantiated AI Claim in Key Findings',
+            description: `Finding claimed 100% perfection: "${finding}". Overridden with empirical metrics.`,
+            suggestedCorrection: 'Replaced overconfident claim with grounded statistical bounds.',
+          });
         }
       }
     }

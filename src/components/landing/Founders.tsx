@@ -1,9 +1,26 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Github, Linkedin, ExternalLink, Code2, Brain, CheckCircle2, ArrowRight } from "lucide-react";
+import { Github, Linkedin, ExternalLink, Code2, Brain, BarChart3, GraduationCap, ArrowRight } from "lucide-react";
 import { useIntersectionPrefetch } from "../../hooks/useIntersectionPrefetch";
 
-const founders = [
+interface LandingFounder {
+  name: string;
+  role: string;
+  tagline: string;
+  image: string;
+  about: string;
+  skills: string[];
+  github?: string;
+  linkedin?: string;
+  portfolio?: string;
+  icon: typeof Code2;
+  projects: {
+    title: string;
+    desc: string;
+  }[];
+}
+
+const founders: LandingFounder[] = [
   {
     name: "Paras",
     role: "Founder & CEO",
@@ -47,6 +64,33 @@ const founders = [
         desc: "Automated time-series model utilizing Prophet to forecast enterprise metrics with high confidence."
       }
     ]
+  },
+  {
+    name: "Sarthak Singh",
+    role: "Co-Founder & Business Analyst",
+    tagline: "BS in Applied AI and Data Science, IIT Jodhpur (2025–2029)",
+    image: "/assets/aistudio/WhatsApp_Image_2026-12-12_at_8.21.46_PM_d0abcb69.jpeg",
+    about: "Applied AI & Data Science undergraduate at IIT Jodhpur focused on data-driven business intelligence, analytical problem-solving, and AI-powered innovation. Sarthak bridges business strategy and technology through data analytics, AI research, market intelligence, and intelligent automation. At Vivexa, he contributes to business analysis, strategic development, and translating complex business requirements into scalable technology-driven solutions.",
+    skills: [
+      "Python",
+      "SQL",
+      "MySQL",
+      "Data Analytics",
+      "Data Visualization",
+      "Artificial Intelligence",
+      "AI Research",
+      "Business Analysis",
+      "Market Research",
+      "Strategic Planning",
+      "AI Automation"
+    ],
+    icon: BarChart3,
+    projects: [
+      {
+        title: "CodeSense-AI — Intelligent Code Analysis",
+        desc: "An AI-powered code analysis project focused on detecting programming errors, analysing code structures, and generating contextual explanations to improve debugging and developer productivity."
+      }
+    ]
   }
 ];
 
@@ -54,7 +98,8 @@ export function Founders() {
   const [hoveredFounder, setHoveredFounder] = useState<string | null>(null);
   const [activeProjectTab, setActiveProjectTab] = useState<Record<string, number>>({
     "Paras": 0,
-    "Karunya Sharma": 0
+    "Karunya Sharma": 0,
+    "Sarthak Singh": 0
   });
 
   const imageUrls = founders.map(f => f.image);
@@ -95,7 +140,7 @@ export function Founders() {
           </motion.div>
         </div>
 
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-2 lg:gap-16">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
           {founders.map((founder, index) => {
             const FounderIcon = founder.icon;
             const activeProjIdx = activeProjectTab[founder.name] || 0;
@@ -110,13 +155,13 @@ export function Founders() {
                 transition={{ duration: 0.6, delay: index * 0.15 }}
                 onMouseEnter={() => setHoveredFounder(founder.name)}
                 onMouseLeave={() => setHoveredFounder(null)}
-                className={`group relative rounded-3xl border p-8 sm:p-10 transition-all duration-300 backdrop-blur-xl flex flex-col h-full ${
+                className={`group relative rounded-3xl border p-7 sm:p-8 transition-all duration-300 backdrop-blur-xl flex flex-col h-full ${
                   hoveredFounder === founder.name
                     ? "border-zinc-700 bg-[#111114] shadow-2xl"
                     : "border-zinc-800/60 bg-[#111114]"
                 }`}
               >
-                <div className="relative z-10 flex flex-col sm:flex-row gap-6 items-start">
+                <div className="relative z-10 flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-5 items-center sm:items-start lg:items-center xl:items-start">
                   
                   {/* Founder photo */}
                   <div className="relative shrink-0 group/img mx-auto sm:mx-0">
@@ -137,7 +182,7 @@ export function Founders() {
                     </div>
                   </div>
 
-                  <div className="flex-1 space-y-2 text-center sm:text-left">
+                  <div className="flex-1 space-y-2 text-center sm:text-left lg:text-center xl:text-left">
                     <h3 className="text-2xl font-black text-zinc-100 group-hover:text-zinc-200 transition-colors">
                       {founder.name}
                     </h3>
@@ -203,33 +248,46 @@ export function Founders() {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <a
-                      href={founder.portfolio}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800/80 border border-zinc-700 px-4 py-2 text-xs font-bold text-zinc-50 transition-all"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Full Portfolio
-                    </a>
-                    <div className="flex items-center gap-2">
+                    {founder.portfolio ? (
                       <a
-                        href={founder.github}
+                        href={founder.portfolio}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#09090b] border border-zinc-800 text-zinc-400 transition-all hover:text-zinc-50"
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800/80 border border-zinc-700 px-4 py-2 text-xs font-bold text-zinc-50 transition-all"
                       >
-                        <Github className="h-4 w-4" />
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Full Portfolio
                       </a>
-                      <a
-                        href={founder.linkedin}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#09090b] border border-zinc-800 text-zinc-400 transition-all hover:text-zinc-50"
-                      >
-                        <Linkedin className="h-4 w-4" />
-                      </a>
-                    </div>
+                    ) : (
+                      <span className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#09090b] border border-zinc-800 px-4 py-2 text-xs font-bold text-zinc-300">
+                        <GraduationCap className="h-3.5 w-3.5 text-zinc-400" />
+                        IIT Jodhpur • 2025–2029
+                      </span>
+                    )}
+                    {(founder.github || founder.linkedin) && (
+                      <div className="flex items-center gap-2">
+                        {founder.github && (
+                          <a
+                            href={founder.github}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#09090b] border border-zinc-800 text-zinc-400 transition-all hover:text-zinc-50"
+                          >
+                            <Github className="h-4 w-4" />
+                          </a>
+                        )}
+                        {founder.linkedin && (
+                          <a
+                            href={founder.linkedin}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#09090b] border border-zinc-800 text-zinc-400 transition-all hover:text-zinc-50"
+                          >
+                            <Linkedin className="h-4 w-4" />
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </motion.div>

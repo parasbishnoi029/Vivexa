@@ -36,21 +36,31 @@ const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
 };
 
+const errorResponse = (error: string, meta?: any) => {
+  return { success: false, data: null, meta: meta || null, error };
+};
+
 // POST /api/v1/notebook/run - Run Python, SQL or Markdown cell using Master Kernel Runner
 notebookRouter.post('/run', async (req, res) => {
   const user = (req as any).user;
-  const { code, type, datasetId } = req.body;
+  const { code, type, datasetId, datasetRows, datasetName: reqDatasetName } = req.body;
 
   if (!user?.id) {
-    return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+    return res.status(401).json(errorResponse('Unauthorized'));
   }
+
+  let ephemeralTempCsv: string | null = null;
 
   try {
     let datasetPath = "";
-    let datasetName = "active_dataset.csv";
+    let datasetName = typeof reqDatasetName === 'string' && reqDatasetName.trim()
+      ? reqDatasetName.trim().slice(0, 120)
+      : "active_dataset.csv";
 
-    // 1. Fetch dataset if ID provided (Pure-Postgres or Supabase)
-    if (datasetId) {
+    const isSampleDatasetId = typeof datasetId === 'string' && datasetId.startsWith('sample-');
+
+    // 1. Fetch persisted dataset if ID provided and not a built-in client sample dataset
+    if (datasetId && !isSampleDatasetId) {
       let ds: any = null;
       if (shouldUsePurePostgresMode(user.id)) {
         ds = await PurePostgresStore.getDataset(datasetId);
@@ -60,59 +70,69 @@ notebookRouter.post('/run', async (req, res) => {
           .select('*')
           .eq('id', datasetId)
           .maybeSingle();
-        if (!dsError) ds = data;
+        if (!dsError && data) {
+          ds = data;
+        } else {
+          ds = await PurePostgresStore.getDataset(datasetId);
+        }
       }
 
-      if (!ds) {
-        return res.status(404).json(successResponse(null, { error: 'Requested dataset was not found.' }));
+      if (!ds && (!Array.isArray(datasetRows) || datasetRows.length === 0)) {
+        return res.status(404).json(errorResponse('Requested dataset was not found.'));
       }
 
-      // Security: Strict multi-tenant isolation check
-      const isOwner = ds.user_id === user.id;
-      const isAdmin = isUserAdmin(user);
-      let hasAccess = isOwner || isAdmin || ds.is_public;
+      if (ds) {
+        // Security: Strict multi-tenant isolation check
+        const isOwner = ds.user_id === user.id;
+        const isAdmin = isUserAdmin(user);
+        let hasAccess = isOwner || isAdmin || ds.is_public;
 
-      if (!hasAccess && ds.workspace_id && !shouldUsePurePostgresMode(user.id)) {
-        const adminClient = getAdminClient();
-        const { data: membership } = await adminClient
-          .from('workspace_members')
-          .select('id')
-          .eq('workspace_id', ds.workspace_id)
-          .eq('user_id', user.id)
-          .eq('status', 'active')
-          .maybeSingle();
-        if (membership) hasAccess = true;
-      }
+        if (!hasAccess && ds.workspace_id && !shouldUsePurePostgresMode(user.id)) {
+          const adminClient = getAdminClient();
+          const { data: membership } = await adminClient
+            .from('workspace_members')
+            .select('id')
+            .eq('workspace_id', ds.workspace_id)
+            .eq('user_id', user.id)
+            .eq('status', 'active')
+            .maybeSingle();
+          if (membership) hasAccess = true;
+        }
 
-      if (!hasAccess) {
-        return res.status(403).json(successResponse(null, { error: 'Access Denied: You do not have permission to execute operations on this dataset.' }));
-      }
+        if (!hasAccess) {
+          return res.status(403).json(errorResponse('Access Denied: You do not have permission to execute operations on this dataset.'));
+        }
 
-      datasetName = ds.name || "active_dataset.csv";
-      const tempDir = path.resolve(process.cwd(), 'temp_data');
-      if (!fs.existsSync(tempDir)) {
-        fs.mkdirSync(tempDir, { recursive: true });
-      }
-      const safeDatasetId = path.basename(String(datasetId || 'ds')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'ds';
-      const safeDatasetName = path.basename(String(datasetName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'active_dataset.csv';
-      const resolvedDatasetPath = path.resolve(tempDir, `${safeDatasetId}_${safeDatasetName.endsWith('.csv') ? safeDatasetName : `${safeDatasetName}.csv`}`);
-      if (!resolvedDatasetPath.startsWith(tempDir + path.sep)) {
-        return res.status(400).json(successResponse(null, { error: 'Invalid dataset file path.' }));
-      }
-      datasetPath = resolvedDatasetPath;
+        datasetName = ds.name || datasetName;
+        const tempDir = path.resolve(process.cwd(), 'temp_data');
+        if (!fs.existsSync(tempDir)) {
+          fs.mkdirSync(tempDir, { recursive: true });
+        }
+        const safeDatasetId = path.basename(String(datasetId || 'ds')).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'ds';
+        const safeDatasetName = path.basename(String(datasetName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'active_dataset.csv';
+        const resolvedDatasetPath = path.resolve(tempDir, `${safeDatasetId}_${safeDatasetName.endsWith('.csv') ? safeDatasetName : `${safeDatasetName}.csv`}`);
+        if (!resolvedDatasetPath.startsWith(tempDir + path.sep)) {
+          return res.status(400).json(errorResponse('Invalid dataset file path.'));
+        }
+        datasetPath = resolvedDatasetPath;
 
-      if (!fs.existsSync(datasetPath)) {
-        if (shouldUsePurePostgresMode(user.id)) {
-          let rows: Record<string, any>[] = Array.isArray(ds.sample_rows_json) ? ds.sample_rows_json : [];
+        if (!fs.existsSync(datasetPath)) {
+          let rows: Record<string, any>[] = Array.isArray(ds.sample_rows_json)
+            ? ds.sample_rows_json
+            : Array.isArray(ds.sample_rows)
+              ? ds.sample_rows
+              : [];
+
           if (rows.length === 0) {
             const safeTbl = String(ds.id).replace(/[^a-zA-Z0-9_]/g, "_");
             try {
               const qRes = await arrowFlightEngine.executeQuery(`SELECT * FROM "${safeTbl}" LIMIT 5000`, user.id);
               if (Array.isArray(qRes.rows) && qRes.rows.length > 0) rows = qRes.rows;
             } catch {
-              // ignore if table not registered
+              // ignore if table not registered in flight engine
             }
           }
+
           if (rows.length > 0) {
             const headers = Object.keys(rows[0]);
             const csvLines = [
@@ -120,23 +140,51 @@ notebookRouter.post('/run', async (req, res) => {
               ...rows.map((r) => headers.map((h) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`).join(",")),
             ];
             fs.writeFileSync(datasetPath, csvLines.join("\n"), "utf8");
-          }
-        } else if (ds.storage_path) {
-          const { data: fileData, error: downloadError } = await supabase.storage
-            .from('datasets')
-            .download(ds.storage_path);
+          } else if (ds.storage_path && !shouldUsePurePostgresMode(user.id)) {
+            const { data: fileData, error: downloadError } = await supabase.storage
+              .from('datasets')
+              .download(ds.storage_path);
 
-          if (!downloadError && fileData) {
-            const buffer = Buffer.from(await fileData.arrayBuffer());
-            fs.writeFileSync(datasetPath, buffer);
+            if (!downloadError && fileData) {
+              const buffer = Buffer.from(await fileData.arrayBuffer());
+              fs.writeFileSync(datasetPath, buffer);
+            }
           }
         }
       }
     }
 
-    // Fallback sample dataset
+    // 1b. If client supplied validated inline rows (e.g. built-in sample dataset or hydrated preview), stage safely to a request-scoped temp CSV
+    if ((!datasetPath || !fs.existsSync(datasetPath)) && Array.isArray(datasetRows) && datasetRows.length > 0) {
+      const cappedRows = datasetRows
+        .slice(0, 5000)
+        .filter((r: any) => r && typeof r === 'object' && !Array.isArray(r));
+      if (cappedRows.length > 0) {
+        const tempDir = path.resolve(process.cwd(), 'temp_data');
+        if (!fs.existsSync(tempDir)) {
+          fs.mkdirSync(tempDir, { recursive: true });
+        }
+        const safeUser = String(user.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+        const ephemeralName = `nb_inline_${safeUser}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.csv`;
+        const resolvedTemp = path.resolve(tempDir, ephemeralName);
+        if (resolvedTemp.startsWith(tempDir + path.sep)) {
+          const headers = Object.keys(cappedRows[0]);
+          const csvLines = [
+            headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(","),
+            ...cappedRows.map((r: Record<string, any>) =>
+              headers.map((h) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`).join(",")
+            ),
+          ];
+          fs.writeFileSync(resolvedTemp, csvLines.join("\n"), "utf8");
+          datasetPath = resolvedTemp;
+          ephemeralTempCsv = resolvedTemp;
+        }
+      }
+    }
+
+    // Fallback sample dataset only if nothing was attached or supplied
     if (!datasetPath || !fs.existsSync(datasetPath)) {
-      const tempDir = path.join(process.cwd(), 'temp_data');
+      const tempDir = path.resolve(process.cwd(), 'temp_data');
       if (!fs.existsSync(tempDir)) {
         fs.mkdirSync(tempDir, { recursive: true });
       }
@@ -185,10 +233,15 @@ notebookRouter.post('/run', async (req, res) => {
       });
     }
 
+    const tableRows = Array.isArray(executionResult.data) ? executionResult.data : null;
+    const columns = tableRows && tableRows.length > 0 ? Object.keys(tableRows[0]) : [];
+
     return res.json(successResponse({
       outputType: executionResult.outputType,
       text: executionResult.stdout,
       data: executionResult.data || null,
+      rows: tableRows,
+      columns,
       images: executionResult.images || [],
       variables: executionResult.variables || {},
       error: executionResult.error || null,
@@ -197,7 +250,15 @@ notebookRouter.post('/run', async (req, res) => {
     }));
 
   } catch (err: any) {
-    res.status(500).json(successResponse(null, { error: err.message || 'Notebook execution failed.' }));
+    return res.status(500).json(errorResponse(err.message || 'Notebook execution failed.'));
+  } finally {
+    if (ephemeralTempCsv) {
+      try {
+        if (fs.existsSync(ephemeralTempCsv)) fs.unlinkSync(ephemeralTempCsv);
+      } catch {
+        // ignore temp cleanup error
+      }
+    }
   }
 });
 
@@ -299,14 +360,14 @@ notebookRouter.post('/copilot', enforceAiQuotaMiddleware, async (req, res) => {
     } else if (userSuppliedFreeKey.startsWith("hf_")) {
       inferredProvider = "HUGGINGFACE_FREE";
     } else {
-      return res.status(400).json(successResponse(null, {
-        error: "Only free open-source API keys are accepted: Groq (gsk_...), OpenRouter :free (sk-or-...), or Hugging Face (hf_...). Or leave blank to use the server's free open-source provider / local Ollama."
-      }));
+      return res.status(400).json(errorResponse(
+        "Only free open-source API keys are accepted: Groq (gsk_...), OpenRouter :free (sk-or-...), or Hugging Face (hf_...). Or leave blank to use the server's free open-source provider / local Ollama."
+      ));
     }
   } else if (!llmRouter.hasConfiguredFreeProvider()) {
-    return res.status(400).json(successResponse(null, {
-      error: "No free open-source LLM provider configured. Provide a free Groq (gsk_), OpenRouter (sk-or-), or Hugging Face (hf_) key, or configure GROQ_API_KEY / OPENROUTER_API_KEY / HF_API_KEY / OLLAMA_HOST on the server."
-    }));
+    return res.status(400).json(errorResponse(
+      "No free open-source LLM provider configured. Provide a free Groq (gsk_), OpenRouter (sk-or-), or Hugging Face (hf_) key, or configure GROQ_API_KEY / OPENROUTER_API_KEY / HF_API_KEY / OLLAMA_HOST on the server."
+    ));
   }
 
   async function callGenAI(contents: string, responseSchema?: any) {
@@ -574,8 +635,8 @@ Return JSON with schema:`;
 
   } catch (err: any) {
     console.error("Notebook Copilot Error:", err);
-    return res.status(500).json(successResponse(null, {
-      error: err.message || 'Notebook Copilot encountered an unexpected model error.'
-    }));
+    return res.status(500).json(errorResponse(
+      err.message || 'Notebook Copilot encountered an unexpected model error.'
+    ));
   }
 });

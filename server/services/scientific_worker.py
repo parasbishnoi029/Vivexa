@@ -212,7 +212,9 @@ def safe_float(v):
         return None
     if isinstance(v, (int, float)):
         return None if (math.isnan(v) or math.isinf(v)) else float(v)
-    s = str(v).strip().replace(',', '').replace('$', '').replace('%', '')
+    s = str(v).strip()
+    for sym in (',', '$', '€', '£', '₹', '¥', '%', ' '):
+        s = s.replace(sym, '')
     if not s:
         return None
     try:
@@ -755,6 +757,7 @@ def handle_dataset_summary(payload):
         duplicate_rows = dup_count
 
         numeric_vectors = {}
+        aligned_numeric_vectors = {}
         for col in col_names:
             raw_vals = [r.get(col) for r in rows]
             non_null = [
@@ -764,11 +767,12 @@ def handle_dataset_summary(payload):
             miss = len(raw_vals) - len(non_null)
             missing_cells += miss
 
-            parsed_nums = [safe_float(v) for v in non_null]
-            valid_nums = [x for x in parsed_nums if x is not None]
+            aligned_nums = [safe_float(v) for v in raw_vals]
+            valid_nums = [x for x in aligned_nums if x is not None]
 
             if len(non_null) > 0 and (len(valid_nums) / len(non_null)) >= 0.75 and len(valid_nums) >= 3:
                 numeric_vectors[col] = valid_nums
+                aligned_numeric_vectors[col] = aligned_nums
                 s_vals = sorted(valid_nums)
                 n = len(s_vals)
                 mean_v = statistics.fmean(s_vals)
@@ -842,17 +846,23 @@ def handle_dataset_summary(payload):
                     "shannonEntropy": round(entropy, 4)
                 }
 
-        # Exact Pearson correlations with exact Student-t p-values + Benjamini-Hochberg FDR
-        num_cols = list(numeric_vectors.keys())[:15]
+        # Exact Row-Aligned Pairwise Complete-Case Pearson correlations with exact Student-t p-values + BH FDR
+        num_cols = list(aligned_numeric_vectors.keys())[:15]
         raw_corrs = []
         for i in range(len(num_cols)):
             for j in range(i + 1, len(num_cols)):
                 c1, c2 = num_cols[i], num_cols[j]
-                v1, v2 = numeric_vectors[c1], numeric_vectors[c2]
-                m_len = min(len(v1), len(v2))
+                av1, av2 = aligned_numeric_vectors[c1], aligned_numeric_vectors[c2]
+                paired_x = []
+                paired_y = []
+                for x_val, y_val in zip(av1, av2):
+                    if x_val is not None and y_val is not None:
+                        paired_x.append(x_val)
+                        paired_y.append(y_val)
+                m_len = len(paired_x)
                 if m_len >= 5:
                     try:
-                        r = statistics.correlation(v1[:m_len], v2[:m_len])
+                        r = statistics.correlation(paired_x, paired_y)
                         df = m_len - 2
                         if abs(r) >= 0.999999999:
                             t_stat = 1e6

@@ -210,9 +210,15 @@ if cell_type == 'sql':
     try:
         if df is not None:
             conn = sqlite3.connect(':memory:')
-            table_aliases = ["dataset", "df", "workspace_dataset", "monthly_financials", "enterprise_sales_v3", "customer_segment"]
-            clean_name = "".join([c if c.isalnum() else "_" for c in dataset_name.split('.')[0]])
-            table_aliases.append(clean_name)
+            raw_clean = "".join([c if c.isalnum() else "_" for c in dataset_name.split('.')[0]]).strip("_") or "active_table"
+            table_aliases = [
+                "dataset",
+                "df",
+                "data",
+                "workspace_dataset",
+                raw_clean,
+                raw_clean.lower(),
+            ]
 
             cursor = conn.cursor()
             cols = getattr(df, 'columns', [])
@@ -230,6 +236,21 @@ if cell_type == 'sql':
                     if rows and len(rows) > 0:
                         records = [dict(zip(cols, row)) for row in rows]
 
+            def _parse_num_cell(v):
+                if v is None or isinstance(v, bool):
+                    return None
+                if isinstance(v, (int, float)):
+                    if v != v:  # NaN
+                        return None
+                    return float(v)
+                s = str(v).strip()
+                if not s:
+                    return None
+                cleaned = re.sub(r'[\$€£₹¥,%\s]', '', s)
+                if not cleaned:
+                    return None
+                return float(cleaned)
+
             if cols and records:
                 # Infer numeric vs text column types for accurate SQL comparisons & aggregations
                 col_types = []
@@ -242,14 +263,17 @@ if cell_type == 'sql':
                             continue
                         non_empty += 1
                         try:
-                            float(v)
+                            parsed = _parse_num_cell(v)
+                            if parsed is None:
+                                is_num = False
+                                break
                         except (ValueError, TypeError):
                             is_num = False
                             break
                     col_types.append("REAL" if (is_num and non_empty > 0) else "TEXT")
 
                 cols_def = ", ".join([f'"{str(c)}" {t}' for c, t in zip(cols, col_types)])
-                for alias in set(table_aliases):
+                for alias in set(a for a in table_aliases if a):
                     cursor.execute(f'CREATE TABLE IF NOT EXISTS "{alias}" ({cols_def})')
                     placeholders = ", ".join(["?"] * len(cols))
                     typed_rows = []
@@ -261,7 +285,7 @@ if cell_type == 'sql':
                                 row_vals.append(None)
                             elif t == "REAL":
                                 try:
-                                    row_vals.append(float(v))
+                                    row_vals.append(_parse_num_cell(v))
                                 except (ValueError, TypeError):
                                     row_vals.append(None)
                             else:
@@ -269,6 +293,18 @@ if cell_type == 'sql':
                         typed_rows.append(row_vals)
                     cursor.executemany(f'INSERT INTO "{alias}" VALUES ({placeholders})', typed_rows)
                 conn.commit()
+
+            # Enforce strict read-only SQLite authorizer before executing untrusted user SQL
+            _ALLOWED_SQL_ACTIONS = {
+                sqlite3.SQLITE_SELECT,
+                sqlite3.SQLITE_READ,
+                sqlite3.SQLITE_FUNCTION,
+                getattr(sqlite3, 'SQLITE_RECURSIVE', 33),
+            }
+            def _readonly_authorizer(action, arg1, arg2, dbname, source):
+                return sqlite3.SQLITE_OK if action in _ALLOWED_SQL_ACTIONS else sqlite3.SQLITE_DENY
+
+            conn.set_authorizer(_readonly_authorizer)
 
             cursor = conn.cursor()
             cursor.execute(raw_user_code)

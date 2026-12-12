@@ -10,27 +10,36 @@ import {
   Target,
 } from "lucide-react";
 
-export function AnalystMlBenchmarksTab({ summary }: { summary: any }) {
-  const benchmarks = summary?.ml_benchmark_recommendations || [
-    {
-      algorithm: "LightGBM / XGBoost Ensemble",
-      suitability: "High (96%)",
-      ideal_for: "Tabular numerical & categorical feature interactions with non-linear patterns",
-      target_metric: "ROC-AUC > 0.92 / RMSE < 0.12",
-    },
-    {
-      algorithm: "Random Forest Regressor/Classifier",
-      suitability: "High (91%)",
-      ideal_for: "Outlier-resistant modeling with clear Gini feature importance ranking",
-      target_metric: "F1-Score > 0.88 / R² > 0.85",
-    },
-    {
-      algorithm: "Regularized Ridge / ElasticNet",
-      suitability: "Medium (84%)",
-      ideal_for: "Baseline interpretable linear benchmarks and multicollinearity testing",
-      target_metric: "R² > 0.80",
-    },
-  ];
+export function AnalystMlBenchmarksTab({
+  summary,
+  computedProfile,
+}: {
+  summary: any;
+  computedProfile?: any;
+}) {
+  const rawSummaryBenchmarks = Array.isArray(summary?.ml_benchmark_recommendations)
+    ? summary.ml_benchmark_recommendations
+    : [];
+  const profileBenchmarks = Array.isArray(computedProfile?.mlRecommendations)
+    ? computedProfile.mlRecommendations.map((rec: any) => ({
+        algorithm: rec.algorithm,
+        suitability: `${rec.suitabilityScore}% Suitability`,
+        ideal_for: rec.reasoning,
+        target_metric: rec.expectedMetric,
+      }))
+    : [];
+
+  const benchmarks =
+    rawSummaryBenchmarks.length > 0
+      ? rawSummaryBenchmarks.map((bm: any) => ({
+          algorithm: bm.algorithm,
+          suitability:
+            bm.suitability ||
+            (typeof bm.suitability_score === "number" ? `${bm.suitability_score}% Suitability` : bm.task_type || "Evaluated"),
+          ideal_for: bm.ideal_for || bm.rationale || "Grounded in computed dataset schema and feature statistics.",
+          target_metric: bm.target_metric || bm.expected_metric || "Validate via Cross-Validation",
+        }))
+      : profileBenchmarks;
 
   return (
     <div className="space-y-6">
@@ -40,26 +49,34 @@ export function AnalystMlBenchmarksTab({ summary }: { summary: any }) {
             <Cpu className="h-5 w-5 text-zinc-200" /> Recommended Machine Learning Models &amp; Suitability Benchmarks
           </CardTitle>
           <CardDescription className="text-xs text-zinc-400">
-            Algorithms evaluated for predictive performance based on dataset dimensions, variance, and feature types.
+            Algorithms evaluated strictly from computed dataset dimensions, feature types, and empirical univariate signal.
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid sm:grid-cols-3 gap-4">
-          {benchmarks.map((bm: any, idx: number) => (
-            <div key={idx} className="p-4 rounded-2xl bg-[#09090b]/60 border border-zinc-800 space-y-3 flex flex-col justify-between">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-zinc-50 font-mono">{bm.algorithm}</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-zinc-200 border border-zinc-700">
-                    {bm.suitability}
-                  </span>
+        <CardContent>
+          {benchmarks.length > 0 ? (
+            <div className="grid sm:grid-cols-3 gap-4">
+              {benchmarks.map((bm: any, idx: number) => (
+                <div key={idx} className="p-4 rounded-2xl bg-[#09090b]/60 border border-zinc-800 space-y-3 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-zinc-50 font-mono">{bm.algorithm}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-zinc-200 border border-zinc-700 shrink-0">
+                        {bm.suitability}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{bm.ideal_for}</p>
+                  </div>
+                  <div className="pt-2 border-t border-zinc-800 text-[11px] text-zinc-400 font-mono">
+                    Validation Guidance: <span className="text-zinc-200 font-bold">{bm.target_metric}</span>
+                  </div>
                 </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">{bm.ideal_for}</p>
-              </div>
-              <div className="pt-2 border-t border-zinc-800 text-[11px] text-zinc-400 font-mono">
-                Target Threshold: <span className="text-zinc-200 font-bold">{bm.target_metric}</span>
-              </div>
+              ))}
             </div>
-          ))}
+          ) : (
+            <p className="text-xs text-zinc-400 text-center py-4">
+              No supervised or clustering candidate models detected for this schema. Ensure at least two numeric or low-cardinality target columns are present.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -134,7 +151,9 @@ export function AnalystDomainTab({ enterpriseIntelligence }: { enterpriseIntelli
               <span className="text-zinc-200">{enterpriseIntelligence.detected_domain}</span>
             </span>
             <span className="text-xs px-2 py-1 rounded bg-zinc-800/80 text-zinc-200 border border-zinc-700 font-mono">
-              {enterpriseIntelligence.confidence_percentage}% Confidence
+              {typeof enterpriseIntelligence.confidence_percentage === "number"
+                ? `${enterpriseIntelligence.confidence_percentage}% Confidence`
+                : "Schema-Derived Profile"}
             </span>
           </CardTitle>
         </CardHeader>

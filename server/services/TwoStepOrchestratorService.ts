@@ -92,7 +92,7 @@ function getActiveFreeModelLabel(): string {
  * Reconciles Step 1 Python deterministic ledger with Step 2 AI synthesis,
  * computing an empirical numerical grounding ratio and preserving clickable code/formula lineage.
  */
-function reconcilePythonAndAi(
+export function reconcilePythonAndAi(
   step1: Step1PythonOutput,
   step2: Step2AiOutput
 ): TwoStepPipelineEnvelope["final_result"] {
@@ -175,17 +175,72 @@ function reconcilePythonAndAi(
   }
 
   let driftCount = 0;
+  const driftDetails: string[] = [];
   const lowerAi = aiCombinedText.toLowerCase();
+
   const completeness = typeof step1.metrics?.completenessPct === "number" ? step1.metrics.completenessPct : null;
-  if (completeness !== null && completeness < 99.5 && lowerAi.includes("100% complete")) {
+  if (
+    completeness !== null &&
+    completeness < 99.5 &&
+    /\b(100(\.0+)?%\s*complete|no missing values|zero missing values)\b/i.test(lowerAi)
+  ) {
     driftCount++;
+    driftDetails.push(`AI claimed complete/zero missing data while Python measured ${completeness}% completeness.`);
   }
+
+  const dupRows = typeof step1.metrics?.duplicateRows === "number" ? step1.metrics.duplicateRows : null;
+  if (dupRows !== null && dupRows > 0 && /\b(no duplicate|zero duplicate|0 duplicate)\b/i.test(lowerAi)) {
+    driftCount++;
+    driftDetails.push(`AI claimed zero duplicates while Python counted ${dupRows} duplicate rows.`);
+  }
+
+  const avgOutlier = typeof step1.metrics?.avgOutlierPct === "number" ? step1.metrics.avgOutlierPct : null;
+  if (avgOutlier !== null && avgOutlier > 0.5 && /\b(no outliers|zero outliers|0 outliers)\b/i.test(lowerAi)) {
+    driftCount++;
+    driftDetails.push(`AI claimed zero outliers while Python measured ${avgOutlier}% mean Tukey outlier rate.`);
+  }
+
+  const totalRowsPy = typeof step1.metrics?.totalRows === "number" ? step1.metrics.totalRows : null;
+  if (totalRowsPy !== null && totalRowsPy > 0) {
+    const rowClaimMatch = aiCombinedText.match(/\b(\d[\d,]*)\s+(?:total\s+|observed\s+)?(?:rows|records|observations)\b/i);
+    if (rowClaimMatch) {
+      const claimed = Number(rowClaimMatch[1].replace(/,/g, ""));
+      if (Number.isFinite(claimed) && Math.abs(claimed - totalRowsPy) > Math.max(2, totalRowsPy * 0.01)) {
+        driftCount++;
+        driftDetails.push(`AI cited ${claimed.toLocaleString()} rows vs Python ground truth ${totalRowsPy.toLocaleString()}.`);
+      }
+    }
+  }
+
+  const pyCorrs: Array<{ r?: number; correlation?: number }> = Array.isArray(step1.metrics?.topCorrelations)
+    ? step1.metrics.topCorrelations
+    : Array.isArray(step1.metrics?.correlations)
+      ? step1.metrics.correlations
+      : [];
+  const rMatches = Array.from(aiCombinedText.matchAll(/\br\s*=\s*(-?0?\.\d+|-?1(?:\.0+)?)/gi));
+  if (rMatches.length > 0 && pyCorrs.length > 0) {
+    for (const m of rMatches) {
+      const claimedR = parseFloat(m[1]);
+      if (Number.isFinite(claimedR)) {
+        const matchesPython = pyCorrs.some((c) => {
+          const rVal = typeof c.r === "number" ? c.r : typeof c.correlation === "number" ? c.correlation : NaN;
+          return Number.isFinite(rVal) && Math.abs(rVal - claimedR) <= 0.03;
+        });
+        if (!matchesPython) {
+          driftCount++;
+          driftDetails.push(`AI cited unverified correlation r = ${m[1]} not matching Python calculations.`);
+        }
+      }
+    }
+  }
+
   if (
     typeof step1.metrics?.mape === "number" &&
     step1.metrics.mape > 0.5 &&
     (lowerAi.includes("zero error") || lowerAi.includes("0% error"))
   ) {
     driftCount++;
+    driftDetails.push(`AI claimed zero error while Python measured ${step1.metrics.mape}% holdout MAPE.`);
   }
 
   const groundingPassed = driftCount === 0 && (pythonNumbers.length === 0 || matchedFactCount >= 1);
@@ -194,14 +249,13 @@ function reconcilePythonAndAi(
     passed: groundingPassed,
     detail:
       driftCount > 0
-        ? `Detected ${driftCount} overstated claim(s) in AI prose; numeric ledger locked to Python ground truth.`
+        ? `Detected ${driftCount} numerical drift(s): ${driftDetails.join(" ")}`
         : `Step 2 (${step2.model}) grounded ${matchedFactCount}/${Math.max(1, pythonNumbers.length)} Python anchor figures with zero contradictions.`,
   });
 
-  // Empirical grounding score based on Python success, citation alignment, and drift penalty
   const citationRatio = pythonNumbers.length > 0 ? Math.min(1, matchedFactCount / Math.min(4, pythonNumbers.length)) : 1;
   const accuracyScore = Number(
-    Math.max(0, Math.min(100, (pythonOk ? 80 : 0) + citationRatio * 20 - driftCount * 15)).toFixed(1)
+    Math.max(0, Math.min(100, (pythonOk ? 80 : 0) + citationRatio * 20 - driftCount * 20)).toFixed(1)
   );
 
   checks.push({
@@ -228,6 +282,7 @@ function reconcilePythonAndAi(
       driftCount > 0
         ? [
             ...step2.caveats,
+            ...driftDetails,
             "Reconciliation guard enforced Step 1 Python ground-truth values over overstated prose claims.",
           ]
         : step2.caveats,

@@ -18,6 +18,7 @@ interface NotebookModalsProviderProps {
   activeFocusedCellId: string | null;
   updateCellCode: (cellId: string, code: string) => void;
   updateCellType: (cellId: string, type: "python" | "sql" | "markdown") => void;
+  onAddCell?: (type: "python" | "sql" | "markdown", code: string) => void;
   executeCell: (cellId: string) => Promise<void>;
 }
 
@@ -28,6 +29,7 @@ export function NotebookModalsProvider({
   activeFocusedCellId,
   updateCellCode,
   updateCellType,
+  onAddCell,
   executeCell,
 }: NotebookModalsProviderProps) {
   const modalStore = useNotebookModalStore();
@@ -92,15 +94,16 @@ export function NotebookModalsProvider({
           } else if (cells.length > 0) {
             updateCellCode(cells[0].id, code);
             updateCellType(cells[0].id, type);
+          } else if (onAddCell) {
+            onAddCell(type, code);
           }
         }}
         onAddSnippetAsCell={(code, type) => {
-          if (activeFocusedCellId) {
+          if (onAddCell) {
+            onAddCell(type, code);
+          } else if (activeFocusedCellId) {
             updateCellCode(activeFocusedCellId, code);
             updateCellType(activeFocusedCellId, type);
-          } else if (cells.length > 0) {
-            updateCellCode(cells[0].id, code);
-            updateCellType(cells[0].id, type);
           }
         }}
       />

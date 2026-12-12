@@ -504,7 +504,7 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
             {failingCells.length > 0 && (
               <button
                 onClick={() => setActiveTab("error_doctor")}
-                className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 transition-all animate-pulse"
+                className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 transition-colors"
               >
                 <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
                 {failingCells.length} Error{failingCells.length > 1 ? 's' : ''}
@@ -529,16 +529,15 @@ const NotebookCopilotComponent: React.FC<NotebookCopilotProps> = ({
               {selectedDataset?.name || "Active Dataset"}
             </span>
             <span className="text-zinc-600">•</span>
-            <span className="flex items-center gap-1 text-zinc-300 font-medium">
+            <span className="flex items-center gap-1 text-zinc-300 font-medium tabular-nums">
               <Layers className="h-3 w-3 text-zinc-200" />
               {activeNotebook.cells.length} Cells
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] border border-emerald-500/20 font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping mr-0.5" />
-              Kernel Active
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] border border-emerald-500/20 font-mono">
+              Kernel Ready
             </span>
           </div>
         </div>
