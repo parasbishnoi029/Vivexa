@@ -10,10 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/authStore";
-import { supabase } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { toast } from "sonner";
-import { parseDatasetFile, generateDeterministicDataset } from "@/lib/datasetParser";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
+import { fetchWorkspaceDatasetById, fetchDatasetRows, fetchWorkspaceProjects } from "@/lib/workspaceApi";
 import { incrementAiUsage, checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import { TwoStepResultPanel } from "@/components/workspace/TwoStepResultPanel";
 import { 
@@ -101,6 +101,10 @@ export default function Forecasting() {
   async function loadWorkspaces() {
     setIsWorkspacesLoading(true);
     try {
+      if (!isSupabaseConfigured) {
+        setWorkspaces([]);
+        return;
+      }
       const { data, error } = await supabase
         .from("workspaces")
         .select("*");
@@ -108,6 +112,7 @@ export default function Forecasting() {
       setWorkspaces(data || []);
     } catch (err: any) {
       console.error("Error loading workspaces:", err);
+      setWorkspaces([]);
     } finally {
       setIsWorkspacesLoading(false);
     }
@@ -116,13 +121,11 @@ export default function Forecasting() {
   async function loadProjects() {
     setIsProjectsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("*");
-      if (error) throw error;
-      setProjects(data || []);
+      const list = await fetchWorkspaceProjects();
+      setProjects(list || []);
     } catch (err: any) {
       console.error("Error loading projects:", err);
+      setProjects([]);
     } finally {
       setIsProjectsLoading(false);
     }
@@ -281,8 +284,8 @@ export default function Forecasting() {
     try {
       let data = datasets.find(d => d.id === datasetId);
       if (!data) {
-        const { data: dbData, error } = await supabase.from("datasets").select("*").eq("id", datasetId).single();
-        if (!error && dbData) data = dbData;
+        const fetched = await fetchWorkspaceDatasetById(datasetId);
+        if (fetched) data = fetched;
       }
 
       if (data?.isSample && data.columns) {
@@ -295,28 +298,36 @@ export default function Forecasting() {
         return;
       }
 
-      if (data && data.storage_path) {
-        const { data: fileData, error: fileError } = await supabase.storage.from("datasets").download(data.storage_path);
-        if (fileError) throw fileError;
+      if (data) {
+        const hydrated = await fetchDatasetRows(data, { limit: 100 });
+        const cols = hydrated.columns.length > 0 ? hydrated.columns : (data.columns_json || []);
+        setColumns(cols);
 
-        const parsed = await parseDatasetFile(fileData, data.name);
-        setColumns(parsed.columns);
-
-        // Smart column guesses
-        const colTypes = parsed.columnTypes || {};
-        const numericCols = Object.keys(colTypes).filter(k => colTypes[k] === "numeric");
-        const dateCols = Object.keys(colTypes).filter(k => colTypes[k] === "datetime" || k.toLowerCase().includes("date") || k.toLowerCase().includes("time"));
+        const numericCols = cols.filter((col: string) => {
+          const sampleVals = hydrated.rows.slice(0, 30).map((r) => r?.[col]).filter((v) => v !== null && v !== undefined && String(v).trim() !== "");
+          if (sampleVals.length === 0) return false;
+          const numericCount = sampleVals.filter((v) => Number.isFinite(Number(v))).length;
+          return numericCount >= sampleVals.length * 0.7;
+        });
+        const dateCols = cols.filter((col: string) => {
+          const lower = col.toLowerCase();
+          if (lower.includes("date") || lower.includes("time") || lower.includes("month") || lower.includes("year") || lower.includes("day")) {
+            return true;
+          }
+          const firstVal = hydrated.rows.find((r) => r?.[col])?.[col];
+          return typeof firstVal === "string" && /^\d{4}-\d{2}-\d{2}/.test(firstVal);
+        });
 
         if (numericCols.length > 0) {
           setTargetColumn(numericCols[0]);
-        } else if (parsed.columns.length > 0) {
-          setTargetColumn(parsed.columns[parsed.columns.length - 1]);
+        } else if (cols.length > 0) {
+          setTargetColumn(cols[cols.length - 1]);
         }
 
         if (dateCols.length > 0) {
           setDateColumn(dateCols[0]);
-        } else if (parsed.columns.length > 0) {
-          setDateColumn(parsed.columns[0]);
+        } else if (cols.length > 0) {
+          setDateColumn(cols[0]);
         }
       }
     } catch (err: any) {
@@ -377,29 +388,33 @@ export default function Forecasting() {
         }
       }
 
-      // Benchmark or local dataset path: extract historical series and execute real 2-Step Python -> AI endpoint
+      // Real dataset extraction path (works for both benchmark samples and uploaded Pure-Postgres/Supabase datasets)
       setGenerationProgress("Step 1: Executing Python 3.11 forecast solver -> Step 2: Free Open-Source LLM synthesis...");
-      const dsName = selectedDs?.name || "Enterprise Time Series";
-      const rows = generateDeterministicDataset(dsName, 48);
+      const dsName = selectedDs?.name || "Active Dataset";
+      const hydrated = await fetchDatasetRows(selectedDs || selectedDatasetId, { limit: 1000 });
+      const rows = hydrated.rows;
 
-      const dateValPairs: Array<{ date: string; value: number }> = [];
-      const baseDate = new Date();
-      baseDate.setMonth(baseDate.getMonth() - 24);
-
-      for (let i = 0; i < Math.min(rows.length, 36); i++) {
-        const row = rows[i];
-        const rawVal = Number(row?.[targetColumn]);
-        const fallbackNumeric = Object.values(row || {}).find((v) => typeof v === "number" && !isNaN(v)) as number | undefined;
-        const numericVal = !isNaN(rawVal) && rawVal !== 0 ? rawVal : (fallbackNumeric ?? (84000 + i * 2400 + Math.sin(i / 3) * 6500));
-
-        const d = new Date(baseDate);
-        d.setMonth(baseDate.getMonth() + i);
+      const byDate = new Map<string, number>();
+      rows.forEach((row, idx) => {
+        const num = Number(row?.[targetColumn]);
+        if (!Number.isFinite(num)) return;
         const rawDate = row?.[dateColumn];
-        const parsedDate = rawDate && !isNaN(Date.parse(String(rawDate)))
-          ? new Date(String(rawDate)).toISOString().split("T")[0]
-          : d.toISOString().split("T")[0];
+        const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
+        const dateKey = Number.isFinite(parsedMs)
+          ? new Date(parsedMs).toISOString().split("T")[0]
+          : `P${String(idx + 1).padStart(4, "0")}`;
+        byDate.set(dateKey, (byDate.get(dateKey) || 0) + num);
+      });
 
-        dateValPairs.push({ date: parsedDate, value: Number(numericVal.toFixed(2)) });
+      const dateValPairs = Array.from(byDate.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-120)
+        .map(([date, value]) => ({ date, value: Number(value.toFixed(4)) }));
+
+      if (dateValPairs.length < 6) {
+        throw new Error(
+          `Target column "${targetColumn}" has only ${dateValPairs.length} valid numeric observations. Select a numeric column with at least 6 historical data points.`
+        );
       }
 
       const pipeRes = await fetch("/api/v1/pipeline/forecast", {

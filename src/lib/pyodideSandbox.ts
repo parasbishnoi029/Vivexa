@@ -38,6 +38,7 @@ export interface PyodideExecuteOptions {
   datasetName?: string;
   sqlRows?: Record<string, any>[];
   sqlKey?: string;
+  params?: Record<string, string | number>;
 }
 
 export interface SandboxPolicyConfig {
@@ -293,6 +294,7 @@ class PyodideSandboxManager {
           datasetName: options?.datasetName,
           sqlRows: options?.sqlRows?.slice(0, 5000),
           sqlKey: options?.sqlKey,
+          params: options?.params,
         });
       } catch (postErr) {
         clearTimeout(timeoutId);

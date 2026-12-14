@@ -11,14 +11,18 @@ import { Button } from "@/components/ui/button";
 import { ProjectWizard } from "@/components/ui/project-wizard";
 import { motion, AnimatePresence } from "motion/react";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
-import { syncUserAndWorkspace } from "@/lib/syncUser";
 import { toast } from "sonner";
 import { ShareDialog } from "@/components/ShareDialog";
 import { createNotification } from "@/lib/notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { encryptField, decryptField, isFieldEncrypted } from "@/lib/encryption";
+import {
+  fetchWorkspaceProjects,
+  createWorkspaceProject,
+  updateWorkspaceProject,
+  deleteWorkspaceProject,
+} from "@/lib/workspaceApi";
 
 const container = {
   hidden: { opacity: 0 },
@@ -182,6 +186,9 @@ export default function Projects() {
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
   const [shareTitle, setShareTitle] = useState("");
   const [shareUrl, setShareUrl] = useState("");
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<{ id: string; name: string } | null>(null);
+  const [renamingProject, setRenamingProject] = useState<{ id: string; name: string } | null>(null);
+  const [renameInput, setRenameInput] = useState("");
 
   useEffect(() => {
     if (searchParams.get("newProject") === "true") {
@@ -197,32 +204,24 @@ export default function Projects() {
   const loadProjects = async () => {
     setIsLoading(true);
     try {
-      let query = supabase.from('projects').select('*');
-      if (selectedWorkspaceId && selectedWorkspaceId !== "all") {
-        query = query.eq('workspace_id', selectedWorkspaceId);
-      } else {
-        query = query.eq('owner_id', user?.id);
-      }
-      
-      const { data, error } = await query.order('updated_at', { ascending: false });
-        
-      if (error) {
-        setProjects([]);
-      } else if (data) {
-        // Dynamically decrypt sensitive descriptions on the fly
-        const decrypted = await Promise.all(
-          data.map(async (p: any) => {
-            let desc = p.description || "";
-            if (desc && isFieldEncrypted(desc)) {
-              desc = await decryptField(desc, user?.id || "vivexa_default_salt");
-            }
-            return { ...p, description: desc };
-          })
-        );
-        setProjects(decrypted);
-      }
+      const data = await fetchWorkspaceProjects();
+      const filtered =
+        selectedWorkspaceId && selectedWorkspaceId !== "all"
+          ? data.filter((p: any) => !p.workspace_id || p.workspace_id === selectedWorkspaceId)
+          : data;
+      const decrypted = await Promise.all(
+        filtered.map(async (p: any) => {
+          let desc = p.description || "";
+          if (desc && isFieldEncrypted(desc)) {
+            desc = await decryptField(desc, user?.id || "vivexa_default_salt");
+          }
+          return { ...p, description: desc };
+        })
+      );
+      setProjects(decrypted);
     } catch (err) {
       console.error(err);
+      setProjects([]);
     } finally {
       setIsLoading(false);
     }
@@ -234,42 +233,76 @@ export default function Projects() {
     }
   }, [user, selectedWorkspaceId]);
 
-  
   const toggleFavorite = async (id: string) => {
     const proj = projects.find(p => p.id === id);
-    if (proj) {
-      const newFav = !proj.is_favorite;
-      setProjects(projects.map(p => p.id === id ? { ...p, is_favorite: newFav } : p));
-      await supabase.from('projects').update({ is_favorite: newFav }).eq('id', id);
+    if (!proj) return;
+    const newFav = !proj.is_favorite;
+    setProjects(projects.map(p => p.id === id ? { ...p, is_favorite: newFav } : p));
+    try {
+      await updateWorkspaceProject(id, { is_favorite: newFav });
+    } catch (err: any) {
+      setProjects(projects.map(p => p.id === id ? { ...p, is_favorite: !newFav } : p));
+      toast.error(err.message || "Failed to update favorite");
     }
   };
 
-  const deleteProject = async (id: string) => {
+  const deleteProject = (id: string) => {
     const targetProject = projects.find(p => p.id === id);
-    if (confirm('Are you sure you want to delete this project?')) {
-      setProjects(projects.filter(p => p.id !== id));
-      await supabase.from('projects').delete().eq('id', id);
+    setPendingDeleteProject({ id, name: targetProject?.name || "Untitled" });
+  };
+
+  const confirmDeleteProject = async () => {
+    if (!pendingDeleteProject) return;
+    const { id, name } = pendingDeleteProject;
+    setPendingDeleteProject(null);
+    try {
+      await deleteWorkspaceProject(id);
+      setProjects(prev => prev.filter(p => p.id !== id));
+      toast.success(`Project "${name}" deleted.`);
       createNotification({
         title: "Project Deleted",
-        message: `Project "${targetProject?.name || 'Untitled'}" was deleted from your workspace.`,
+        message: `Project "${name}" was deleted from your workspace.`,
         type: "project_deleted",
         priority: "medium",
         actionUrl: "/workspace/projects"
       });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete project");
     }
   };
 
   const toggleArchive = async (id: string, currentStatus: string) => {
     const newStatus = currentStatus === 'Archived' ? 'Active' : 'Archived';
     setProjects(projects.map(p => p.id === id ? { ...p, status: newStatus, is_archived: newStatus === 'Archived' } : p));
-    await supabase.from('projects').update({ status: newStatus, is_archived: newStatus === 'Archived' }).eq('id', id);
+    try {
+      await updateWorkspaceProject(id, { status: newStatus, is_archived: newStatus === 'Archived' });
+      toast.success(newStatus === 'Archived' ? "Project archived." : "Project restored.");
+    } catch (err: any) {
+      setProjects(projects.map(p => p.id === id ? { ...p, status: currentStatus, is_archived: currentStatus === 'Archived' } : p));
+      toast.error(err.message || "Failed to update archive status");
+    }
   };
 
-  const renameProject = async (id: string, currentName: string) => {
-    const newName = prompt('Enter new project name:', currentName);
-    if (newName && newName !== currentName) {
-      setProjects(projects.map(p => p.id === id ? { ...p, name: newName } : p));
-      await supabase.from('projects').update({ name: newName }).eq('id', id);
+  const renameProject = (id: string, currentName: string) => {
+    setRenamingProject({ id, name: currentName });
+    setRenameInput(currentName);
+  };
+
+  const submitRenameProject = async () => {
+    if (!renamingProject) return;
+    const trimmed = renameInput.trim();
+    if (!trimmed || trimmed === renamingProject.name) {
+      setRenamingProject(null);
+      return;
+    }
+    const { id } = renamingProject;
+    setRenamingProject(null);
+    try {
+      await updateWorkspaceProject(id, { name: trimmed });
+      setProjects(prev => prev.map(p => p.id === id ? { ...p, name: trimmed } : p));
+      toast.success("Project renamed.");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to rename project");
     }
   };
 
@@ -541,85 +574,82 @@ export default function Projects() {
           onClose={() => setIsWizardOpen(false)} 
           onComplete={async (newProject) => {
             if (user) {
-              const { session } = useAuthStore.getState();
               try {
-                const res = await fetch('/api/v1/projects', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session?.access_token}`
-                  },
-                  body: JSON.stringify({
-                    name: newProject.name,
-                    description: newProject.description,
-                    industry: newProject.industry,
-                    goal: newProject.goal,
-                    currency: newProject.currency,
-                    units: newProject.units,
-                    theme: newProject.theme,
-                    privacy: newProject.privacy,
-                    workspace_id: selectedWorkspaceId
-                  })
+                const created = await createWorkspaceProject({
+                  name: newProject.name,
+                  description: await encryptField(newProject.description || "", user.id),
+                  industry: newProject.industry,
+                  goal: newProject.goal,
+                  currency: newProject.currency,
+                  units: newProject.units,
+                  theme: newProject.theme || 'indigo',
+                  privacy: newProject.privacy,
+                  workspace_id: selectedWorkspaceId !== "all" ? selectedWorkspaceId : undefined,
                 });
-                const json = await res.json();
-                if (json.success && json.data) {
-                  toast.success(`Project "${newProject.name}" created successfully!`);
-                  createNotification({
-                    title: "Project Created",
-                    message: `New project "${newProject.name}" was successfully created.`,
-                    type: "project_created",
-                    priority: "medium",
-                    actionUrl: `/workspace/projects/${json.data.id}`
-                  });
-                  loadProjects();
-                  setIsWizardOpen(false);
-                  return;
-                }
-              } catch (apiErr) {
-                console.warn("API project creation fallback:", apiErr);
+                toast.success(`Project "${newProject.name}" created successfully!`);
+                createNotification({
+                  title: "Project Created",
+                  message: `New project "${newProject.name}" was successfully created.`,
+                  type: "project_created",
+                  priority: "medium",
+                  actionUrl: `/workspace/projects/${created.id}`
+                });
+                loadProjects();
+              } catch (apiErr: any) {
+                toast.error(apiErr.message || "Failed to create project");
               }
-
-              // Fallback to client-side Supabase insert if API call falls through
-              await syncUserAndWorkspace(user);
-              let workspaceIdToInsert = selectedWorkspaceId;
-              if (!workspaceIdToInsert || workspaceIdToInsert === "all") {
-                const { data: wsList } = await supabase
-                  .from('workspaces')
-                  .select('id')
-                  .eq('owner_id', user.id)
-                  .order('created_at', { ascending: true })
-                  .limit(1);
-                if (wsList && wsList.length > 0) {
-                  workspaceIdToInsert = wsList[0].id;
-                }
-              }
-              const encryptedDesc = await encryptField(newProject.description || "", user.id);
-              const { data, error } = await supabase.from('projects').insert({
-                name: newProject.name,
-                description: encryptedDesc,
-                industry: newProject.industry,
-                color: newProject.theme || 'indigo',
-                owner_id: user.id,
-                workspace_id: workspaceIdToInsert || undefined,
-                status: 'Active'
-              }).select();
-              if (error) {
-                throw new Error(error.message || 'Failed to create project');
-              }
-              toast.success("Project created successfully");
-              createNotification({
-                title: "Project Created",
-                message: `New project "${newProject.name}" was successfully created.`,
-                type: "project_created",
-                priority: "medium",
-                actionUrl: data && data[0] ? `/workspace/projects/${data[0].id}` : "/workspace/projects"
-              });
-              loadProjects();
             }
             setIsWizardOpen(false);
           }}
         />
       )}
+
+      {/* Inline Rename Modal */}
+      {renamingProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-50">Rename Project</h3>
+            <input
+              type="text"
+              value={renameInput}
+              onChange={(e) => setRenameInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submitRenameProject()}
+              autoFocus
+              className="w-full bg-[#09090b] border border-zinc-800 rounded-xl px-3 py-2 text-sm text-zinc-50 focus:outline-none focus:border-zinc-600"
+              placeholder="Project name"
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setRenamingProject(null)} className="text-zinc-400 hover:text-zinc-50">
+                Cancel
+              </Button>
+              <Button onClick={submitRenameProject} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
+                Save Name
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Delete Confirmation Modal */}
+      {pendingDeleteProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-50">Delete Project</h3>
+            <p className="text-sm text-zinc-400">
+              Permanently delete <span className="text-zinc-100 font-medium">"{pendingDeleteProject.name}"</span>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPendingDeleteProject(null)} className="text-zinc-400 hover:text-zinc-50">
+                Cancel
+              </Button>
+              <Button onClick={confirmDeleteProject} className="bg-rose-600 text-white hover:bg-rose-500">
+                Delete Project
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ShareDialog
         isOpen={isShareDialogOpen}
         onClose={() => setIsShareDialogOpen(false)}

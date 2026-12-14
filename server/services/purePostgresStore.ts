@@ -5,11 +5,14 @@ export interface PureProjectRecord {
   id: string;
   user_id: string;
   owner_id: string;
+  workspace_id?: string | null;
   name: string;
   description: string;
   status: string;
   industry?: string;
   color?: string;
+  is_favorite?: boolean;
+  is_archived?: boolean;
   tags: string[];
   created_at: string;
   updated_at: string;
@@ -18,6 +21,7 @@ export interface PureProjectRecord {
 export interface PureDatasetRecord {
   id: string;
   user_id: string;
+  workspace_id?: string | null;
   project_id?: string | null;
   name: string;
   file_name: string;
@@ -78,6 +82,7 @@ export interface ScheduledBriefingRecord {
 export interface PureReportRecord {
   id: string;
   user_id: string;
+  workspace_id?: string | null;
   dataset_id?: string | null;
   title: string;
   format: string;
@@ -140,14 +145,23 @@ const memReports = new Map<string, PureReportRecord>();
 const memCompliance = new Map<string, ComplianceSettingsRecord>();
 
 function mapProjectRow(row: any): PureProjectRecord {
+  const tags: string[] = Array.isArray(row.tags) ? row.tags : [];
+  const industryTag = tags.find((t) => typeof t === "string" && t.startsWith("industry:"));
+  const colorTag = tags.find((t) => typeof t === "string" && t.startsWith("color:"));
+  const status = row.status || "Active";
   return {
     id: row.id,
     user_id: row.user_id,
     owner_id: row.user_id,
+    workspace_id: row.workspace_id || null,
     name: row.name,
     description: row.description || "",
-    status: row.status || "Active",
-    tags: Array.isArray(row.tags) ? row.tags : [],
+    status,
+    industry: industryTag ? industryTag.slice("industry:".length) : tags.find((t) => !t.startsWith("__") && !t.includes(":")) || "finance",
+    color: colorTag ? colorTag.slice("color:".length) : "indigo",
+    is_favorite: tags.includes("__favorite__"),
+    is_archived: status === "Archived",
+    tags,
     created_at: new Date(row.created_at).toISOString(),
     updated_at: new Date(row.updated_at).toISOString(),
   };
@@ -160,6 +174,7 @@ function mapDatasetRow(row: any): PureDatasetRecord {
   return {
     id: row.id,
     user_id: row.user_id,
+    workspace_id: row.workspace_id || null,
     project_id: row.project_id || null,
     name: row.name,
     file_name: row.file_name,
@@ -223,6 +238,7 @@ function mapReportRow(row: any): PureReportRecord {
   return {
     id: row.id,
     user_id: row.user_id,
+    workspace_id: row.workspace_id || null,
     dataset_id: row.dataset_id || null,
     title: row.title,
     format: row.format || "Senior Data Scientist C-Suite Briefing",
@@ -238,24 +254,41 @@ function mapReportRow(row: any): PureReportRecord {
 
 export const PurePostgresStore = {
   // ── Projects ────────────────────────────────────────────────────────────────
-  async listProjects(userId: string): Promise<PureProjectRecord[]> {
+  async listProjects(userId: string, options?: { workspaceId?: string | null; isPersonalWorkspace?: boolean }): Promise<PureProjectRecord[]> {
+    const wsId = options?.workspaceId || null;
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT id, user_id, name, description, status, tags, created_at, updated_at
-         FROM vivexa_projects WHERE user_id = $1 ORDER BY updated_at DESC`,
-        [userId]
-      );
+      const res = wsId && !options?.isPersonalWorkspace
+        ? await pgQuery<any>(
+            `SELECT id, user_id, workspace_id, name, description, status, tags, created_at, updated_at
+             FROM vivexa_projects WHERE workspace_id = $1 ORDER BY updated_at DESC`,
+            [wsId]
+          )
+        : wsId && options?.isPersonalWorkspace
+          ? await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, name, description, status, tags, created_at, updated_at
+               FROM vivexa_projects WHERE user_id = $1 AND (workspace_id IS NULL OR workspace_id = $2) ORDER BY updated_at DESC`,
+              [userId, wsId]
+            )
+          : await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, name, description, status, tags, created_at, updated_at
+               FROM vivexa_projects WHERE user_id = $1 ORDER BY updated_at DESC`,
+              [userId]
+            );
       if (res) return res.rows.map(mapProjectRow);
     }
     return Array.from(memProjects.values())
-      .filter((p) => p.user_id === userId)
+      .filter((p) => {
+        if (wsId && !options?.isPersonalWorkspace) return p.workspace_id === wsId;
+        if (wsId && options?.isPersonalWorkspace) return p.user_id === userId && (!p.workspace_id || p.workspace_id === wsId);
+        return p.user_id === userId;
+      })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 
   async getProject(id: string): Promise<PureProjectRecord | null> {
     if (isPostgresConfigured()) {
       const res = await pgQuery<any>(
-        `SELECT id, user_id, name, description, status, tags, created_at, updated_at
+        `SELECT id, user_id, workspace_id, name, description, status, tags, created_at, updated_at
          FROM vivexa_projects WHERE id = $1 LIMIT 1`,
         [id]
       );
@@ -266,6 +299,7 @@ export const PurePostgresStore = {
 
   async createProject(input: {
     user_id: string;
+    workspace_id?: string | null;
     name: string;
     description?: string;
     status?: string;
@@ -276,6 +310,7 @@ export const PurePostgresStore = {
       id: `proj_${crypto.randomUUID()}`,
       user_id: input.user_id,
       owner_id: input.user_id,
+      workspace_id: input.workspace_id || null,
       name: input.name.trim(),
       description: input.description || "",
       status: input.status || "Active",
@@ -286,11 +321,12 @@ export const PurePostgresStore = {
     memProjects.set(record.id, record);
     if (isPostgresConfigured()) {
       await pgQuery(
-        `INSERT INTO vivexa_projects (id, user_id, name, description, status, tags, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::timestamptz, $8::timestamptz)`,
+        `INSERT INTO vivexa_projects (id, user_id, workspace_id, name, description, status, tags, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz, $9::timestamptz)`,
         [
           record.id,
           record.user_id,
+          record.workspace_id,
           record.name,
           record.description,
           record.status,
@@ -305,13 +341,42 @@ export const PurePostgresStore = {
 
   async updateProject(
     id: string,
-    patch: Partial<Pick<PureProjectRecord, "name" | "description" | "status" | "tags">>
+    patch: Partial<Pick<PureProjectRecord, "name" | "description" | "status" | "tags" | "industry" | "color" | "is_favorite" | "is_archived">>
   ): Promise<PureProjectRecord | null> {
     const existing = await this.getProject(id);
     if (!existing) return null;
+    let nextTags = Array.isArray(patch.tags) ? [...patch.tags] : [...(existing.tags || [])];
+    if (patch.is_favorite !== undefined) {
+      nextTags = nextTags.filter((t) => t !== "__favorite__");
+      if (patch.is_favorite) nextTags.push("__favorite__");
+    }
+    if (patch.industry !== undefined) {
+      nextTags = nextTags.filter((t) => !t.startsWith("industry:"));
+      if (patch.industry) nextTags.push(`industry:${patch.industry}`);
+    }
+    if (patch.color !== undefined) {
+      nextTags = nextTags.filter((t) => !t.startsWith("color:"));
+      if (patch.color) nextTags.push(`color:${patch.color}`);
+    }
+    const nextStatus =
+      patch.status !== undefined
+        ? patch.status
+        : patch.is_archived !== undefined
+          ? patch.is_archived
+            ? "Archived"
+            : "Active"
+          : existing.status;
+
     const updated: PureProjectRecord = {
       ...existing,
-      ...patch,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {}),
+      status: nextStatus,
+      industry: patch.industry !== undefined ? patch.industry : existing.industry,
+      color: patch.color !== undefined ? patch.color : existing.color,
+      is_favorite: patch.is_favorite !== undefined ? patch.is_favorite : nextTags.includes("__favorite__"),
+      is_archived: nextStatus === "Archived",
+      tags: nextTags,
       updated_at: new Date().toISOString(),
     };
     if (isPostgresConfigured()) {
@@ -335,26 +400,46 @@ export const PurePostgresStore = {
   },
 
   async deleteProject(id: string): Promise<boolean> {
+    const deletedMem = memProjects.delete(id);
     if (isPostgresConfigured()) {
       const res = await pgQuery(`DELETE FROM vivexa_projects WHERE id = $1`, [id]);
-      return Boolean(res && (res.rowCount || 0) > 0);
+      if (res) return (res.rowCount || 0) > 0 || deletedMem;
     }
-    return memProjects.delete(id);
+    return deletedMem;
   },
 
   // ── Datasets ────────────────────────────────────────────────────────────────
-  async listDatasets(userId: string): Promise<PureDatasetRecord[]> {
+  async listDatasets(userId: string, options?: { workspaceId?: string | null; isPersonalWorkspace?: boolean }): Promise<PureDatasetRecord[]> {
+    const wsId = options?.workspaceId || null;
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT id, user_id, project_id, name, file_name, file_type, row_count, column_count,
-                file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
-         FROM vivexa_datasets WHERE user_id = $1 ORDER BY created_at DESC`,
-        [userId]
-      );
+      const res = wsId && !options?.isPersonalWorkspace
+        ? await pgQuery<any>(
+            `SELECT id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count,
+                    file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
+             FROM vivexa_datasets WHERE workspace_id = $1 ORDER BY created_at DESC`,
+            [wsId]
+          )
+        : wsId && options?.isPersonalWorkspace
+          ? await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count,
+                      file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
+               FROM vivexa_datasets WHERE user_id = $1 AND (workspace_id IS NULL OR workspace_id = $2) ORDER BY created_at DESC`,
+              [userId, wsId]
+            )
+          : await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count,
+                      file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
+               FROM vivexa_datasets WHERE user_id = $1 ORDER BY created_at DESC`,
+              [userId]
+            );
       if (res) return res.rows.map(mapDatasetRow);
     }
     return Array.from(memDatasets.values())
-      .filter((d) => d.user_id === userId)
+      .filter((d) => {
+        if (wsId && !options?.isPersonalWorkspace) return d.workspace_id === wsId;
+        if (wsId && options?.isPersonalWorkspace) return d.user_id === userId && (!d.workspace_id || d.workspace_id === wsId);
+        return d.user_id === userId;
+      })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   },
 
@@ -362,13 +447,13 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       const res = userId
         ? await pgQuery<any>(
-            `SELECT id, user_id, project_id, name, file_name, file_type, row_count, column_count,
+            `SELECT id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count,
                     file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
              FROM vivexa_datasets WHERE id = $1 AND user_id = $2 LIMIT 1`,
             [id, userId]
           )
         : await pgQuery<any>(
-            `SELECT id, user_id, project_id, name, file_name, file_type, row_count, column_count,
+            `SELECT id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count,
                     file_size_bytes, columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at
              FROM vivexa_datasets WHERE id = $1 LIMIT 1`,
             [id]
@@ -382,6 +467,7 @@ export const PurePostgresStore = {
 
   async createDataset(input: {
     user_id: string;
+    workspace_id?: string | null;
     project_id?: string | null;
     name: string;
     file_name: string;
@@ -399,6 +485,7 @@ export const PurePostgresStore = {
     const record: PureDatasetRecord = {
       id: `ds_${crypto.randomUUID()}`,
       user_id: input.user_id,
+      workspace_id: input.workspace_id || null,
       project_id: input.project_id || null,
       name: input.name,
       file_name: input.file_name,
@@ -431,12 +518,13 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `INSERT INTO vivexa_datasets
-         (id, user_id, project_id, name, file_name, file_type, row_count, column_count, file_size_bytes,
+         (id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count, file_size_bytes,
           columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14, $15::timestamptz, $16::timestamptz)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16::timestamptz, $17::timestamptz)`,
         [
           record.id,
           record.user_id,
+          record.workspace_id,
           record.project_id,
           record.name,
           record.file_name,
@@ -460,6 +548,7 @@ export const PurePostgresStore = {
   async updateDataset(
     id: string,
     patch: Partial<{
+      name: string;
       row_count: number;
       column_count: number;
       file_size_bytes: number;
@@ -475,6 +564,7 @@ export const PurePostgresStore = {
     if (!existing) return null;
     const updated: PureDatasetRecord = {
       ...existing,
+      name: patch.name !== undefined ? patch.name : existing.name,
       row_count: patch.row_count ?? existing.row_count,
       rows: patch.row_count ?? existing.row_count,
       column_count: patch.column_count ?? existing.column_count,
@@ -494,11 +584,12 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `UPDATE vivexa_datasets
-         SET row_count = $2, column_count = $3, file_size_bytes = $4, columns_json = $5::jsonb,
-             sample_rows_json = $6::jsonb, parquet_uri = $7, dataset_hash = $8, status = $9, updated_at = $10::timestamptz
+         SET name = $2, row_count = $3, column_count = $4, file_size_bytes = $5, columns_json = $6::jsonb,
+             sample_rows_json = $7::jsonb, parquet_uri = $8, dataset_hash = $9, status = $10, updated_at = $11::timestamptz
          WHERE id = $1`,
         [
           id,
+          updated.name,
           updated.row_count,
           updated.column_count,
           updated.file_size_bytes,
@@ -514,6 +605,18 @@ export const PurePostgresStore = {
       memDatasets.set(id, updated);
     }
     return updated;
+  },
+
+  async deleteDataset(id: string, userId?: string): Promise<boolean> {
+    const existing = memDatasets.get(id);
+    const deletedMem = Boolean(existing && (!userId || existing.user_id === userId) && memDatasets.delete(id));
+    if (isPostgresConfigured()) {
+      const res = userId
+        ? await pgQuery(`DELETE FROM vivexa_datasets WHERE id = $1 AND user_id = $2`, [id, userId])
+        : await pgQuery(`DELETE FROM vivexa_datasets WHERE id = $1`, [id]);
+      if (res) return (res.rowCount || 0) > 0 || deletedMem;
+    }
+    return deletedMem;
   },
 
   // ── Immutable Audit Logs ────────────────────────────────────────────────────
@@ -868,36 +971,61 @@ export const PurePostgresStore = {
   },
 
   // ── Saved Executive Reports (Zero-Supabase Pure-Postgres Mode) ─────────────
-  async listReports(userId: string): Promise<PureReportRecord[]> {
+  async listReports(userId: string, options?: { workspaceId?: string | null; isPersonalWorkspace?: boolean }): Promise<PureReportRecord[]> {
+    const wsId = options?.workspaceId || null;
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT id, user_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
-         FROM vivexa_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200`,
-        [userId]
-      );
+      const res = wsId && !options?.isPersonalWorkspace
+        ? await pgQuery<any>(
+            `SELECT id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
+             FROM vivexa_reports WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 200`,
+            [wsId]
+          )
+        : wsId && options?.isPersonalWorkspace
+          ? await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
+               FROM vivexa_reports WHERE user_id = $1 AND (workspace_id IS NULL OR workspace_id = $2) ORDER BY created_at DESC LIMIT 200`,
+              [userId, wsId]
+            )
+          : await pgQuery<any>(
+              `SELECT id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
+               FROM vivexa_reports WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200`,
+              [userId]
+            );
       if (res) return res.rows.map(mapReportRow);
     }
     return Array.from(memReports.values())
-      .filter((r) => r.user_id === userId)
+      .filter((r) => {
+        if (wsId && !options?.isPersonalWorkspace) return r.workspace_id === wsId;
+        if (wsId && options?.isPersonalWorkspace) return r.user_id === userId && (!r.workspace_id || r.workspace_id === wsId);
+        return r.user_id === userId;
+      })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   },
 
-  async getReport(id: string, userId: string): Promise<PureReportRecord | null> {
+  async getReport(id: string, userId?: string): Promise<PureReportRecord | null> {
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT id, user_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
-         FROM vivexa_reports WHERE id = $1 AND user_id = $2 LIMIT 1`,
-        [id, userId]
-      );
+      const res = userId
+        ? await pgQuery<any>(
+            `SELECT id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
+             FROM vivexa_reports WHERE id = $1 AND user_id = $2 LIMIT 1`,
+            [id, userId]
+          )
+        : await pgQuery<any>(
+            `SELECT id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at
+             FROM vivexa_reports WHERE id = $1 LIMIT 1`,
+            [id]
+          );
       if (res) return res.rows[0] ? mapReportRow(res.rows[0]) : null;
     }
     const found = memReports.get(id) || null;
-    if (!found || found.user_id !== userId) return null;
+    if (!found) return null;
+    if (userId && found.user_id !== userId) return null;
     return found;
   },
 
   async createReport(input: {
     user_id: string;
+    workspace_id?: string | null;
     dataset_id?: string | null;
     title: string;
     format?: string;
@@ -910,6 +1038,7 @@ export const PurePostgresStore = {
     const record: PureReportRecord = {
       id: `rep_${crypto.randomUUID()}`,
       user_id: input.user_id,
+      workspace_id: input.workspace_id || null,
       dataset_id: input.dataset_id || null,
       title: input.title.trim().slice(0, 220),
       format: (input.format || "Senior Data Scientist C-Suite Briefing").slice(0, 140),
@@ -925,11 +1054,12 @@ export const PurePostgresStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `INSERT INTO vivexa_reports
-         (id, user_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::timestamptz, $10::timestamptz)`,
+         (id, user_id, workspace_id, dataset_id, title, format, report_type, content_json, certificate_id, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::timestamptz, $11::timestamptz)`,
         [
           record.id,
           record.user_id,
+          record.workspace_id,
           record.dataset_id,
           record.title,
           record.format,
@@ -944,13 +1074,16 @@ export const PurePostgresStore = {
     return record;
   },
 
-  async deleteReport(id: string, userId: string): Promise<boolean> {
+  async deleteReport(id: string, userId?: string): Promise<boolean> {
     const existing = await this.getReport(id, userId);
     if (!existing) return false;
-    memReports.delete(id);
+    const deletedMem = memReports.delete(id);
     if (isPostgresConfigured()) {
-      await pgQuery(`DELETE FROM vivexa_reports WHERE id = $1 AND user_id = $2`, [id, userId]).catch(() => {});
+      const res = userId
+        ? await pgQuery(`DELETE FROM vivexa_reports WHERE id = $1 AND user_id = $2`, [id, userId])
+        : await pgQuery(`DELETE FROM vivexa_reports WHERE id = $1`, [id]);
+      if (res) return (res.rowCount || 0) > 0 || deletedMem;
     }
-    return true;
+    return deletedMem || Boolean(existing);
   },
 };

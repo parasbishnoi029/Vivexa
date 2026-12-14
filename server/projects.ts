@@ -3,6 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import { llmRouter } from "./services/llmRouter";
 import { isUserAdmin } from "./utils/rbac";
 import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
+import {
+  extractRequestedWorkspaceId,
+  resolvePureWorkspaceAccess,
+  verifyPureAssetAccess,
+} from "./services/orgAccessGuard";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
@@ -67,7 +72,15 @@ projectsRouter.get('/', async (req: express.Request, res: express.Response) => {
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
     if (shouldUsePurePostgresMode(user.id)) {
-      const projects = await PurePostgresStore.listProjects(user.id);
+      const requestedWsId = extractRequestedWorkspaceId(req);
+      const access = await resolvePureWorkspaceAccess(user, requestedWsId);
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
+      const projects = await PurePostgresStore.listProjects(user.id, {
+        workspaceId: access.workspaceId,
+        isPersonalWorkspace: access.isPersonalScope,
+      });
       return res.json(successResponse(projects));
     }
 
@@ -111,8 +124,14 @@ projectsRouter.post('/', async (req: express.Request, res: express.Response) => 
     }
 
     if (shouldUsePurePostgresMode(user.id)) {
+      const requestedWsId = extractRequestedWorkspaceId(req);
+      const access = await resolvePureWorkspaceAccess(user, requestedWsId, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
       const created = await PurePostgresStore.createProject({
         user_id: user.id,
+        workspace_id: access.workspaceId,
         name: name.trim(),
         description: description || "",
         status: "Active",
@@ -124,7 +143,7 @@ projectsRouter.post('/', async (req: express.Request, res: express.Response) => 
         action: "PROJECT_CREATED",
         resource_type: "projects",
         resource_id: created.id,
-        metadata: { name: created.name },
+        metadata: { name: created.name, workspaceId: access.workspaceId },
       });
       return res.json(successResponse(created));
     }
@@ -225,8 +244,9 @@ projectsRouter.get('/:id', async (req: express.Request, res: express.Response) =
     if (shouldUsePurePostgresMode(user.id)) {
       const project = await PurePostgresStore.getProject(id);
       if (!project) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
-      if (project.user_id !== user.id && !isUserAdmin(user)) {
-        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      const access = await verifyPureAssetAccess(user, project, { requireWrite: false });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
       }
       return res.json(successResponse(project));
     }
@@ -250,17 +270,22 @@ projectsRouter.put('/:id', async (req: express.Request, res: express.Response) =
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const { name, description, industry, status, color } = req.body;
+    const { name, description, industry, status, color, is_favorite, is_archived } = req.body;
     if (shouldUsePurePostgresMode(user.id)) {
       const existing = await PurePostgresStore.getProject(id);
       if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
-      if (existing.user_id !== user.id && !isUserAdmin(user)) {
-        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
       }
       const updated = await PurePostgresStore.updateProject(id, {
         ...(name !== undefined ? { name } : {}),
         ...(description !== undefined ? { description } : {}),
+        ...(industry !== undefined ? { industry } : {}),
         ...(status !== undefined ? { status } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(is_favorite !== undefined ? { is_favorite: Boolean(is_favorite) } : {}),
+        ...(is_archived !== undefined ? { is_archived: Boolean(is_archived) } : {}),
       });
       return res.json(successResponse(updated));
     }
@@ -279,6 +304,8 @@ projectsRouter.put('/:id', async (req: express.Request, res: express.Response) =
     if (industry !== undefined) updates.industry = industry;
     if (status !== undefined) updates.status = status;
     if (color !== undefined) updates.color = color;
+    if (is_favorite !== undefined) updates.is_favorite = Boolean(is_favorite);
+    if (is_archived !== undefined) updates.is_archived = Boolean(is_archived);
 
     const { data: updatedProject, error } = await adminClient
       .from('projects')
@@ -312,12 +339,25 @@ projectsRouter.post('/:id/refine-ai', async (req: express.Request, res: express.
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
-    const adminClient = getAdminClient();
-    const access = await verifyProjectAccess(adminClient, id, user);
-    if (!access.project) {
-      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    const isPurePg = shouldUsePurePostgresMode(user.id);
+    let project: any = null;
+    const adminClient = isPurePg ? null : getAdminClient();
+
+    if (isPurePg) {
+      const existing = await PurePostgresStore.getProject(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+      const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
+      project = existing;
+    } else {
+      const access = await verifyProjectAccess(adminClient!, id, user);
+      if (!access.project) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
+      project = access.project;
     }
-    const project = access.project;
 
     let aiRefinement = {
       refinedDescription: project.description || "Comprehensive empirical investigation into operational metrics.",
@@ -354,8 +394,23 @@ Respond strictly in valid JSON format.`;
       }
     }
 
+    if (isPurePg) {
+      await PurePostgresStore.updateProject(id, {
+        description: aiRefinement.refinedDescription,
+      });
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: "PROJECT_AI_REFINED",
+        resource_type: "projects",
+        resource_id: id,
+        metadata: { milestonesCount: aiRefinement.suggestedMilestones.length },
+      });
+      return res.json(successResponse(aiRefinement));
+    }
+
     // Apply refined description to project
-    await adminClient
+    await adminClient!
       .from('projects')
       .update({
         description: aiRefinement.refinedDescription,
@@ -371,11 +426,11 @@ Respond strictly in valid JSON format.`;
         label,
         is_checked: false
       }));
-      await adminClient.from('project_milestones').insert(newMs);
+      await adminClient!.from('project_milestones').insert(newMs);
     }
 
     // Log activity
-    await adminClient.from('project_activity').insert({
+    await adminClient!.from('project_activity').insert({
       project_id: id,
       user_id: user.id,
       action: `AI Refinement applied: Enhanced scope & added milestones`,
@@ -397,6 +452,29 @@ projectsRouter.post('/:id/upgrade', async (req: express.Request, res: express.Re
 
     const rawTier = typeof req.body?.requested_tier === 'string' ? req.body.requested_tier.trim() : 'Pro';
     const requested_tier = ALLOWED_TIERS.has(rawTier) ? rawTier : 'Pro';
+
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existing = await PurePostgresStore.getProject(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+      if (existing.user_id !== user.id && !isUserAdmin(user)) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      }
+      const updatedProject = await PurePostgresStore.updateProject(id, { status: `${requested_tier} Tier` });
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: `PROJECT_UPGRADE_REQUESTED`,
+        resource_type: "projects",
+        resource_id: id,
+        metadata: { requested_tier },
+      });
+      return res.json(successResponse({
+        upgraded: true,
+        project: updatedProject,
+        message: `Project upgraded to ${requested_tier} compute tier.`
+      }));
+    }
+
     const adminClient = getAdminClient();
     const access = await verifyProjectAccess(adminClient, id, user, true);
     if (!access.project) {
@@ -454,6 +532,20 @@ projectsRouter.get('/:id/milestones', async (req: express.Request, res: express.
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
 
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existing = await PurePostgresStore.getProject(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+      if (existing.user_id !== user.id && !isUserAdmin(user)) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      }
+      const milestoneTags = (existing.tags || []).filter((t) => t.startsWith("ms:"));
+      const parsed = milestoneTags.map((raw, idx) => {
+        const [, state, ...rest] = raw.split(":");
+        return { id: `ms_${idx}`, project_id: id, label: rest.join(":"), is_checked: state === "1" };
+      });
+      return res.json(successResponse(parsed));
+    }
+
     const adminClient = getAdminClient();
     const access = await verifyProjectAccess(adminClient, id, user);
     if (!access.project) {
@@ -483,6 +575,27 @@ projectsRouter.post('/:id/milestones', async (req: express.Request, res: express
     const { milestones } = req.body;
     const user = (req as any).user;
     if (!user) return res.status(401).json(successResponse(null, { error: 'Unauthorized' }));
+
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existing = await PurePostgresStore.getProject(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+      if (existing.user_id !== user.id && !isUserAdmin(user)) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      }
+      const nonMsTags = (existing.tags || []).filter((t) => !t.startsWith("ms:"));
+      const msTags = (milestones || []).map((m: any) => `ms:${m.checked || m.is_checked ? "1" : "0"}:${String(m.label || "")}`);
+      await PurePostgresStore.updateProject(id, { tags: [...nonMsTags, ...msTags] });
+      return res.json(
+        successResponse(
+          (milestones || []).map((m: any, idx: number) => ({
+            id: `ms_${idx}`,
+            project_id: id,
+            label: m.label,
+            is_checked: Boolean(m.checked || m.is_checked),
+          }))
+        )
+      );
+    }
 
     const adminClient = getAdminClient();
     const access = await verifyProjectAccess(adminClient, id, user);
@@ -527,6 +640,23 @@ projectsRouter.post('/:id/share', async (req: express.Request, res: express.Resp
       return res.status(400).json(successResponse(null, { error: 'Valid email address is required.' }));
     }
 
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existing = await PurePostgresStore.getProject(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
+      if (existing.user_id !== user.id && !isUserAdmin(user)) {
+        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      }
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: "PROJECT_SHARED",
+        resource_type: "projects",
+        resource_id: id,
+        metadata: { sharedWith: email },
+      });
+      return res.json(successResponse({ shared: true, message: `Project shared with ${email}` }));
+    }
+
     const adminClient = getAdminClient();
     const access = await verifyProjectAccess(adminClient, id, user);
     if (!access.project) {
@@ -560,8 +690,9 @@ projectsRouter.delete('/:id', async (req: express.Request, res: express.Response
     if (shouldUsePurePostgresMode(user.id)) {
       const existing = await PurePostgresStore.getProject(id);
       if (!existing) return res.status(404).json(successResponse(null, { error: 'Project not found.' }));
-      if (existing.user_id !== user.id && !isUserAdmin(user)) {
-        return res.status(403).json(successResponse(null, { error: 'Forbidden: You do not have permission to access this project.' }));
+      const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
       }
       await PurePostgresStore.deleteProject(id);
       await PurePostgresStore.appendAuditLog({
@@ -570,6 +701,7 @@ projectsRouter.delete('/:id', async (req: express.Request, res: express.Response
         action: "PROJECT_DELETED",
         resource_type: "projects",
         resource_id: id,
+        metadata: { workspaceId: existing.workspace_id || null },
       });
       return res.json(successResponse({ deleted: true }));
     }

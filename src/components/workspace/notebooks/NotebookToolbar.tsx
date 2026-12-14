@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Terminal,
@@ -17,7 +17,11 @@ import {
   Replace,
   Check,
   Loader2,
-  Sparkles,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  GitBranch,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,10 +35,20 @@ export interface NotebookToolbarProps {
   pyodideStatus?: PyodideRuntimeStatus;
   selectedDatasetName?: string;
   datasetRowCount?: number;
+  datasetColumnCount?: number;
+  showLeftSidebar: boolean;
+  setShowLeftSidebar: (val: boolean | ((prev: boolean) => boolean)) => void;
+  showRightSidebar: boolean;
+  setShowRightSidebar: (val: boolean | ((prev: boolean) => boolean)) => void;
+  showParametersBar: boolean;
+  setShowParametersBar: (val: boolean | ((prev: boolean) => boolean)) => void;
+  parameterCount: number;
+  onRenameActiveNotebook: (newName: string) => void;
   isPresentationMode: boolean;
   setIsPresentationMode: (val: boolean) => void;
   setShowSnippetsDrawer: (val: boolean) => void;
   setShowVariableInspectorModal: (val: boolean) => void;
+  setShowReactiveDAGModal: (val: boolean) => void;
   setCopilotOpen: (val: boolean) => void;
   runAllCells: () => void;
   restartKernel: () => void;
@@ -54,7 +68,7 @@ export interface NotebookToolbarProps {
   handleAutoSave: () => void;
   isAutosaving: boolean;
   lastAutosavedAt: Date | null;
-  handleExport: (format: "ipynb" | "py" | "md" | "html") => void;
+  handleExport: (format: "ipynb" | "py" | "sql" | "md" | "html") => void;
 }
 
 export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
@@ -63,9 +77,19 @@ export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
   pyodideStatus = "ready",
   selectedDatasetName,
   datasetRowCount = 0,
+  datasetColumnCount = 0,
+  showLeftSidebar,
+  setShowLeftSidebar,
+  showRightSidebar,
+  setShowRightSidebar,
+  showParametersBar,
+  setShowParametersBar,
+  parameterCount,
+  onRenameActiveNotebook,
   setIsPresentationMode,
   setShowSnippetsDrawer,
   setShowVariableInspectorModal,
+  setShowReactiveDAGModal,
   setCopilotOpen,
   runAllCells,
   restartKernel,
@@ -90,106 +114,215 @@ export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
   const navigate = useNavigate();
   const errorCount = activeNb.cells.filter((c) => c.output?.type === "error").length;
 
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(activeNb.name);
+
+  useEffect(() => {
+    setDraftTitle(activeNb.name);
+    setEditingTitle(false);
+  }, [activeNb.id, activeNb.name]);
+
+  const commitTitle = () => {
+    const trimmed = draftTitle.trim();
+    if (trimmed && trimmed !== activeNb.name) {
+      onRenameActiveNotebook(trimmed);
+    }
+    setEditingTitle(false);
+  };
+
+  const kernelLabel =
+    kernelStatus === "Busy"
+      ? "Running"
+      : kernelStatus === "Restarting"
+        ? "Restarting"
+        : pyodideStatus === "loading"
+          ? "Loading Python"
+          : pyodideStatus === "error"
+            ? "Python Offline"
+            : "Kernel Ready";
+
+  const kernelColorClass =
+    kernelStatus === "Busy" || kernelStatus === "Restarting"
+      ? "text-amber-300"
+      : pyodideStatus === "loading"
+        ? "text-blue-300"
+        : pyodideStatus === "error"
+          ? "text-rose-400"
+          : "text-emerald-400";
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Studio Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#111114] p-4 rounded-2xl border border-zinc-800/80">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="h-10 w-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
-            <Terminal className="h-5 w-5" />
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 bg-[#111114] px-4 py-3.5 rounded-xl border border-zinc-800/90">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
+            <Terminal className="h-4.5 w-4.5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-base font-bold tracking-tight text-zinc-50 truncate">{activeNb.name}</h1>
-              <span
-                className={`text-[10px] font-mono font-medium px-2 py-0.5 rounded-md border ${
-                  kernelStatus === "Busy" || kernelStatus === "Restarting"
-                    ? "text-amber-300 bg-amber-500/10 border-amber-500/25"
-                    : pyodideStatus === "loading"
-                      ? "text-blue-300 bg-blue-500/10 border-blue-500/25"
-                      : pyodideStatus === "error"
-                        ? "text-rose-300 bg-rose-500/10 border-rose-500/25"
-                        : "text-emerald-300 bg-emerald-500/10 border-emerald-500/25"
-                }`}
-              >
-                {kernelStatus === "Busy"
-                  ? "Running..."
-                  : kernelStatus === "Restarting"
-                    ? "Restarting..."
-                    : pyodideStatus === "loading"
-                      ? "Loading Python..."
-                      : pyodideStatus === "error"
-                        ? "Python Offline"
-                        : "Kernel Ready"}
-              </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {editingTitle ? (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    onBlur={commitTitle}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitTitle();
+                      if (e.key === "Escape") {
+                        setDraftTitle(activeNb.name);
+                        setEditingTitle(false);
+                      }
+                    }}
+                    className="h-7 text-sm font-semibold bg-[#09090b] border-zinc-700 px-2 w-56"
+                    autoFocus
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingTitle(true)}
+                  className="group/title flex items-center gap-1.5 text-left min-w-0"
+                  title="Click to rename notebook"
+                >
+                  <h1 className="text-base font-semibold tracking-tight text-zinc-50 truncate">
+                    {activeNb.name}
+                  </h1>
+                  <Pencil className="h-3 w-3 text-zinc-500 opacity-0 group-hover/title:opacity-100 transition-opacity shrink-0" />
+                </button>
+              )}
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5 truncate tabular-nums">
-              Dataset:{" "}
-              <span className="text-zinc-200 font-medium">
+
+            {/* Quiet unboxed metadata strip */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 mt-0.5 tabular-nums">
+              <span className={`font-medium ${kernelColorClass}`}>{kernelLabel}</span>
+              <span aria-hidden="true" className="text-zinc-600">·</span>
+              <span className="truncate max-w-[220px] text-zinc-200 font-medium">
                 {selectedDatasetName || "No dataset attached"}
               </span>
               {datasetRowCount > 0 && (
-                <span className="text-zinc-500"> • {datasetRowCount.toLocaleString()} rows loaded</span>
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span className="font-mono text-[11px] text-zinc-400">
+                    {datasetRowCount.toLocaleString()} rows × {datasetColumnCount} cols
+                  </span>
+                </>
               )}
-            </p>
+            </div>
           </div>
         </div>
 
-        {/* Primary Controls */}
+        {/* Primary Actions */}
         <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1 mr-0.5">
+            <Button
+              onClick={() => setShowLeftSidebar((prev) => !prev)}
+              variant="outline"
+              size="sm"
+              className={`h-8 px-2 text-xs rounded-lg border whitespace-nowrap shrink-0 ${
+                showLeftSidebar
+                  ? "bg-zinc-800/80 border-zinc-700 text-zinc-100"
+                  : "bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-zinc-100"
+              }`}
+              title={showLeftSidebar ? "Hide Explorer panel" : "Show Explorer panel"}
+            >
+              <PanelLeft className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              onClick={() => setShowRightSidebar((prev) => !prev)}
+              variant="outline"
+              size="sm"
+              className={`h-8 px-2 text-xs rounded-lg border whitespace-nowrap shrink-0 ${
+                showRightSidebar
+                  ? "bg-zinc-800/80 border-zinc-700 text-zinc-100"
+                  : "bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-zinc-100"
+              }`}
+              title={showRightSidebar ? "Hide Inspector panel" : "Show Inspector panel"}
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
           <CollaborativeToolbar roomTitle={activeNb.name} />
+
+          <Button
+            onClick={() => setShowParametersBar((prev) => !prev)}
+            variant="outline"
+            className={`font-medium text-xs h-8 px-2.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 border ${
+              showParametersBar || parameterCount > 0
+                ? "bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20"
+                : "bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 hover:text-zinc-100"
+            }`}
+            title="Notebook Parameters for SQL {{param}} & Python params"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Params</span>
+            {parameterCount > 0 && (
+              <span className="font-mono text-[10px] tabular-nums">({parameterCount})</span>
+            )}
+          </Button>
+
+          <Button
+            onClick={() => setShowReactiveDAGModal(true)}
+            variant="outline"
+            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 hover:text-zinc-100 font-medium text-xs h-8 px-2.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            title="Reactive Cell Lineage & Dependency DAG"
+          >
+            <GitBranch className="h-3.5 w-3.5 text-emerald-400" /> Lineage
+          </Button>
+
+          <Button
+            onClick={() => setShowSnippetsDrawer(true)}
+            variant="outline"
+            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 hover:text-zinc-100 font-medium text-xs h-8 px-2.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            title="Code Recipes"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-amber-400" /> Recipes
+          </Button>
+
+          <Button
+            onClick={() => setShowVariableInspectorModal(true)}
+            variant="outline"
+            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 hover:text-zinc-100 font-medium text-xs h-8 px-2.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            title="Inspect Variables"
+          >
+            <Variable className="h-3.5 w-3.5 text-blue-400" /> Variables
+          </Button>
 
           <Button
             onClick={() => setIsPresentationMode(true)}
             variant="outline"
-            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 font-medium text-xs h-8 px-2.5 rounded-xl flex items-center gap-1.5"
+            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-zinc-300 hover:text-zinc-100 font-medium text-xs h-8 px-2.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
             title="Presentation View"
           >
             <Presentation className="h-3.5 w-3.5" /> Present
           </Button>
 
           <Button
-            onClick={() => setShowSnippetsDrawer(true)}
-            variant="outline"
-            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-amber-300 font-medium text-xs h-8 px-2.5 rounded-xl flex items-center gap-1.5"
-            title="Code Recipes"
-          >
-            <BookOpen className="h-3.5 w-3.5" /> Recipes
-          </Button>
-
-          <Button
-            onClick={() => setShowVariableInspectorModal(true)}
-            variant="outline"
-            className="bg-[#09090b] hover:bg-zinc-800/80 border-zinc-800 text-blue-300 font-medium text-xs h-8 px-2.5 rounded-xl flex items-center gap-1.5"
-            title="Inspect Variables"
-          >
-            <Variable className="h-3.5 w-3.5" /> Variables
-          </Button>
-
-          <Button
             onClick={() => setCopilotOpen(true)}
-            className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-semibold text-xs h-8 px-3 rounded-xl flex items-center gap-1.5"
+            variant="outline"
+            className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200 border-zinc-200 font-semibold text-xs h-8 px-3 rounded-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Bot className="h-3.5 w-3.5" />
-            AI Copilot
+            Copilot
             {errorCount > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.2 text-[10px] bg-rose-600 text-white rounded font-mono tabular-nums">
-                {errorCount}
+              <span className="ml-0.5 text-[11px] text-rose-600 font-mono font-bold tabular-nums">
+                ({errorCount})
               </span>
             )}
           </Button>
 
           <Button
             onClick={runAllCells}
-            className="bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs h-8 px-3 rounded-xl"
+            className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs h-8 px-3 rounded-lg whitespace-nowrap shrink-0"
           >
-            <Play className="h-3.5 w-3.5 mr-1.5" /> Run All
+            <Play className="h-3.5 w-3.5 mr-1.5 fill-current" /> Run All
           </Button>
 
           <Button
             onClick={restartKernel}
             variant="outline"
-            className="bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50 text-xs h-8 px-2.5 rounded-xl"
+            className="bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50 text-xs h-8 px-2.5 rounded-lg whitespace-nowrap shrink-0"
             title="Restart Kernel"
           >
             <RefreshCw className="h-3.5 w-3.5 mr-1" /> Restart
@@ -198,67 +331,64 @@ export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
           <Button
             onClick={clearAllOutputs}
             variant="ghost"
-            className="text-zinc-400 hover:text-zinc-100 text-xs h-8 px-2 rounded-xl"
+            className="text-zinc-400 hover:text-zinc-100 text-xs h-8 px-2 rounded-lg whitespace-nowrap shrink-0"
           >
             Clear
           </Button>
 
           <Button
             onClick={() => navigate("/workspace")}
-            variant="outline"
-            className="bg-[#09090b] hover:bg-zinc-800 border-zinc-800 text-zinc-300 font-medium text-xs h-8 px-2.5 rounded-xl flex items-center gap-1"
+            variant="ghost"
+            className="text-zinc-400 hover:text-zinc-100 text-xs h-8 px-2 rounded-lg flex items-center gap-1 whitespace-nowrap shrink-0"
             title="Back to Workspace"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back
+            <ArrowLeft className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
 
-      {/* Search, Mode, Autosave & Export Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111114] px-3 py-2.5 rounded-xl border border-zinc-800/80">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+      {/* Utility Strip: Filter, Mode, History, Save & Export */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#111114] px-3 py-2 rounded-xl border border-zinc-800/90">
+        <div className="relative flex-1 min-w-[180px] max-w-xs">
+          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
           <Input
-            placeholder="Filter cells by code..."
+            placeholder="Filter cells..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-8 pl-9 text-xs bg-[#09090b] border-zinc-800 rounded-lg"
+            className="h-7 pl-8 text-xs bg-[#09090b] border-zinc-800 rounded-lg"
           />
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {ctrlMChordActive ? (
-            <div className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 flex items-center gap-1.5">
-              <Sparkles className="h-3 w-3 text-amber-400" />
-              <span>Ctrl+M Active</span>
-            </div>
+            <span className="px-2 py-1 text-[11px] font-mono font-medium text-amber-300">
+              Ctrl+M chord active
+            </span>
           ) : notebookMode === "command" ? (
             <button
               onClick={() => {
                 if (activeFocusedCellId) focusCellInDOM(activeFocusedCellId, true);
               }}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#09090b] hover:bg-zinc-800/80 text-zinc-300 border border-zinc-800 flex items-center gap-1.5 transition-colors"
+              className="px-2 py-1 rounded-md text-[11px] font-mono bg-[#09090b] hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition-colors whitespace-nowrap"
               title="Press Enter to edit the focused cell"
             >
-              <span>CMD</span>
-              <span className="text-[10px] font-normal text-zinc-500 hidden xl:inline">[Enter]</span>
+              CMD <span className="text-zinc-500 hidden xl:inline">[Enter]</span>
             </button>
           ) : (
             <button
               onClick={() => setNotebookMode("command")}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition-colors"
+              className="px-2 py-1 rounded-md text-[11px] font-mono bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-colors whitespace-nowrap"
               title="Press Esc to exit to Command Mode"
             >
-              <span>EDIT</span>
-              <span className="text-[10px] font-normal text-zinc-400 hidden xl:inline">[Esc]</span>
+              EDIT <span className="text-zinc-400 hidden xl:inline">[Esc]</span>
             </button>
           )}
 
           <Button
             onClick={() => setShowKeyboardShortcuts(true)}
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1.5 bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
+            className="h-7 px-2 text-xs rounded-md flex items-center gap-1 text-zinc-400 hover:text-zinc-100"
             title="Keyboard Shortcuts (H / ?)"
           >
             <HelpCircle className="h-3.5 w-3.5" />
@@ -267,12 +397,12 @@ export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
 
           <Button
             onClick={() => setShowFindReplace(!showFindReplace)}
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className={`h-8 px-2.5 text-xs rounded-lg flex items-center gap-1.5 ${
+            className={`h-7 px-2 text-xs rounded-md flex items-center gap-1 ${
               showFindReplace
-                ? "bg-zinc-100 text-zinc-950 border-zinc-200"
-                : "bg-[#09090b] border-zinc-800 text-zinc-300 hover:text-zinc-50"
+                ? "bg-zinc-100 text-zinc-950"
+                : "text-zinc-400 hover:text-zinc-100"
             }`}
           >
             <Replace className="h-3.5 w-3.5" />
@@ -281,43 +411,49 @@ export const NotebookToolbar: React.FC<NotebookToolbarProps> = ({
 
           <div className="h-4 w-[1px] bg-zinc-800 mx-0.5" />
 
-          <Button onClick={handleUndo} variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-50" title="Undo">
+          <Button onClick={handleUndo} variant="ghost" size="icon" className="h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-50" title="Undo">
             <Undo2 className="h-3.5 w-3.5" />
           </Button>
-          <Button onClick={handleRedo} variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-50" title="Redo">
+          <Button onClick={handleRedo} variant="ghost" size="icon" className="h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-50" title="Redo">
             <Redo2 className="h-3.5 w-3.5" />
           </Button>
-          <Button onClick={handleAutoSave} variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-zinc-400 hover:text-zinc-50" title="Save (Ctrl+S)">
+          <Button onClick={handleAutoSave} variant="ghost" size="icon" className="h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-50" title="Save (Ctrl+S)">
             <Save className="h-3.5 w-3.5" />
           </Button>
 
-          {/* Save Status */}
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#09090b] border border-zinc-800 text-[10px] font-mono tabular-nums">
+          {/* Quiet Save Indicator */}
+          <div className="flex items-center gap-1 px-1.5 text-[11px] font-mono text-zinc-400 tabular-nums">
             {isAutosaving ? (
               <>
                 <Loader2 className="h-3 w-3 text-amber-400 animate-spin" />
-                <span className="text-amber-300">Saving...</span>
+                <span className="text-amber-300">Saving</span>
               </>
             ) : (
               <>
                 <Check className="h-3 w-3 text-emerald-400" />
-                <span className="text-zinc-300">Saved</span>
-                {lastAutosavedAt && (
-                  <span className="text-zinc-500 hidden sm:inline">
-                    {lastAutosavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                )}
+                <span className="text-zinc-400">
+                  {lastAutosavedAt
+                    ? lastAutosavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                    : "Saved"}
+                </span>
               </>
             )}
           </div>
 
+          <div className="h-4 w-[1px] bg-zinc-800 mx-0.5" />
+
           {/* Export */}
           <div className="flex items-center border border-zinc-800 rounded-lg p-0.5 bg-[#09090b]">
-            <span className="text-[10px] text-zinc-500 px-1.5 font-mono">Export:</span>
-            <button onClick={() => handleExport("ipynb")} className="px-1.5 py-1 text-[10px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold">.ipynb</button>
-            <button onClick={() => handleExport("py")} className="px-1.5 py-1 text-[10px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold">.py</button>
-            <button onClick={() => handleExport("md")} className="px-1.5 py-1 text-[10px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold">.md</button>
-            <button onClick={() => handleExport("html")} className="px-1.5 py-1 text-[10px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-semibold">.html</button>
+            <span className="text-[10px] text-zinc-500 px-1.5 font-mono hidden sm:inline">Export</span>
+            {(["ipynb", "py", "sql", "md", "html"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                onClick={() => handleExport(fmt)}
+                className="px-1.5 py-0.5 text-[11px] text-zinc-400 hover:text-zinc-50 hover:bg-zinc-800 rounded font-medium font-mono"
+              >
+                .{fmt}
+              </button>
+            ))}
           </div>
         </div>
       </div>

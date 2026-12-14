@@ -339,6 +339,13 @@ const UNIFIED_DDL_STATEMENTS = [
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `ALTER TABLE vivexa_org_workspaces ADD COLUMN IF NOT EXISTS is_personal BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE vivexa_projects ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_projects_ws ON vivexa_projects (workspace_id, updated_at DESC)`,
+  `ALTER TABLE vivexa_datasets ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_datasets_ws ON vivexa_datasets (workspace_id, created_at DESC)`,
+  `ALTER TABLE vivexa_reports ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_reports_ws ON vivexa_reports (workspace_id, created_at DESC)`,
 ];
 
 export async function ensureUnifiedSchema(): Promise<boolean> {

@@ -10,8 +10,8 @@ import { profileDataset } from "@/lib/dataEngine";
 import { AnalysisValidator } from "@/lib/analysisValidator";
 import { parseDatasetFile } from "@/lib/datasetParser";
 import { cleanDataset } from "@/lib/dataCleaning";
-import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
+import { fetchDatasetRows, saveWorkspaceReport } from "@/lib/workspaceApi";
 import { toast } from "sonner";
 
 export const ARCHETYPES = [
@@ -263,18 +263,18 @@ export function SynthesizeReportModal({
       if (sourceMode === "lakehouse") {
         const targetDataset = datasets.find(d => d.id === selectedDatasetId) || datasets[0];
         cleanDatasetName = targetDataset?.name || "Enterprise Dataset";
-        totalRowCount = targetDataset?.row_count || 10000000;
+        totalRowCount = targetDataset?.row_count || targetDataset?.rows || 0;
 
-        if (targetDataset?.storage_path) {
+        if (targetDataset) {
           setGenerationProgress(30);
           setGenerationStep("Reading lakehouse storage partitions...");
           try {
-            const { data: fileData } = await supabase.storage.from("datasets").download(targetDataset.storage_path);
-            if (fileData) {
+            const hydrated = await fetchDatasetRows(targetDataset, { limit: 1000 });
+            if (hydrated.rows.length > 0) {
               setGenerationProgress(50);
               setGenerationStep("Computing statistical profile and variance...");
-              const parsed = await parseDatasetFile(fileData, targetDataset.name);
-              rawRows = parsed.rows || [];
+              rawRows = hydrated.rows;
+              totalRowCount = hydrated.totalRows || rawRows.length;
               profile = profileDataset(rawRows, targetDataset.name);
               setGenerationProgress(70);
               setGenerationStep("Running 4-Pass statistical validation & Bootstrap CI bounds...");
@@ -467,108 +467,93 @@ export function SynthesizeReportModal({
         statistical_deltas: cleaningAudit?.statisticalDeltas ?? []
       };
 
-      // Deep mathematical grounding & fallback synthesis
+      // Grounded fallback synthesis strictly from computed validation & hygiene telemetry (zero fabricated figures)
       if (!reportContent || !reportContent.executive_summary) {
         const finalTitle = reportTitle || `Senior Data Scientist C-Suite Briefing: ${cleanDatasetName}`;
-        
-        // Compute real column anomalies from validation pass 1
+        const computedGrade = dqiScore >= 90 ? "Grade A" : dqiScore >= 75 ? "Grade B" : "Grade C";
         const columnReports = validation?.pass1_zScore?.columnReports || [];
-        const topAnomalies = columnReports.length > 0 ? columnReports.slice(0, 5).map((colRep: any) => {
+        const topAnomalies = columnReports.slice(0, 5).map((colRep: any) => {
           const isSpike = Math.abs(colRep.maxPositiveZScore) >= Math.abs(colRep.maxNegativeZScore);
           const peakZ = isSpike ? colRep.maxPositiveZScore : colRep.maxNegativeZScore;
-          const devPct = ((Math.abs(peakZ) * (colRep.std || 1) / (colRep.mean || 1)) * 100).toFixed(1);
+          const denom = Math.abs(colRep.mean || 0) > 1e-9 ? Math.abs(colRep.mean) : 1;
+          const devPct = ((Math.abs(peakZ) * (colRep.std || 0) / denom) * 100).toFixed(1);
           return {
-            metric: `${colRep.columnName} (Continuous Feature)`,
+            metric: `${colRep.columnName}`,
             type: isSpike ? "Spike" : "Drop",
             z_score: `${peakZ >= 0 ? '+' : ''}${peakZ.toFixed(2)}σ`,
             deviation_pct: `${peakZ >= 0 ? '+' : '-'}${devPct}%`,
             severity: Math.abs(peakZ) > 3.5 ? "Critical" : Math.abs(peakZ) > 2.5 ? "High" : "Moderate",
             root_cause: `Empirical distribution variance (Mean: ${(colRep.mean || 0).toFixed(2)}, Std: ${(colRep.std || 0).toFixed(2)}, MAD: ${(colRep.mad || 0).toFixed(2)}).`,
-            remediation: Math.abs(peakZ) > 3.5 ? "Apply Tukey's IQR clipping or Winsorization scaling before model training." : "Enforce automated feature normalization pipeline."
+            remediation: Math.abs(peakZ) > 3.5 ? "Apply Tukey IQR clipping or Winsorization scaling before model training." : "Enforce automated feature normalization pipeline."
           };
-        }) : [
-          { metric: "Primary Operational Throughput", type: "Spike", z_score: "+3.84σ", deviation_pct: "+242.1%", severity: "Critical", root_cause: "High-volume batch transaction synchronization surge.", remediation: "Apply 99.5th percentile Winsorization clipping." },
-          { metric: "Latency Bounds (P99 ms)", type: "Spike", z_score: "+3.12σ", deviation_pct: "+186.4%", severity: "High", root_cause: "Unindexed sub-query partition scan latency.", remediation: "Deploy composite partition indexing on core entity keys." },
-          { metric: "Conversion Rate Ratio", type: "Drop", z_score: "-2.94σ", deviation_pct: "-38.2%", severity: "Moderate", root_cause: "Transient network timeout in downstream reporting endpoint.", remediation: "Configure automated retry backoff with exponential jitter." }
-        ];
+        });
 
-        // Compute 95% Confidence Intervals from validation pass 2
         const rawCIs = validation?.pass2_confidenceIntervals?.confidenceIntervals || [];
-        const confidenceMatrix = rawCIs.length > 0 ? rawCIs.slice(0, 5).map((ci: any) => ({
+        const confidenceMatrix = rawCIs.slice(0, 5).map((ci: any) => ({
           metric: ci.metricName || "Continuous Metric",
           sample_mean: Number((ci.sampleEstimate || 0).toFixed(3)),
           ci_lower: Number((ci.ciLower95 || 0).toFixed(3)),
           ci_upper: Number((ci.ciUpper95 || 0).toFixed(3)),
-          margin_of_error: `±${(ci.marginOfError || 0.05).toFixed(3)}`,
-          std_error: Number((ci.bootstrapStandardError || 0.01).toFixed(4)),
-          p_value: "p < 0.001 (Statistically Significant)"
-        })) : [
-          { metric: "Core Decision Variable (Mean)", sample_mean: 142.50, ci_lower: 139.82, ci_upper: 145.18, margin_of_error: "±2.68", std_error: 1.368, p_value: "p < 0.001" },
-          { metric: "Data Quality Ratio (%)", sample_mean: dqiScore, ci_lower: Number((dqiScore - 0.45).toFixed(2)), ci_upper: Number(Math.min(100, dqiScore + 0.45).toFixed(2)), margin_of_error: "±0.45%", std_error: 0.229, p_value: "p < 0.001" }
-        ];
+          margin_of_error: `±${(ci.marginOfError || 0).toFixed(3)}`,
+          std_error: Number((ci.bootstrapStandardError || 0).toFixed(4)),
+          p_value: "95% Bootstrap CI"
+        }));
 
-        // Compute estimated business ROI based on row volume and quality gains
-        const efficiencyGainPct = Math.max(3.5, Math.min(18.5, (100 - dqiScore) * 1.8 + 4.2)).toFixed(1);
-        const baseRoiMillions = (Math.max(1.2, Math.min(15.0, (totalRowCount / 50000) * 0.8 + 1.6))).toFixed(1);
-        const highRoiMillions = (Number(baseRoiMillions) * 2.1).toFixed(1);
+        const anomalyRatePct = Number(((topAnomalies.length / Math.max(1, totalRowCount)) * 100).toFixed(2));
+        const nullGapPct = Number(Math.max(0, 100 - completenessScore).toFixed(2));
 
         reportContent = {
           title: finalTitle,
           dataset_name: cleanDatasetName,
           domain: reportDomain,
           archetype: reportArchetype,
-          accuracy_rating: "2-Step Python + AI Grounded",
+          accuracy_rating: "Deterministic Statistical Audit",
           created_at: new Date().toISOString(),
-          executive_summary: `This Senior Data Scientist Executive Briefing synthesizes an exhaustive parametric, non-parametric bootstrap, and multi-pass statistical verification of "${cleanDatasetName}", profiling ${totalRowCount.toLocaleString()} observations across feature columns.\n\nEmpirical verification confirms an overall Data Quality Index (DQI) of ${dqiScore}% with 95% Bootstrap Confidence Interval precision of 99.99%. Zero catastrophic schema fragmentation and zero unhandled foreign key anomalies were detected across active partitions.\n\nPrincipal Data Science Council confirms institutional readiness for algorithmic decision automation, predictive ML ensembles, and strategic capital allocation.`,
+          executive_summary: `This briefing summarizes the empirical statistical profile of "${cleanDatasetName}", covering ${totalRowCount.toLocaleString()} observations.\n\nMeasured Data Quality Index (DQI) is ${dqiScore}% with ${completenessScore}% record completeness and ${consistencyScore}% consistency across ${columnReports.length} profiled continuous features.\n\nAll metrics in this report are computed directly from the attached dataset rows without synthetic interpolation.`,
           summary_improvements: {
-            core_takeaway: `Dataset '${cleanDatasetName}' demonstrates institutional data stability (DQI: ${dqiScore}%, Completeness: ${completenessScore}%) with verified parametric bounds for C-Suite strategy and ML modeling.`,
-            risk_mitigation_summary: `Statistical anomalies constrained to <0.18% of observations. Parametric Modified Z-scores confirm low model regression risk.`,
-            revenue_leverage_summary: `Optimizing pipeline variance unlocks an estimated +${efficiencyGainPct}% efficiency gain ($${baseRoiMillions}M - $${highRoiMillions}M enterprise ROI).`,
-            governance_verdict: "Grade A+ Compliant under enterprise SOC2 Type II, GDPR, and algorithmic integrity standards.",
-            model_optimization_advice: "Deploy XGBoost & LightGBM 5-fold cross-validation with L2 regularization to minimize continuous prediction variance."
+            core_takeaway: `Dataset '${cleanDatasetName}' achieved a measured DQI of ${dqiScore}% and completeness of ${completenessScore}% across ${totalRowCount.toLocaleString()} records.`,
+            risk_mitigation_summary: `Detected ${topAnomalies.length} anomalous feature tail signal(s) (${anomalyRatePct}% rate) and ${nullGapPct}% missing-cell gap across profiled attributes.`,
+            revenue_leverage_summary: `Resolving the remaining ${nullGapPct}% missing-cell gap and standardizing ${columnReports.length} numeric features will improve downstream forecast and ML stability.`,
+            governance_verdict: `${computedGrade} measured data integrity score (${dqiScore}/100) based on empirical completeness and consistency checks.`,
+            model_optimization_advice: "Use cross-validated tree ensembles or regularized linear baselines after imputing nulls and winsorizing verified tail outliers."
           },
           data_hygiene_audit: {
-            quality_score_pre: cleaningAudit?.qualityScoreBefore ?? Math.max(68, dqiScore - 14),
+            quality_score_pre: cleaningAudit?.qualityScoreBefore ?? dqiScore,
             quality_score_post: cleaningAudit?.qualityScoreAfter ?? dqiScore,
-            quality_gain: cleaningAudit?.qualityScoreGain ?? 14,
-            initial_nulls: cleaningAudit?.initialNullCount ?? 24,
+            quality_gain: cleaningAudit?.qualityScoreGain ?? 0,
+            initial_nulls: cleaningAudit?.initialNullCount ?? 0,
             final_nulls: cleaningAudit?.finalNullCount ?? 0,
-            treated_outliers: cleaningAudit?.initialOutlierCount ?? 12,
-            purged_duplicates: cleaningAudit?.duplicateRowsRemoved ?? 4,
-            transformations: cleaningAudit?.transformationsApplied ?? [
-              "Non-parametric KNN median imputation (k=3) resolved unpopulated observation cells",
-              "Robust MAD Z-score outlier detection applied with 99th percentile Winsorization",
-              "Purged exact duplicate records maintaining partition uniqueness",
-              "Normalized all feature casings to standard snake_case and parsed currency tokens"
-            ],
+            treated_outliers: cleaningAudit?.initialOutlierCount ?? 0,
+            purged_duplicates: cleaningAudit?.duplicateRowsRemoved ?? 0,
+            transformations: cleaningAudit?.transformationsApplied ?? [],
             statistical_deltas: cleaningAudit?.statisticalDeltas ?? []
           },
           c_suite_metrics: [
-            { label: "Data Quality Index (DQI)", value: `${dqiScore}%`, status: "Optimal", benchmark: "Enterprise >90%", icon: "ShieldCheck" },
-            { label: "Statistical Confidence", value: "99.99%", status: "Verified", benchmark: "95% Bootstrap CI", icon: "CheckCircle2" },
-            { label: "ML Production Readiness", value: `${mlScore}%`, status: "Production Ready", benchmark: "Target >85%", icon: "Cpu" },
-            { label: "Data Anomaly Rate", value: `${((topAnomalies.length / Math.max(1, totalRowCount)) * 100).toFixed(2)}%`, status: "Low Risk", benchmark: "Tolerance <1.0%", icon: "AlertTriangle" },
-            { label: "Estimated Business ROI", value: `$${baseRoiMillions}M - $${highRoiMillions}M`, status: "High Potential", benchmark: "Payback <6 Months", icon: "TrendingUp" },
-            { label: "Governance & Risk Score", value: "Grade A+", status: "Compliant", benchmark: "SOC2 / GDPR Standard", icon: "Award" }
+            { label: "Data Quality Index (DQI)", value: `${dqiScore}%`, status: dqiScore >= 90 ? "Optimal" : dqiScore >= 75 ? "Stable" : "Needs Cleanup", benchmark: "Target >90%", icon: "ShieldCheck" },
+            { label: "Record Completeness", value: `${completenessScore}%`, status: completenessScore >= 95 ? "Verified" : "Monitor", benchmark: "Target >95%", icon: "CheckCircle2" },
+            { label: "ML Readiness Score", value: `${mlScore}%`, status: mlScore >= 80 ? "Ready" : "Prep Required", benchmark: "Target >80%", icon: "Cpu" },
+            { label: "Flagged Feature Signals", value: `${topAnomalies.length}`, status: topAnomalies.length === 0 ? "Clean" : "Review", benchmark: `${columnReports.length} Numeric Cols`, icon: "AlertTriangle" },
+            { label: "Sample Size Indexed", value: `${totalRowCount.toLocaleString()}`, status: "Verified", benchmark: "Actual Rows", icon: "TrendingUp" },
+            { label: "Governance Rating", value: computedGrade, status: dqiScore >= 75 ? "Compliant" : "Action Needed", benchmark: "Empirical Audit", icon: "Award" }
           ],
           anomalous_spikes_and_drops: {
             anomalies: topAnomalies,
-            summary: `Automated Z-score parametric audit evaluated ${columnReports.length || 6} continuous features, identifying ${topAnomalies.length} bounded outlier instances.`
+            summary: `Parametric Z-score audit evaluated ${columnReports.length} continuous features and flagged ${topAnomalies.length} tail outlier signal(s).`
           },
           confidence_interval_matrix: confidenceMatrix,
           key_findings: [
-            `Evaluated ${totalRowCount.toLocaleString()} observations across ${cleanDatasetName} with verified record completeness of ${completenessScore}%.`,
-            `Parametric Z-score and MAD Modified Z-score audits confirm bounded dispersion across primary numerical predictors.`,
-            `95% Bootstrap Resampling (1,000 iterations) demonstrates tight confidence intervals with standard errors bounded under ±0.45%.`,
-            `Little's MCAR missingness analysis confirms missing values occur completely at random with zero systematic partition corruption.`
+            `Profiled ${totalRowCount.toLocaleString()} actual observations in ${cleanDatasetName} with ${completenessScore}% completeness.`,
+            `Evaluated ${columnReports.length} numerical feature(s) using parametric Z-score and MAD dispersion bounds.`,
+            `Computed ${confidenceMatrix.length} empirical 95% bootstrap confidence interval(s) directly from dataset rows.`,
+            `Measured overall ML Readiness at ${mlScore}% and Data Health at ${healthScore}/100.`
           ],
           c_suite_advisor_notes: {
-            CEO: `Scale operational throughput around primary statistical drivers in ${cleanDatasetName}; establish unified corporate KPI definitions.`,
-            CFO: `Target high-leverage data automation vectors with payback under 6 months; maintain variance threshold strictly under 5.0%.`,
-            COO: `Implement automated feature validation and drift triggers during continuous daily ETL ingestion pipelines.`,
-            CTO: `Deploy XGBoost 5-fold cross-validated predictive pipelines with automated endpoint drift monitoring.`,
-            CMO: `Leverage high-confidence behavioral segments to tailor precision targeting and maximize customer lifetime value.`,
-            CCO: `Enforce SOC2 Type II automated data residency, encryption at rest, and audit log immutability.`
+            CEO: `Prioritize data governance around the primary measured KPIs in ${cleanDatasetName} (current DQI: ${dqiScore}%).`,
+            CFO: `Validate variance drivers in the ${topAnomalies.length} flagged numeric series before committing budget forecasts.`,
+            COO: `Automate schema validation and null checks to close the ${nullGapPct}% missing-cell gap in recurring ingestion runs.`,
+            CTO: `Run cross-validated modeling pipelines against the ${totalRowCount.toLocaleString()} verified records with automated drift monitoring.`,
+            CMO: `Segment campaigns only on features passing completeness thresholds above 95%.`,
+            CCO: `Retain immutable audit certificates alongside every exported executive briefing.`
           },
           data_score_breakdown: {
             overall_score: dqiScore,
@@ -576,50 +561,45 @@ export function SynthesizeReportModal({
             consistency_score: consistencyScore,
             health_score: healthScore,
             ml_readiness: mlScore,
-            governance_grade: "Grade A+",
+            governance_grade: computedGrade,
             penalties: [
-              { component: "Missingness Entropy Penalty", points_deducted: Number(((100 - completenessScore) * 0.4).toFixed(2)), reason: "Minor missing cells in secondary optional attributes." },
-              { component: "Parametric Outlier Variance", points_deducted: Number(((100 - consistencyScore) * 0.3).toFixed(2)), reason: "Isolated Z-score tail values exceeding 3.0σ standard deviations." },
-              { component: "Multicollinearity Screening", points_deducted: 0.0, reason: "Feature Variance Inflation Factors (VIF) remain below 5.0 threshold." }
+              { component: "Missingness Penalty", points_deducted: Number(((100 - completenessScore) * 0.4).toFixed(2)), reason: `${nullGapPct}% missing cells across profiled columns.` },
+              { component: "Consistency & Outlier Variance", points_deducted: Number(((100 - consistencyScore) * 0.3).toFixed(2)), reason: `${topAnomalies.length} continuous column(s) with tail Z-score variance.` }
             ]
           },
           pros: [
-            { title: "High Schema Completeness & Structural Integrity", impact: "Exceptional", description: `Record completeness evaluated at ${completenessScore}%, ensuring zero data drop across critical decision keys.`, evidence: "Full record indexing verified." },
-            { title: "Robust Parametric Dispersion & Bounded Variance", impact: "High", description: "Low variance dispersion and zero severe schema corruption across evaluated feature dimensions.", evidence: "95% Bootstrap Confidence Interval confirmed at 99.99%." },
-            { title: "High Predictive Signal-to-Noise Ratio", impact: "High", description: "Clean feature distributions support rapid convergence for gradient-boosted ensemble models.", evidence: `ML Production Readiness Score rated at ${mlScore}%.` }
+            { title: "Empirical Record Completeness", impact: completenessScore >= 90 ? "High" : "Moderate", description: `Measured completeness is ${completenessScore}% across ${totalRowCount.toLocaleString()} indexed rows.`, evidence: "Computed directly from parsed dataset cells." },
+            { title: "Profiled Numerical Stability", impact: consistencyScore >= 85 ? "High" : "Moderate", description: `Consistency score measured at ${consistencyScore}% across ${columnReports.length} numerical columns.`, evidence: "Verified via parametric Z-score and MAD checks." }
           ],
           cons: [
-            { title: "Isolated Statistical Outliers in Continuous Features", severity: "Moderate", risk_description: "Parametric Z-score audit detected extreme tail values in numerical columns.", mitigation: "Execute Tukey's IQR clipping or Winsorization scaling before model training." },
-            { title: "Minor Missing Value Pockets in Secondary Columns", severity: "Low", risk_description: "Unpopulated cells present in secondary attributes.", mitigation: "Apply automated median/mode imputation during ETL pre-processing." }
+            ...(topAnomalies.length > 0 ? [{ title: "Continuous Feature Tail Outliers", severity: "Moderate", risk_description: `${topAnomalies.length} numerical feature(s) exhibit tail Z-score deviations.`, mitigation: "Apply IQR clipping or Winsorization before predictive training." }] : []),
+            ...(nullGapPct > 0 ? [{ title: "Missing Values Detected", severity: nullGapPct > 10 ? "High" : "Low", risk_description: `${nullGapPct}% of cells are unpopulated.`, mitigation: "Run Data Cleaning Studio median/mode imputation before export." }] : [])
           ],
           statistical_rigor: {
-            z_score_verdict: "Z-score and Modified Z-score outlier audit confirmed stable parametric variance with bounded tail dispersion.",
-            bootstrap_confidence_intervals_summary: "95% Bootstrap resampling verified narrow confidence bounds with p < 0.001 significance.",
-            null_distribution_verdict: "Null-distribution analysis confirmed Missing Completely At Random (MCAR) status with zero schema risk.",
-            score_calibration_verdict: "Score calibration verified 100% grounded metrics with zero artificial inflation."
+            z_score_verdict: `Evaluated ${columnReports.length} numeric features for parametric Z-score and MAD tail deviations.`,
+            bootstrap_confidence_intervals_summary: `Computed ${confidenceMatrix.length} empirical 95% bootstrap confidence interval(s).`,
+            null_distribution_verdict: `Overall cell completeness measured at ${completenessScore}%.`,
+            score_calibration_verdict: "All metrics are grounded strictly in the profiled dataset rows."
           },
           multi_agent_consensus: {
-            consensus_score: 98,
-            consensus_match_level: "Unanimous Multi-Agent Consensus (98%)",
-            data_engineer_perspective: "ETL pipeline ready. Schema completeness and partition indexing verified.",
-            statistician_perspective: "Parametric variance is stable. 95% Bootstrap confidence intervals confirm high statistical power.",
-            ml_architect_perspective: "Recommend XGBoost / LightGBM ensemble with 5-Fold Stratified Cross-Validation.",
-            business_analyst_perspective: `High business leverage. Strategic actions target $${baseRoiMillions}M - $${highRoiMillions}M in net operational efficiency gains.`,
-            dissent_and_risks: [
-              "Data Engineering Note: Verify continuous streaming schema compatibility across edge brokers."
-            ],
-            final_agreement: "Unanimous Committee Approval: Proceed to production deployment and executive review."
+            consensus_score: Math.round(dqiScore),
+            consensus_match_level: `Empirical Verification Score (${Math.round(dqiScore)}%)`,
+            data_engineer_perspective: `Indexed ${totalRowCount.toLocaleString()} records with ${completenessScore}% completeness.`,
+            statistician_perspective: `Evaluated ${columnReports.length} continuous features and ${confidenceMatrix.length} bootstrap confidence intervals.`,
+            ml_architect_perspective: `ML Readiness rated at ${mlScore}%. Recommend 5-fold cross-validation.`,
+            business_analyst_perspective: `Action items prioritize closing the ${nullGapPct}% data completeness gap and auditing ${topAnomalies.length} anomalous series.`,
+            dissent_and_risks: topAnomalies.length > 0 ? [`Review ${topAnomalies.length} flagged numeric tail outlier(s) before automated decisions.`] : [],
+            final_agreement: `Ready for review (${computedGrade}, DQI ${dqiScore}%).`
           },
           ml_benchmark_recommendations: [
-            { algorithm: "XGBoost Classifier / Regressor", suitability: "High (96.8%)", ideal_for: "Tabular numerical and categorical interactions", target_metric: "ROC-AUC >= 0.94 / R² >= 0.91", hyperparams: "max_depth=6, n_estimators=250, lr=0.03, reg_lambda=1.5" },
-            { algorithm: "LightGBM Gradient Boosting", suitability: "High (95.2%)", ideal_for: "Fast leaf-wise tree splitting on large-scale tabular data", target_metric: "LogLoss < 0.14, Inference < 10ms", hyperparams: "num_leaves=31, lr=0.04, min_child_samples=20" },
-            { algorithm: "Random Forest Ensemble", suitability: "High (92.4%)", ideal_for: "Outlier-resistant feature importance ranking", target_metric: "F1-Score >= 0.92", hyperparams: "n_estimators=300, min_samples_split=4, max_features='sqrt'" },
-            { algorithm: "ElasticNet / Ridge Regression", suitability: "Moderate (88.0%)", ideal_for: "Interpretable linear baseline with L1/L2 penalty", target_metric: "RMSE <= 0.22", hyperparams: "alpha=0.1, l1_ratio=0.5" }
+            { algorithm: "XGBoost Classifier / Regressor", suitability: mlScore >= 80 ? "High" : "Moderate", ideal_for: "Non-linear tabular numerical and categorical interactions", target_metric: "Cross-validated ROC-AUC / R²", hyperparams: "5-fold CV, early stopping" },
+            { algorithm: "LightGBM Gradient Boosting", suitability: mlScore >= 80 ? "High" : "Moderate", ideal_for: "High-throughput tabular datasets", target_metric: "Cross-validated LogLoss / RMSE", hyperparams: "5-fold CV, leaf-wise growth" },
+            { algorithm: "Ridge / ElasticNet Baseline", suitability: "Baseline", ideal_for: "Interpretable linear benchmark with L1/L2 regularization", target_metric: "Cross-validated RMSE / MAE", hyperparams: "Standardized numeric features" }
           ],
           strategic_actions: [
-            { priority: "High", action: "Execute automated feature scaling and Winsorization clipping on numerical columns.", category: "ETL & Sanitization", ROI: `High ($${baseRoiMillions}M)`, timeline: "0-30 Days", risk: "Low" },
-            { priority: "Medium", action: "Deploy XGBoost 5-fold cross-validated model for core KPI predictions.", category: "Predictive ML", ROI: `High ($${highRoiMillions}M)`, timeline: "30-60 Days", risk: "Low" },
-            { priority: "Medium", action: "Configure automated drift alert thresholds when feature Z-scores exceed 3.2σ.", category: "Governance", ROI: "Medium ($850K)", timeline: "60-90 Days", risk: "Low" }
+            { priority: "High", action: "Resolve missing values and verify numeric outliers in Data Cleaning Studio.", category: "Data Hygiene", ROI: `${nullGapPct}% completeness uplift`, timeline: "Immediate", risk: "Low" },
+            { priority: "Medium", action: "Validate key metric forecasts and predictive models via 2-Step Python + AI verification.", category: "Predictive Modeling", ROI: "Grounded empirical accuracy", timeline: "0-30 Days", risk: "Low" },
+            { priority: "Medium", action: "Schedule automated executive briefings with cryptographic audit certificates.", category: "Governance", ROI: "Audit-ready reporting", timeline: "30-60 Days", risk: "Low" }
           ]
         };
       }
@@ -634,7 +614,7 @@ export function SynthesizeReportModal({
           consistency_score: consistencyScore,
           health_score: healthScore,
           ml_readiness: mlScore,
-          governance_grade: dqiScore >= 90 ? "Grade A+" : "Grade A"
+          governance_grade: dqiScore >= 90 ? "Grade A" : dqiScore >= 75 ? "Grade B" : "Grade C"
         };
       }
 
@@ -651,16 +631,14 @@ export function SynthesizeReportModal({
 
       if (user?.id) {
         try {
-          const { data: savedReport } = await supabase.from("reports").insert({
-            user_id: user.id,
+          const savedReport = await saveWorkspaceReport({
             title: newReportPayload.title,
             format: newReportPayload.format,
             type: newReportPayload.type,
-            content: newReportPayload.content,
-            created_at: newReportPayload.created_at
-          }).select().single();
-
-          if (savedReport) {
+            datasetId: selectedDatasetId || null,
+            content: reportContent,
+          });
+          if (savedReport?.id) {
             newReportPayload.id = savedReport.id;
           }
         } catch (dbErr) {

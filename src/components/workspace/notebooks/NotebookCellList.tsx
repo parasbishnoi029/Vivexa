@@ -1,5 +1,5 @@
 import React from "react";
-import { Terminal, Plus, Sparkles } from "lucide-react";
+import { Terminal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Cell } from "@/stores/workspaceStore";
 import { NotebookCodeCell } from "./NotebookCodeCell";
@@ -9,7 +9,15 @@ export interface NotebookCellListProps {
   filteredCells: Cell[];
   notebookMode: "command" | "edit";
   activeFocusedCellId: string | null;
-  cellExecutionMeta: Record<string, { durationMs: number; timestamp: string }>;
+  cellExecutionMeta: Record<
+    string,
+    {
+      durationMs: number;
+      timestamp: string;
+      executionCount?: number;
+      lastExecutedCode?: string;
+    }
+  >;
   activeLocks: Record<string, string>;
   collaborators: any[];
   currentUserId?: string;
@@ -17,6 +25,8 @@ export interface NotebookCellListProps {
   setCellRuntimes: React.Dispatch<React.SetStateAction<Record<string, "wasm" | "microvm">>>;
   insertCellAt: (index: number, type: "python" | "sql" | "markdown") => void;
   executeCell: (cellId: string) => void;
+  explainSqlCellById: (cellId: string) => void;
+  analyzeSqlResultInPython: (afterCellId: string) => void;
   runAndAdvanceCell: (cellId: string) => void;
   runInPlaceCell: (cellId: string) => void;
   runAndInsertBelow: (cellId: string) => void;
@@ -54,6 +64,8 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
   setCellRuntimes,
   insertCellAt,
   executeCell,
+  explainSqlCellById,
+  analyzeSqlResultInPython,
   runAndAdvanceCell,
   runInPlaceCell,
   runAndInsertBelow,
@@ -80,13 +92,13 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
 }) => {
   if (filteredCells.length === 0) {
     return (
-      <div className="p-8 text-center bg-[#111114] border border-zinc-800 rounded-2xl">
-        <Terminal className="h-8 w-8 text-zinc-600 mx-auto mb-2" />
-        <h3 className="text-sm font-bold text-zinc-300">No matching cells</h3>
-        <p className="text-xs text-zinc-500 mb-4">Create a cell below or clear your search query.</p>
-        <div className="flex justify-center gap-2">
+      <div className="p-8 text-center bg-[#111114] border border-zinc-800 rounded-xl">
+        <Terminal className="h-7 w-7 text-zinc-600 mx-auto mb-2" />
+        <h3 className="text-sm font-semibold text-zinc-200">No matching cells</h3>
+        <p className="text-xs text-zinc-500 mt-1 mb-4">Add a new cell below or clear your cell filter.</p>
+        <div className="flex justify-center gap-2 flex-wrap">
           <Button onClick={() => addCell("python")} size="sm" className="bg-blue-600 hover:bg-blue-500 text-xs">
-            + Code Cell
+            + Python Cell
           </Button>
           <Button onClick={() => addCell("sql")} size="sm" className="bg-amber-600 hover:bg-amber-500 text-xs">
             + SQL Cell
@@ -100,7 +112,7 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {filteredCells.map((cell, idx) => {
         const execMeta = cellExecutionMeta[cell.id];
         const lockingUserId = activeLocks[cell.id];
@@ -111,30 +123,30 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
 
         return (
           <React.Fragment key={cell.id}>
-            {/* Floating In-Between Add Cell Divider */}
-            <div className="group/divider relative py-1.5 flex items-center justify-center opacity-0 hover:opacity-100 transition-all duration-200">
+            {/* Subtle In-Between Insert Divider */}
+            <div className="group/divider relative py-1 flex items-center justify-center opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-zinc-800/60 group-hover/divider:border-zinc-700 transition-colors"></div>
+                <div className="w-full border-t border-zinc-800/80" />
               </div>
-              <div className="relative z-10 flex items-center gap-1.5 bg-[#111114] px-3 py-1 rounded-full border border-zinc-800 shadow-xl text-[10px] scale-95 group-hover/divider:scale-100 transition-all backdrop-blur-md">
-                <span className="text-zinc-400 font-mono pr-0.5">+ Insert:</span>
+              <div className="relative z-10 flex items-center gap-1 bg-[#111114] px-2.5 py-0.5 rounded-lg border border-zinc-800 text-[11px]">
+                <span className="text-zinc-500 pr-1">Insert</span>
                 <button
                   onClick={() => insertCellAt(idx, "python")}
-                  className="px-2 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 border border-blue-500/20 font-mono font-medium transition-all"
+                  className="px-2 py-0.5 rounded-md text-blue-300 hover:bg-blue-500/15 font-medium transition-colors"
                 >
-                  Code
+                  + Python
                 </button>
                 <button
                   onClick={() => insertCellAt(idx, "sql")}
-                  className="px-2 py-0.5 rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 font-mono font-medium transition-all"
+                  className="px-2 py-0.5 rounded-md text-amber-300 hover:bg-amber-500/15 font-medium transition-colors"
                 >
-                  SQL
+                  + SQL
                 </button>
                 <button
                   onClick={() => insertCellAt(idx, "markdown")}
-                  className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 font-mono font-medium transition-all"
+                  className="px-2 py-0.5 rounded-md text-emerald-300 hover:bg-emerald-500/15 font-medium transition-colors"
                 >
-                  Markdown
+                  + Markdown
                 </button>
               </div>
             </div>
@@ -184,12 +196,16 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
                     ? {
                         durationMs: execMeta.durationMs,
                         timestamp: execMeta.timestamp,
+                        executionCount: execMeta.executionCount,
+                        lastExecutedCode: execMeta.lastExecutedCode,
                       }
                     : undefined
                 }
                 runtime={cellRuntimes[cell.id] || "wasm"}
                 onRuntimeChange={(rt) => setCellRuntimes((prev) => ({ ...prev, [cell.id]: rt }))}
                 onExecute={() => executeCell(cell.id)}
+                onExplainSql={cell.type === "sql" ? () => explainSqlCellById(cell.id) : undefined}
+                onAnalyzeInPython={cell.type === "sql" ? () => analyzeSqlResultInPython(cell.id) : undefined}
                 onRunAndAdvance={() => runAndAdvanceCell(cell.id)}
                 onRunInPlace={() => runInPlaceCell(cell.id)}
                 onRunAndInsertBelow={() => runAndInsertBelow(cell.id)}
@@ -235,25 +251,25 @@ export const NotebookCellList: React.FC<NotebookCellListProps> = ({
       })}
 
       {/* Bottom Add Cell Action Bar */}
-      <div className="flex items-center justify-center gap-3 p-4 bg-[#111114] border border-zinc-800/80 rounded-2xl">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 p-3.5 bg-[#111114] border border-zinc-800/90 rounded-xl">
         <Button
           onClick={() => addCell("python")}
           size="sm"
-          className="bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs h-8 rounded-xl flex items-center gap-1.5"
+          className="bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs h-8 px-3 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
         >
-          <Plus className="h-3.5 w-3.5" /> Python Code Cell
+          <Plus className="h-3.5 w-3.5" /> Python Cell
         </Button>
         <Button
           onClick={() => addCell("sql")}
           size="sm"
-          className="bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs h-8 rounded-xl flex items-center gap-1.5"
+          className="bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs h-8 px-3 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
         >
-          <Plus className="h-3.5 w-3.5" /> SQL Query Cell
+          <Plus className="h-3.5 w-3.5" /> SQL Cell
         </Button>
         <Button
           onClick={() => addCell("markdown")}
           size="sm"
-          className="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs h-8 rounded-xl flex items-center gap-1.5"
+          className="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs h-8 px-3 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
         >
           <Plus className="h-3.5 w-3.5" /> Markdown Cell
         </Button>

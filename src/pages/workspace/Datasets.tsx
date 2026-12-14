@@ -13,14 +13,20 @@ import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { ShareDialog } from "@/components/ShareDialog";
-import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { syncUserAndWorkspace } from "@/lib/syncUser";
 import { parseDatasetFile } from "@/lib/datasetParser";
 import { createNotification } from "@/lib/notifications";
 import { profileDataset } from "@/lib/dataEngine";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  fetchWorkspaceDatasets,
+  fetchWorkspaceProjects,
+  fetchDatasetRows,
+  updateWorkspaceDataset,
+  deleteWorkspaceDataset,
+  getAuthHeaders,
+} from "@/lib/workspaceApi";
 import DataCleaningStudio from "@/components/workspace/DataCleaningStudio";
 import { VisualDimensionRelationshipBuilder } from "@/components/workspace/VisualDimensionRelationshipBuilder";
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
@@ -137,40 +143,25 @@ export default function Datasets() {
   const [selectedStudioDatasetId, setSelectedStudioDatasetId] = useState<string>("");
   const [studioRows, setStudioRows] = useState<Record<string, any>[]>([]);
   const [isStudioLoading, setIsStudioLoading] = useState(false);
+  const [pendingDeleteDataset, setPendingDeleteDataset] = useState<{ id: string; name: string } | null>(null);
 
   const loadDatasetIntoStudio = async (dataset: any) => {
     if (!dataset) return;
     setSelectedStudioDatasetId(dataset.id);
     setIsStudioLoading(true);
     try {
-      if (dataset.storage_path) {
-        const { data: fileBlob, error } = await supabase.storage.from('datasets').download(dataset.storage_path);
-        if (!error && fileBlob) {
-          const parsed = await parseDatasetFile(fileBlob as File, dataset.name);
-          if (parsed.rows && parsed.rows.length > 0) {
-            setStudioRows(parsed.rows);
-            toast.success(`Loaded ${parsed.rows.length} records from '${dataset.name}' into Data Studio.`);
-            setIsStudioLoading(false);
-            return;
-          }
-        }
+      const hydrated = await fetchDatasetRows(dataset, { limit: 1000 });
+      if (hydrated.rows.length > 0) {
+        setStudioRows(hydrated.rows);
+        toast.success(`Loaded ${hydrated.rows.length.toLocaleString()} records from '${dataset.name}' into Data Studio.`);
+      } else {
+        setStudioRows([]);
+        toast.warning(`No stored rows were found for '${dataset.name}'. Re-upload the source file to inspect and clean rows.`);
       }
-      
-      // Fallback: Generate structured dataset rows if direct file read is unavailable
-      const rowCount = dataset.rows || dataset.metadata?.row_count || 100;
-      const sampleRows = Array.from({ length: Math.min(rowCount, 150) }, (_, idx) => ({
-        id: idx + 1,
-        customer_id: `CUST-${1000 + idx}`,
-        transaction_amount: Number((Math.random() * 500 + 10).toFixed(2)),
-        region: idx % 3 === 0 ? "North" : idx % 3 === 1 ? "South" : "East",
-        status: idx % 7 === 0 ? "" : idx % 5 === 0 ? "Pending" : "Completed",
-        created_at: new Date(Date.now() - idx * 86400000).toISOString().split('T')[0]
-      }));
-      setStudioRows(sampleRows);
-      toast.success(`Ingested '${dataset.name}' into Data Studio for live cleaning.`);
     } catch (err: any) {
       console.error("Studio ingestion error:", err);
-      toast.error("Failed to parse storage object. Loaded workspace baseline into Studio.");
+      setStudioRows([]);
+      toast.error(err.message || `Failed to load rows for '${dataset.name}'.`);
     } finally {
       setIsStudioLoading(false);
     }
@@ -192,21 +183,18 @@ export default function Datasets() {
 
   const runSimulationCleanse = async () => {
     if (!selectedSimDataset) {
-      toast.error("Please select a target dataset to simulate.");
+      toast.error("Please select a target dataset to cleanse.");
       return;
     }
     
     setIsSimulatingClean(true);
     
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const bearerToken = session?.access_token || "";
-
       const response = await fetch(`/api/v1/datasets/${selectedSimDataset}/cleanse`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": bearerToken ? `Bearer ${bearerToken}` : "",
+          ...getAuthHeaders(),
         },
         body: JSON.stringify({ strategy: cleanStrategy }),
       });
@@ -232,27 +220,19 @@ export default function Datasets() {
     setIsShareDialogOpen(true);
   };
 
-  const deleteDataset = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to permanently delete dataset "${name}"? This will also remove associated storage files.`)) return;
-    
+  const deleteDataset = (id: string, name: string) => {
+    setPendingDeleteDataset({ id, name });
+  };
+
+  const confirmDeleteDataset = async () => {
+    if (!pendingDeleteDataset) return;
+    const { id, name } = pendingDeleteDataset;
+    setPendingDeleteDataset(null);
     const toastId = toast.loading("Deleting dataset and purging storage objects...");
-    
     try {
-      // 1. Get storage path
-      const { data: ds } = await supabase.from('datasets').select('storage_path').eq('id', id).single();
-      
-      // 2. Delete from database
-      const { error: dbError } = await supabase.from('datasets').delete().eq('id', id);
-      if (dbError) throw dbError;
-      
-      // 3. Delete from storage if path exists
-      if (ds?.storage_path) {
-        await supabase.storage.from('datasets').remove([ds.storage_path]);
-      }
-      
+      await deleteWorkspaceDataset(id);
       toast.success(`Dataset "${name}" deleted successfully.`, { id: toastId });
       queryClient.invalidateQueries({ queryKey: ['datasets'] });
-      
       createNotification({
         title: "Dataset Deleted",
         message: `Dataset "${name}" was permanently removed from the workspace.`,
@@ -268,15 +248,8 @@ export default function Datasets() {
   const archiveDataset = async (id: string, name: string, isArchived: boolean) => {
     const action = isArchived ? "Restoring" : "Archiving";
     const toastId = toast.loading(`${action} dataset "${name}"...`);
-    
     try {
-      const { error } = await supabase
-        .from('datasets')
-        .update({ is_archived: !isArchived })
-        .eq('id', id);
-
-      if (error) throw error;
-      
+      await updateWorkspaceDataset(id, { status: isArchived ? "ready" : "archived" });
       toast.success(`Dataset "${name}" ${isArchived ? "restored" : "archived"} successfully.`, { id: toastId });
       queryClient.invalidateQueries({ queryKey: ['datasets'] });
     } catch (err: any) {
@@ -289,175 +262,60 @@ export default function Datasets() {
     queryFn: async () => {
       const activeUser = useAuthStore.getState().user;
       if (!activeUser) return [];
-      
-      let query = supabase.from('datasets').select('*');
-      
-      if (selectedWorkspaceId && selectedWorkspaceId !== "all") {
-        const { data: workspaceProjects } = await supabase
-          .from('projects')
-          .select('id')
-          .eq('workspace_id', selectedWorkspaceId);
-          
-        const projectIds = workspaceProjects?.map(p => p.id) || [];
-        if (projectIds.length > 0) {
-          query = query.or(`project_id.in.(${projectIds.join(',')}),and(user_id.eq.${activeUser.id},project_id.is.null)`);
-        } else {
-          query = query.eq('user_id', activeUser.id).is('project_id', null);
-        }
-      } else {
-        query = query.eq('user_id', activeUser.id);
-      }
-      
-      const { data, error } = await query.order('created_at', { ascending: false });
-      if (error) {
+      try {
+        const list = await fetchWorkspaceDatasets();
+        return list.map((ds: any) => ({
+          ...ds,
+          is_archived: ds.is_archived ?? ds.status === "archived",
+        }));
+      } catch {
         return [];
       }
-      return data || [];
     }
   });
 
   const { data: projectsData } = useQuery({
     queryKey: ['projects', selectedWorkspaceId],
     queryFn: async () => {
-      let query = supabase.from('projects').select('id, name');
-      if (selectedWorkspaceId && selectedWorkspaceId !== "all") {
-        query = query.eq('workspace_id', selectedWorkspaceId);
+      try {
+        const list = await fetchWorkspaceProjects();
+        return list.map((p: any) => ({ id: p.id, name: p.name }));
+      } catch {
+        return [];
       }
-      const { data, error } = await query.order('name');
-      if (error) return [];
-      return data || [];
     }
   });
   const [selectedProjectId, setSelectedProjectId] = useState<string | "">("");
 
   const uploadMutation = useMutation({
     mutationFn: async ({ file, projectId }: { file: File, projectId?: string }) => {
-      const { data: authUserData } = await supabase.auth.getUser();
-      const activeUser = authUserData?.user || useAuthStore.getState().user;
+      const activeUser = useAuthStore.getState().user;
       if (!activeUser || !activeUser.id) throw new Error("Not authenticated");
 
-      await syncUserAndWorkspace(activeUser);
-
-      // Ensure public.users table contains auth.uid()
-      const { data: existingUserRecords } = await supabase.from('users').select('id').eq('id', activeUser.id).limit(1);
-      if (!existingUserRecords || existingUserRecords.length === 0) {
-        const { error: ensureUserErr } = await supabase.from('users').upsert({
-          id: activeUser.id,
-          email: activeUser.email || '',
-          role: 'user',
-          plan: 'free',
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (ensureUserErr) {
-          console.warn("User upsert before dataset insert note:", ensureUserErr.message);
-        }
-      }
-
-      console.log("[DATASET UPLOAD AUDIT] Authenticated auth.uid():", activeUser.id);
-
-      let rowCount = 0;
-      let colCount = 0;
-      let profileResult = null;
-      
+      // Validate file locally first so immediate parse errors surface clearly
       try {
         const parsed = await parseDatasetFile(file, file.name);
-        rowCount = parsed.rowCount;
-        colCount = parsed.colCount;
-        profileResult = profileDataset(parsed.rows, file.name, { fileSize: file.size });
-        console.log(`[DATASET UPLOAD AUDIT] Successfully profiled ${file.name}: ${rowCount} rows, ${colCount} cols`);
+        profileDataset(parsed.rows, file.name, { fileSize: file.size });
       } catch (parseErr: any) {
-        console.error("[DATASET UPLOAD AUDIT] Parsing error:", parseErr);
         throw new Error(`Dataset Parsing & Profiling Failed: ${parseErr.message || String(parseErr)}`);
       }
 
-      // 1. Upload to Storage
-      const { data: buckets } = await supabase.storage.listBuckets();
-      if (!buckets?.find(b => b.name === 'datasets')) {
-        await supabase.storage.createBucket('datasets', {
-          public: false,
-          fileSizeLimit: 104857600
-        });
-      }
-      const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from('datasets')
-        .upload(`${activeUser.id}/${fileName}`, file, {
-          cacheControl: '3600',
-          upsert: false
-        });
+      const formData = new FormData();
+      formData.append("file", file);
+      if (projectId) formData.append("project_id", projectId);
 
-      if (uploadError) {
-        throw new Error(uploadError.message || "Failed to upload to storage");
+      const res = await fetch("/api/v1/datasets/upload", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: formData,
+      });
+
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success || !json?.data) {
+        throw new Error(json?.message || json?.error || json?.meta?.error || "Failed to upload dataset");
       }
 
-      // 2. Build precise 31-field metadata payload to persist
-      const numeric_columns = profileResult.numericColumns?.length || 0;
-      const categorical_columns = profileResult.categoricalColumns?.length || 0;
-      const datetime_columns = profileResult.datetimeColumns?.length || 0;
-      const boolean_columns = profileResult.booleanColumns?.length || 0;
-      const text_columns = profileResult.columns?.filter(c => c.type === 'text').length || 0;
-      const missing_values = profileResult.columns?.reduce((acc, c) => acc + (c.nullCount || 0), 0) || 0;
-
-      const metadataPayload = {
-        row_count: rowCount,
-        column_count: colCount,
-        numeric_columns,
-        categorical_columns,
-        datetime_columns,
-        boolean_columns,
-        text_columns,
-        primary_key_candidates: profileResult.idColumns || [],
-        file_size: file.size,
-        memory_usage_mb: profileResult.memoryUsageMB || 0,
-        missing_values,
-        duplicate_rows: profileResult.duplicateRowsCount || 0,
-        duplicate_ids: 0,
-        data_quality_score: profileResult.scores?.dataQualityScore ?? 0,
-        health_score: profileResult.scores?.healthScore ?? 0,
-        ml_readiness: profileResult.scores?.mlReadinessScore ?? 0,
-        business_readiness: profileResult.scores?.businessReadinessScore ?? 0,
-        forecast_readiness: datetime_columns > 0 && numeric_columns > 0 ? 85 : 0,
-        visualization_readiness: colCount >= 2 ? 95 : 40,
-        upload_time: new Date().toISOString(),
-        last_analyzed: new Date().toISOString(),
-        owner_email: activeUser.email || 'enterprise.user@vivexa.ai',
-        owner_id: activeUser.id,
-        workspace: "Main Workspace",
-        organization: "VivexaHQ",
-        project: "Production Analytics",
-        tags: ["CSV", "Uploaded", "Profiled"],
-        dataset_version: 1,
-        processing_status: 'ready',
-        storage_bucket: 'datasets'
-      };
-
-      // 3. Insert into Database with full metadata payload
-      console.log("[DATASET UPLOAD AUDIT] Inserting with rows =", rowCount, "cols =", colCount);
-      const { data: dbData, error: dbError } = await supabase
-        .from('datasets')
-        .insert({
-          name: file.name,
-          size_bytes: file.size,
-          type: file.name.split('.').pop() || 'csv',
-          storage_path: uploadData.path,
-          user_id: activeUser.id,
-          project_id: projectId || undefined,
-          status: 'ready',
-          rows: rowCount,
-          cols: colCount,
-          quality: profileResult.scores?.dataQualityScore ?? 0,
-          metadata: metadataPayload
-        })
-        .select()
-        .single();
-
-      if (dbError) {
-        console.error("[DATASET UPLOAD AUDIT] Insertion error:", dbError);
-        throw new Error(dbError.message || "Failed to save dataset metadata");
-      }
-
-      console.log("[DATASET UPLOAD AUDIT] Dataset successfully inserted:", dbData);
-      return { success: true, data: dbData };
+      return { success: true, data: json.data };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['datasets'] });
@@ -1145,6 +1003,26 @@ export default function Datasets() {
           navigate(`/workspace/datasets/${id}`);
         }}
       />
+      {/* Inline Delete Confirmation Modal */}
+      {pendingDeleteDataset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-50">Delete Dataset</h3>
+            <p className="text-sm text-zinc-400">
+              Permanently delete <span className="text-zinc-100 font-medium">"{pendingDeleteDataset.name}"</span> and its associated storage objects? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setPendingDeleteDataset(null)} className="text-zinc-400 hover:text-zinc-50">
+                Cancel
+              </Button>
+              <Button onClick={confirmDeleteDataset} className="bg-rose-600 text-white hover:bg-rose-500">
+                Delete Dataset
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ShareDialog
         isOpen={isShareDialogOpen}
         onClose={() => setIsShareDialogOpen(false)}

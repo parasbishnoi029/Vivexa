@@ -10,7 +10,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { motion } from "motion/react";
-import { supabase } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +18,19 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "rec
 import { CartesianGrid } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShareDialog } from "@/components/ShareDialog";
+import {
+  fetchWorkspaceProjectById,
+  fetchWorkspaceDatasets,
+  fetchWorkspaceReports,
+  deleteWorkspaceProject,
+} from "@/lib/workspaceApi";
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, session } = useAuthStore();
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isAIRefining, setIsAIRefining] = useState(false);
@@ -37,13 +44,8 @@ export default function ProjectDetail() {
   const { data: project, isLoading: isProjectLoading, refetch: refetchProject } = useQuery({
     queryKey: ['project', id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('projects')
-        .select('*')
-        .eq('id', id)
-        .single();
-      
-      if (error) throw error;
+      if (!id) return null;
+      const data = await fetchWorkspaceProjectById(id);
       if (data) {
         setEditName(data.name || "");
         setEditDescription(data.description || "");
@@ -57,14 +59,8 @@ export default function ProjectDetail() {
   const { data: datasets, isLoading: isDatasetsLoading } = useQuery({
     queryKey: ['project-datasets', id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('datasets')
-        .select('*')
-        .eq('project_id', id)
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-      return data || [];
+      const all = await fetchWorkspaceDatasets();
+      return all.filter((ds: any) => ds.project_id === id);
     },
     enabled: !!id
   });
@@ -72,14 +68,8 @@ export default function ProjectDetail() {
   const { data: reports, isLoading: isReportsLoading } = useQuery({
     queryKey: ['project-reports', id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('reports')
-        .select('*')
-        .eq('project_id', id)
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-      return data || [];
+      const all = await fetchWorkspaceReports();
+      return all.filter((r: any) => !r.project_id || r.project_id === id).slice(0, 10);
     },
     enabled: !!id
   });
@@ -87,15 +77,19 @@ export default function ProjectDetail() {
   const { data: activities, isLoading: isActivitiesLoading } = useQuery({
     queryKey: ['project-activity', id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('project_activity')
-        .select('*')
-        .eq('project_id', id)
-        .order('created_at', { ascending: false })
-        .limit(10);
-      
-      if (error) throw error;
-      return data || [];
+      if (!isSupabaseConfigured) return [];
+      try {
+        const { data, error } = await supabase
+          .from('project_activity')
+          .select('*')
+          .eq('project_id', id)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        if (error) return [];
+        return data || [];
+      } catch {
+        return [];
+      }
     },
     enabled: !!id
   });
@@ -103,13 +97,18 @@ export default function ProjectDetail() {
   const { data: aiConversations } = useQuery({
     queryKey: ['project-ai', id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('ai_conversations')
-        .select('*')
-        .eq('user_id', user?.id)
-        .order('updated_at', { ascending: false })
-        .limit(5);
-      return data || [];
+      if (!isSupabaseConfigured || !user?.id) return [];
+      try {
+        const { data } = await supabase
+          .from('ai_conversations')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false })
+          .limit(5);
+        return data || [];
+      } catch {
+        return [];
+      }
     },
     enabled: !!id
   });
@@ -136,12 +135,12 @@ export default function ProjectDetail() {
   }, [activities]);
 
   const handleDelete = async () => {
-    if (!confirm('Are you sure you want to delete this project? This action cannot be undone.')) return;
+    if (!id) return;
     setIsDeleting(true);
     try {
-      const { error } = await supabase.from('projects').delete().eq('id', id);
-      if (error) throw error;
+      await deleteWorkspaceProject(id);
       toast.success('Project deleted successfully');
+      setShowDeleteConfirm(false);
       navigate('/workspace/projects');
     } catch (err: any) {
       toast.error(err.message || 'Failed to delete project');
@@ -349,7 +348,7 @@ export default function ProjectDetail() {
 
           <Button 
             variant="destructive" 
-            onClick={handleDelete} 
+            onClick={() => setShowDeleteConfirm(true)} 
             disabled={isDeleting} 
             className="bg-rose-600/20 text-rose-400 hover:bg-rose-600/40 border border-rose-600/30"
           >
@@ -524,7 +523,14 @@ export default function ProjectDetail() {
                           <p className="text-[10px] text-zinc-500">{new Date(report.created_at).toLocaleString()}</p>
                         </div>
                       </div>
-                      <Button variant="ghost" size="sm" className="h-8 px-2 text-zinc-400 hover:text-zinc-50">View</Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate('/workspace/reports')}
+                        className="h-8 px-2 text-zinc-400 hover:text-zinc-50"
+                      >
+                        View
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -650,6 +656,26 @@ export default function ProjectDetail() {
               </Button>
             </div>
           </motion.div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-50">Delete Project</h3>
+            <p className="text-sm text-zinc-400">
+              Permanently delete <span className="text-zinc-100 font-medium">"{project?.name}"</span>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setShowDeleteConfirm(false)} className="text-zinc-400 hover:text-zinc-50">
+                Cancel
+              </Button>
+              <Button onClick={handleDelete} disabled={isDeleting} className="bg-rose-600 text-white hover:bg-rose-500">
+                {isDeleting ? "Deleting..." : "Delete Project"}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 

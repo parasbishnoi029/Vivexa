@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { 
   ExternalLink, Pin, PinOff, FileText, Sparkles, Copy, 
   Share2, Download, RefreshCw, BarChart2, ShieldCheck, Eye, 
@@ -39,6 +40,7 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
   onCustomAction
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const { pinnedItems = [], togglePinItem } = useWorkspaceStore();
   const [adjustedPos, setAdjustedPos] = useState({ x: position.x, y: position.y });
 
@@ -100,9 +102,9 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
 
   // Action handlers
   const handleOpenInNewTab = () => {
-    const fullUrl = `${window.location.origin}${target.path.startsWith('/') ? target.path : `/${target.path}`}`;
-    window.open(fullUrl, "_blank", "noopener,noreferrer");
-    toast.success(`Opened "${target.title}" in new browser tab`);
+    const targetPath = target.path.startsWith("/") ? target.path : `/${target.path}`;
+    navigate(targetPath);
+    toast.success(`Opened "${target.title}"`);
     onClose();
   };
 
@@ -118,7 +120,7 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
     if (isPinned) {
       toast.info(`Unpinned "${target.title}" from sidebar`);
     } else {
-      toast.success(`Pinned "${target.title}" to quick-access sidebar! 📌`);
+      toast.success(`Pinned "${target.title}" to quick-access sidebar`);
     }
     onClose();
   };
@@ -127,7 +129,7 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
     if (onViewDataDetails) {
       onViewDataDetails(target);
     } else {
-      window.location.href = target.path;
+      navigate(target.path.startsWith("/") ? target.path : `/${target.path}`);
     }
     onClose();
   };
@@ -255,7 +257,27 @@ const DashboardContextMenuComponent: React.FC<DashboardContextMenuProps> = ({
 
             <button
               onClick={() => {
-                toast.success(`Exporting summary metrics for "${target.title}"...`);
+                const snapshot = {
+                  exportedAt: new Date().toISOString(),
+                  id: target.id,
+                  type: target.type,
+                  title: target.title,
+                  description: target.description || null,
+                  kpiValue: target.kpiValue ?? null,
+                  qualityScore: target.qualityScore ?? null,
+                  hasAnomaly: Boolean(target.hasAnomaly),
+                  path: target.path,
+                };
+                const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${target.title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_snapshot.json`;
+                document.body.appendChild(a);
+                a.click();
+                URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                toast.success(`Downloaded metric snapshot for "${target.title}"`);
                 onClose();
               }}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-[#111114] transition-colors cursor-pointer"

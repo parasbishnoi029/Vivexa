@@ -61,6 +61,7 @@ const WorkspaceDashboard = lazyWithRetry(() => import("./pages/workspace/Dashboa
 const WorkspaceProjects = lazyWithRetry(() => import("./pages/workspace/Projects"));
 const WorkspaceProjectDetail = lazyWithRetry(() => import("./pages/workspace/ProjectDetail"));
 const WorkspaceSettings = lazyWithRetry(() => import("./pages/workspace/Settings"));
+const WorkspaceOrganization = lazyWithRetry(() => import("./pages/workspace/Organization"));
 const AdminDashboard = lazyWithRetry(() => import("./pages/admin/Dashboard"));
 const AdminUsers = lazyWithRetry(() => import("./pages/admin/Users"));
 const AdminPlans = lazyWithRetry(() => import("./pages/admin/Plans"));
@@ -269,6 +270,10 @@ const router = createBrowserRouter([
     element: <Suspense fallback={<PageLoader />}><AcceptInvite /></Suspense>,
   },
   {
+    path: "/accept-invite",
+    element: <Suspense fallback={<PageLoader />}><AcceptInvite /></Suspense>,
+  },
+  {
     path: "/forgot-password",
     element: <Suspense fallback={<PageLoader />}><ForgotPassword /></Suspense>,
   },
@@ -344,6 +349,10 @@ const router = createBrowserRouter([
       {
         path: "bi-studio",
         element: <Suspense fallback={<PageLoader />}><DashboardsBuilder /></Suspense>,
+      },
+      {
+        path: "organization",
+        element: <Suspense fallback={<PageLoader />}><WorkspaceOrganization /></Suspense>,
       },
       {
         path: "settings",

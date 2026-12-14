@@ -115,6 +115,7 @@ plt.show = _custom_show
 df = pd.DataFrame()
 raw_df = pd.DataFrame()
 sql_df = pd.DataFrame()
+params = {}
 metadata = {}
 schema = {}
 summary = {}
@@ -311,6 +312,7 @@ self.onmessage = async (event) => {
     datasetName,
     sqlRows,
     sqlKey,
+    params,
     action,
     packageName,
     values,
@@ -465,6 +467,7 @@ for _name in list(globals().keys()):
 df = pd.DataFrame()
 raw_df = pd.DataFrame()
 sql_df = pd.DataFrame()
+params = {}
 metadata = {}
 schema = {}
 summary = {}
@@ -529,6 +532,17 @@ sql_df = pd.DataFrame(json.loads(_vivexa_sql_json))
         `);
         lastSqlKey = incomingSqlKey;
       }
+    }
+
+    // 3b. Inject interactive notebook parameters as `params` dict + top-level variables
+    if (params && typeof params === "object") {
+      pyInstance.globals.set("_vivexa_params_json", JSON.stringify(params));
+      await pyInstance.runPythonAsync(`
+params = json.loads(_vivexa_params_json)
+for _pk, _pv in params.items():
+    if isinstance(_pk, str) and _pk.isidentifier() and not _pk.startswith('_') and _pk not in _VIVEXA_SYSTEM_NAMES and _pk not in ('df', 'raw_df', 'sql_df', 'params', 'metadata', 'schema', 'summary', 'column_info'):
+        globals()[_pk] = _pv
+      `);
     }
 
     // 4. Reset output capture buffers and execute cell via AST runner

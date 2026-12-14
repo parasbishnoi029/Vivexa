@@ -10,6 +10,7 @@ import {
   MessageSquare,
   TerminalSquare,
   Sparkles,
+  Users,
 } from "lucide-react";
 
 export interface UnifiedCommandItem {
@@ -84,6 +85,7 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
     items: [
       { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
       { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
+      { to: "/workspace/organization", label: "Team & Organization", icon: Users, description: "Organizations, members, roles & invitations" },
       { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, SAML/OIDC SSO, SCIM 2.0 & API keys" },
     ],
   },

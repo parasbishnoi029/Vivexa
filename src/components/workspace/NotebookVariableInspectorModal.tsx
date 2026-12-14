@@ -1,9 +1,5 @@
-import React, { useState, useMemo } from "react";
-import {
-  Variable, X, Table, Database, FileSpreadsheet, Eye, Info, Check, Copy,
-  ArrowRight, Search, Activity, Layers, BarChart2
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import React, { useState, useMemo, useEffect } from "react";
+import { Variable, X, Table, Copy } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { VariableInfo } from "@/stores/workspaceStore";
@@ -13,6 +9,89 @@ interface NotebookVariableInspectorModalProps {
   onClose: () => void;
   variables: Record<string, VariableInfo>;
   selectedDataset: any;
+  activeDatasetRows?: Record<string, any>[];
+  lastSqlRows?: Record<string, any>[];
+}
+
+interface ComputedColumnStat {
+  name: string;
+  inferredType: "NUMBER" | "BOOL" | "DATE" | "TEXT";
+  nullCount: number;
+  nullRatePct: number;
+  distinctCount: number;
+  sampleValue: string;
+  numericRange?: string;
+}
+
+function computeColumnStats(rows: Record<string, any>[], fallbackColumns: any[]): ComputedColumnStat[] {
+  const colNames: string[] =
+    rows.length > 0
+      ? Object.keys(rows[0])
+      : fallbackColumns.map((c: any, idx: number) => (typeof c === "string" ? c : c.name || `col_${idx + 1}`));
+
+  const total = rows.length;
+
+  return colNames.map((name) => {
+    let nullCount = 0;
+    let numericCount = 0;
+    let boolCount = 0;
+    let dateCount = 0;
+    let nonNullCount = 0;
+    let minVal = Infinity;
+    let maxVal = -Infinity;
+    let firstSample: any = null;
+    const distinct = new Set<string>();
+
+    for (let i = 0; i < total; i++) {
+      const val = rows[i]?.[name];
+      if (val === null || val === undefined || val === "") {
+        nullCount++;
+        continue;
+      }
+      if (firstSample === null) firstSample = val;
+      nonNullCount++;
+      distinct.add(String(val));
+
+      if (typeof val === "boolean") {
+        boolCount++;
+      } else if (typeof val === "number" && Number.isFinite(val)) {
+        numericCount++;
+        if (val < minVal) minVal = val;
+        if (val > maxVal) maxVal = val;
+      } else if (typeof val === "string") {
+        const cleaned = val.replace(/[$,£€¥%\s,]/g, "");
+        const parsed = Number(cleaned);
+        if (cleaned !== "" && Number.isFinite(parsed) && /^[-+]?\d*\.?\d+$/.test(cleaned)) {
+          numericCount++;
+          if (parsed < minVal) minVal = parsed;
+          if (parsed > maxVal) maxVal = parsed;
+        } else if (/^\d{4}-\d{2}-\d{2}/.test(val)) {
+          dateCount++;
+        }
+      }
+    }
+
+    let inferredType: ComputedColumnStat["inferredType"] = "TEXT";
+    if (nonNullCount > 0 && numericCount / nonNullCount >= 0.85) inferredType = "NUMBER";
+    else if (nonNullCount > 0 && boolCount / nonNullCount >= 0.9) inferredType = "BOOL";
+    else if (nonNullCount > 0 && dateCount / nonNullCount >= 0.85) inferredType = "DATE";
+
+    const nullRatePct = total > 0 ? (nullCount / total) * 100 : 0;
+    const numericRange =
+      inferredType === "NUMBER" && Number.isFinite(minVal) && Number.isFinite(maxVal)
+        ? `${Number(minVal.toFixed(2)).toLocaleString()} – ${Number(maxVal.toFixed(2)).toLocaleString()}`
+        : undefined;
+
+    return {
+      name,
+      inferredType,
+      nullCount,
+      nullRatePct,
+      distinctCount: distinct.size,
+      sampleValue: firstSample !== null && firstSample !== undefined ? String(firstSample) : "—",
+      numericRange,
+    };
+  });
 }
 
 const NotebookVariableInspectorModalComponent: React.FC<NotebookVariableInspectorModalProps> = ({
@@ -20,75 +99,99 @@ const NotebookVariableInspectorModalComponent: React.FC<NotebookVariableInspecto
   onClose,
   variables,
   selectedDataset,
+  activeDatasetRows = [],
+  lastSqlRows = [],
 }) => {
-  const [selectedVarName, setSelectedVarName] = useState<string>(() => {
-    return Object.keys(variables)[0] || "df";
-  });
+  const varNames = useMemo(() => Object.keys(variables), [variables]);
+  const [selectedVarName, setSelectedVarName] = useState<string>(() => varNames[0] || "df");
   const [searchTerm, setSearchTerm] = useState("");
 
+  useEffect(() => {
+    if (varNames.length > 0 && !variables[selectedVarName]) {
+      setSelectedVarName(varNames[0]);
+    }
+  }, [varNames, variables, selectedVarName]);
+
   const currentVar = useMemo(() => {
-    return variables[selectedVarName] || {
-      type: "DataFrame",
-      summary: "Active Dataset Reference",
-    };
+    return (
+      variables[selectedVarName] || {
+        type: "DataFrame",
+        summary: "Active Dataset Reference",
+      }
+    );
   }, [variables, selectedVarName]);
 
-  // Sample data parsing if it's the primary DataFrame
-  const sampleRows = useMemo(() => {
-    return selectedDataset?.sample_rows || selectedDataset?.preview_data || [];
-  }, [selectedDataset]);
+  // Select the real backing rows for `sql_df` vs `df`/`raw_df`
+  const backingRows = useMemo(() => {
+    if (selectedVarName === "sql_df") {
+      return lastSqlRows;
+    }
+    if (selectedVarName === "df" || selectedVarName === "raw_df") {
+      if (activeDatasetRows.length > 0) return activeDatasetRows;
+      return selectedDataset?.sample_rows || selectedDataset?.preview_data || [];
+    }
+    return [];
+  }, [selectedVarName, lastSqlRows, activeDatasetRows, selectedDataset]);
 
-  const datasetColumns = useMemo(() => {
-    return selectedDataset?.columns || (sampleRows.length > 0 ? Object.keys(sampleRows[0]) : []);
-  }, [selectedDataset, sampleRows]);
+  const fallbackCols = useMemo(() => {
+    if (selectedVarName === "df" || selectedVarName === "raw_df") {
+      return selectedDataset?.columns || [];
+    }
+    return [];
+  }, [selectedVarName, selectedDataset]);
 
-  const filteredColumns = useMemo(() => {
-    return datasetColumns.filter((col: any) => {
-      const colName = typeof col === "string" ? col : col.name || "";
-      return colName.toLowerCase().includes(searchTerm.toLowerCase());
-    });
-  }, [datasetColumns, searchTerm]);
+  const columnStats = useMemo(
+    () => computeColumnStats(backingRows, fallbackCols),
+    [backingRows, fallbackCols]
+  );
+
+  const filteredColumnStats = useMemo(() => {
+    if (!searchTerm.trim()) return columnStats;
+    const q = searchTerm.toLowerCase();
+    return columnStats.filter((c) => c.name.toLowerCase().includes(q));
+  }, [columnStats, searchTerm]);
+
+  const isInspectableDataFrame =
+    selectedVarName === "df" ||
+    selectedVarName === "raw_df" ||
+    selectedVarName === "sql_df" ||
+    currentVar.type.toLowerCase().includes("dataframe");
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-[#111114] border border-zinc-800 rounded-3xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <div className="bg-[#111114] border border-zinc-800 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="p-5 border-b border-zinc-800 flex items-center justify-between bg-[#09090b]/60">
+        <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-[#0d0d10]">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Variable className="h-5 w-5" />
+            <div className="h-9 w-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+              <Variable className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-zinc-50 flex items-center gap-2">
-                Kernel Variable & Memory Inspector
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  Live Python State
-                </span>
-              </h3>
+              <h3 className="text-base font-semibold text-zinc-50">Kernel Variable Inspector</h3>
               <p className="text-xs text-zinc-400">
-                Detailed schema, memory allocation, and distribution telemetry for declared objects.
+                Real column types, null rates, distinct counts, and sample values for live Python &amp; SQL frames.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-zinc-400 hover:text-zinc-50 rounded-xl hover:bg-zinc-800 transition-colors"
+            className="p-2 text-zinc-400 hover:text-zinc-50 rounded-lg hover:bg-zinc-800 transition-colors"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
-        {/* Content Body: Left sidebar of variables, right side details */}
+        {/* Body */}
         <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-          {/* Variable List Sidebar */}
-          <div className="w-full md:w-64 border-r border-zinc-800 p-4 space-y-2 bg-[#09090b]/40 overflow-y-auto custom-scrollbar">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-              Declared Variables ({Object.keys(variables).length})
+          {/* Variable List */}
+          <div className="w-full md:w-64 border-r border-zinc-800 p-4 space-y-1.5 bg-[#09090b]/40 overflow-y-auto custom-scrollbar">
+            <div className="text-[11px] font-mono text-zinc-500 mb-2 tabular-nums">
+              Variables ({varNames.length})
             </div>
-            {Object.keys(variables).length === 0 ? (
-              <div className="p-3 text-xs text-zinc-500 italic">No variables in memory.</div>
+            {varNames.length === 0 ? (
+              <div className="p-2 text-xs text-zinc-500">No variables in memory yet.</div>
             ) : (
               Object.entries(variables).map(([name, info]) => {
                 const isSelected = selectedVarName === name;
@@ -96,57 +199,56 @@ const NotebookVariableInspectorModalComponent: React.FC<NotebookVariableInspecto
                   <button
                     key={name}
                     onClick={() => setSelectedVarName(name)}
-                    className={`w-full text-left p-2.5 rounded-xl border text-xs transition-all space-y-1 ${
+                    className={`w-full text-left p-2.5 rounded-lg border text-xs transition-colors space-y-1 ${
                       isSelected
-                        ? "bg-zinc-900 border-zinc-700 text-zinc-50"
-                        : "bg-[#111114] border-zinc-800/80 text-zinc-300 hover:bg-zinc-800/60"
+                        ? "bg-zinc-800/90 border-zinc-700 text-zinc-50"
+                        : "bg-[#111114] border-zinc-800/80 text-zinc-300 hover:bg-zinc-800/40"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold font-mono text-amber-300">{name}</span>
-                      <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-[#09090b] font-mono text-zinc-400">
-                        {info.type}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold font-mono text-amber-300 truncate">{name}</span>
+                      <span className="text-[10px] font-mono text-zinc-500 shrink-0">{info.type}</span>
                     </div>
-                    <div className="text-[10px] text-zinc-400 truncate">{info.summary}</div>
+                    <div className="text-[10px] text-zinc-400 truncate tabular-nums">{info.summary}</div>
                   </button>
                 );
               })
             )}
           </div>
 
-          {/* Variable Detailed View */}
+          {/* Detail View */}
           <div className="flex-1 p-5 overflow-y-auto custom-scrollbar space-y-5">
-            <div className="p-4 rounded-2xl bg-[#09090b]/80 border border-zinc-800 space-y-3">
+            <div className="p-4 rounded-xl bg-[#09090b] border border-zinc-800 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-mono uppercase text-zinc-500">Selected Variable</span>
-                  <h4 className="text-lg font-extrabold text-zinc-50 font-mono flex items-center gap-2">
-                    {selectedVarName}
-                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-sans font-semibold">
-                      {currentVar.type}
-                    </span>
-                  </h4>
+                <div className="flex items-center gap-2.5">
+                  <h4 className="text-base font-bold text-zinc-50 font-mono">{selectedVarName}</h4>
+                  <span className="text-xs font-mono text-blue-400">{currentVar.type}</span>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-mono uppercase text-zinc-500">Memory Scope</span>
-                  <div className="text-xs font-bold text-emerald-400 font-mono">Kernel Global Namespace</div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(selectedVarName).catch(() => {});
+                    toast.success(`Copied "${selectedVarName}"`);
+                  }}
+                  className="text-xs text-zinc-400 hover:text-zinc-100 inline-flex items-center gap-1"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy name
+                </button>
               </div>
-
-              <div className="text-xs text-zinc-300 bg-[#111114] p-3 rounded-xl border border-zinc-800 leading-relaxed font-mono">
+              <div className="text-xs text-zinc-300 font-mono bg-[#111114] px-3 py-2 rounded-lg border border-zinc-800/80 tabular-nums">
                 {currentVar.summary}
+                {currentVar.value && currentVar.value !== currentVar.summary ? ` — ${currentVar.value}` : ""}
               </div>
             </div>
 
-            {/* If variable is DataFrame or df, show columns & preview */}
-            {(selectedVarName === "df" || currentVar.type.toLowerCase().includes("dataframe")) && (
+            {isInspectableDataFrame && columnStats.length > 0 ? (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                    <Table className="h-4 w-4 text-zinc-200" /> DataFrame Schema & Features
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-zinc-300 flex items-center gap-2 tabular-nums">
+                    <Table className="h-3.5 w-3.5 text-amber-400" />
+                    Schema Profile ({columnStats.length} cols · {backingRows.length.toLocaleString()} rows)
                   </h4>
-                  <div className="w-56">
+                  <div className="w-52">
                     <Input
                       placeholder="Filter columns..."
                       value={searchTerm}
@@ -156,71 +258,86 @@ const NotebookVariableInspectorModalComponent: React.FC<NotebookVariableInspecto
                   </div>
                 </div>
 
-                <div className="border border-zinc-800 rounded-2xl overflow-hidden bg-[#09090b]">
-                  <table className="w-full text-left text-xs font-mono">
+                <div className="border border-zinc-800 rounded-xl overflow-x-auto bg-[#09090b]">
+                  <table className="w-full text-left text-xs font-mono tabular-nums">
                     <thead>
                       <tr className="bg-[#111114] border-b border-zinc-800 text-zinc-400">
-                        <th className="p-3 font-bold">#</th>
-                        <th className="p-3 font-bold">Column Name</th>
-                        <th className="p-3 font-bold">Inferred Type</th>
-                        <th className="p-3 font-bold">Null Rate</th>
-                        <th className="p-3 font-bold">Sample Value</th>
+                        <th className="p-2.5 font-semibold">#</th>
+                        <th className="p-2.5 font-semibold">Column</th>
+                        <th className="p-2.5 font-semibold">Type</th>
+                        <th className="p-2.5 font-semibold text-right">Null %</th>
+                        <th className="p-2.5 font-semibold text-right">Distinct</th>
+                        <th className="p-2.5 font-semibold">Range / Sample</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredColumns.map((col: any, idx: number) => {
-                        const colName = typeof col === "string" ? col : col.name || `Col_${idx}`;
-                        const colType = typeof col === "object" ? col.type || "string" : "auto";
-                        const sampleVal = sampleRows[0] ? String(sampleRows[0][colName] ?? "—") : "—";
-                        return (
-                          <tr
-                            key={idx}
-                            className="border-b border-zinc-800/60 last:border-0 hover:bg-[#111114]"
+                      {filteredColumnStats.map((col, idx) => (
+                        <tr
+                          key={col.name}
+                          className="border-b border-zinc-800/60 last:border-0 hover:bg-[#111114]"
+                        >
+                          <td className="p-2.5 text-zinc-500">{idx + 1}</td>
+                          <td className="p-2.5 font-semibold text-zinc-100">{col.name}</td>
+                          <td
+                            className={`p-2.5 text-[11px] ${
+                              col.inferredType === "NUMBER"
+                                ? "text-blue-400"
+                                : col.inferredType === "BOOL"
+                                  ? "text-emerald-400"
+                                  : col.inferredType === "DATE"
+                                    ? "text-amber-300"
+                                    : "text-zinc-400"
+                            }`}
                           >
-                            <td className="p-3 text-zinc-500">{idx + 1}</td>
-                            <td className="p-3 font-bold text-zinc-200">{colName}</td>
-                            <td className="p-3">
-                              <span className="px-2 py-0.5 rounded bg-zinc-900 text-zinc-200 border border-zinc-700 text-[10px] uppercase font-bold">
-                                {colType}
-                              </span>
-                            </td>
-                            <td className="p-3 text-emerald-400">0.0%</td>
-                            <td className="p-3 text-zinc-400 truncate max-w-[150px]">{sampleVal}</td>
-                          </tr>
-                        );
-                      })}
+                            {col.inferredType}
+                          </td>
+                          <td
+                            className={`p-2.5 text-right ${
+                              col.nullRatePct > 10
+                                ? "text-rose-400"
+                                : col.nullRatePct > 0
+                                  ? "text-amber-300"
+                                  : "text-emerald-400"
+                            }`}
+                          >
+                            {col.nullRatePct.toFixed(1)}%
+                          </td>
+                          <td className="p-2.5 text-right text-zinc-300">
+                            {col.distinctCount.toLocaleString()}
+                          </td>
+                          <td className="p-2.5 text-zinc-400 truncate max-w-[180px]">
+                            {col.numericRange || col.sampleValue}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
 
-                {/* Sample Records Grid */}
-                {sampleRows.length > 0 && (
+                {backingRows.length > 0 && (
                   <div className="space-y-2">
-                    <h5 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
-                      Head (First {Math.min(5, sampleRows.length)} Records)
+                    <h5 className="text-xs font-semibold text-zinc-400">
+                      Preview (First {Math.min(5, backingRows.length)} rows)
                     </h5>
-                    <div className="overflow-x-auto border border-zinc-800 rounded-2xl bg-[#09090b] max-h-48 custom-scrollbar">
-                      <table className="w-full text-left text-xs font-mono">
+                    <div className="overflow-x-auto border border-zinc-800 rounded-xl bg-[#09090b] max-h-48 custom-scrollbar">
+                      <table className="w-full text-left text-xs font-mono tabular-nums">
                         <thead>
                           <tr className="bg-[#111114] border-b border-zinc-800 text-zinc-400">
-                            {datasetColumns.slice(0, 6).map((c: any, i: number) => (
-                              <th key={i} className="p-2.5 font-bold whitespace-nowrap">
-                                {typeof c === "string" ? c : c.name}
+                            {columnStats.slice(0, 6).map((c) => (
+                              <th key={c.name} className="p-2 font-semibold whitespace-nowrap">
+                                {c.name}
                               </th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
-                          {sampleRows.slice(0, 5).map((row: any, rIdx: number) => (
+                          {backingRows.slice(0, 5).map((row, rIdx) => (
                             <tr key={rIdx} className="border-b border-zinc-800/60 last:border-0">
-                              {datasetColumns.slice(0, 6).map((c: any, cIdx: number) => {
-                                const cName = typeof c === "string" ? c : c.name;
-                                return (
-                                  <td key={cIdx} className="p-2.5 text-zinc-300 whitespace-nowrap">
-                                    {String(row[cName] ?? "—")}
-                                  </td>
-                                );
-                              })}
+                              {columnStats.slice(0, 6).map((c) => (
+                                <td key={c.name} className="p-2 text-zinc-300 whitespace-nowrap">
+                                  {row[c.name] === null || row[c.name] === undefined ? "—" : String(row[c.name])}
+                                </td>
+                              ))}
                             </tr>
                           ))}
                         </tbody>
@@ -229,7 +346,13 @@ const NotebookVariableInspectorModalComponent: React.FC<NotebookVariableInspecto
                   </div>
                 )}
               </div>
-            )}
+            ) : isInspectableDataFrame ? (
+              <div className="p-6 rounded-xl bg-[#09090b] border border-zinc-800 text-xs text-zinc-400">
+                {selectedVarName === "sql_df"
+                  ? "Run any SQL cell to populate sql_df and inspect its live schema here."
+                  : "This DataFrame lives inside the Python WASM runtime. Print or evaluate it as the last expression in a Python cell to preview its rows."}
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

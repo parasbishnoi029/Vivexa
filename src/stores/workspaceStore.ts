@@ -14,6 +14,7 @@ export interface Cell {
     engine?: string;
     text?: string;
     images?: string[];
+    explainPlan?: string;
     error?: {
       error_class: string;
       message: string;
@@ -26,10 +27,18 @@ export interface Cell {
   collapsed?: boolean;
 }
 
+export interface NotebookParameter {
+  id: string;
+  name: string;
+  type: "number" | "text" | "date";
+  value: string;
+}
+
 export interface Notebook {
   id: string;
   name: string;
   cells: Cell[];
+  parameters?: NotebookParameter[];
   updatedAt: string;
   savedId?: string;
 }
@@ -50,6 +59,19 @@ export interface VariableInfo {
 }
 
 export type KernelStatus = "Idle" | "Busy" | "Restarting" | "Error";
+
+export interface OrganizationSummary {
+  id: string;
+  owner_id?: string;
+  name: string;
+  slug?: string;
+  industry?: string;
+  is_personal?: boolean;
+  user_role?: string;
+  member_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
 
 export function createStarterNotebook(id = "nb-starter-1"): Notebook {
   return {
@@ -82,6 +104,8 @@ export function createStarterNotebook(id = "nb-starter-1"): Notebook {
 
 interface WorkspaceState {
   selectedWorkspaceId: string;
+  workspaces: OrganizationSummary[];
+  incomingInvitesCount: number;
   selectedProjectId: string;
   selectedDatasetId: string;
   selectedDataset: any | null;
@@ -99,6 +123,8 @@ interface WorkspaceState {
 
   // Actions
   setSelectedWorkspaceId: (id: string) => void;
+  setWorkspaces: (workspaces: OrganizationSummary[]) => void;
+  setIncomingInvitesCount: (count: number) => void;
   setSelectedProjectId: (id: string) => void;
   setSelectedDatasetId: (id: string) => void;
   setSelectedDataset: (dataset: any | null) => void;
@@ -121,6 +147,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set) => ({
       selectedWorkspaceId: "all",
+      workspaces: [],
+      incomingInvitesCount: 0,
       selectedProjectId: "all",
       selectedDatasetId: "",
       selectedDataset: null,
@@ -139,6 +167,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       kernelStatus: "Idle",
 
       setSelectedWorkspaceId: (id) => set({ selectedWorkspaceId: id }),
+      setWorkspaces: (workspaces) => set({ workspaces }),
+      setIncomingInvitesCount: (count) => set({ incomingInvitesCount: count }),
       setSelectedProjectId: (id) => set({ selectedProjectId: id }),
       setSelectedDatasetId: (id) => set({ selectedDatasetId: id }),
       setSelectedDataset: (dataset) => set({ selectedDataset: dataset }),

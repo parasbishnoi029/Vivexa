@@ -57,37 +57,10 @@ const COLLABORATOR_COLORS = [
   "#f97316"  // Orange
 ];
 
-const MOCK_TEAM_MEMBERS: Omit<Collaborator, "cursor" | "activeCellId" | "activeWidgetId" | "lastSeen">[] = [
-  {
-    id: "collab-1",
-    name: "Sarah Chen",
-    email: "sarah.chen@enterprise.io",
-    role: "Lead Data Engineer",
-    color: "#6366f1",
-    status: "active"
-  },
-  {
-    id: "collab-2",
-    name: "Alex Rivera",
-    email: "alex.rivera@enterprise.io",
-    role: "Analytics Engineer",
-    color: "#10b981",
-    status: "active"
-  },
-  {
-    id: "collab-3",
-    name: "Elena Rostova",
-    email: "elena.r@enterprise.io",
-    role: "VP Product",
-    color: "#ec4899",
-    status: "idle"
-  }
-];
-
 export const useCollaborationStore = create<CollaborationState>((set, get) => ({
   roomId: null,
   isConnected: false,
-  latencyMs: 14,
+  latencyMs: 0,
   currentUserId: "self",
   collaborators: [],
   activeLocks: {},
@@ -95,10 +68,14 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
   isFollowingUserId: null,
 
   joinRoom: (roomId, user) => {
-    const userColor = COLLABORATOR_COLORS[Math.floor(Math.random() * COLLABORATOR_COLORS.length)];
+    const userId = user.id || "self";
+    const colorIdx = Math.abs(
+      Array.from(userId).reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+    ) % COLLABORATOR_COLORS.length;
+    const userColor = COLLABORATOR_COLORS[colorIdx];
     const myCollaborator: Collaborator = {
-      id: user.id || "self",
-      name: user.name || "You (Host)",
+      id: userId,
+      name: user.name || "You",
       email: user.email,
       role: (user.role as any) || "Analytics Engineer",
       color: userColor,
@@ -106,37 +83,17 @@ export const useCollaborationStore = create<CollaborationState>((set, get) => ({
       lastSeen: Date.now()
     };
 
-    // Populate simulated collaborative peers for multi-user awareness
-    const peers: Collaborator[] = MOCK_TEAM_MEMBERS.map((m, idx) => ({
-      ...m,
-      activeCellId: idx === 0 ? "c-eda-2" : null,
-      activeWidgetId: idx === 1 ? "widget-mrr-trend" : null,
-      cursor: { x: 280 + idx * 180, y: 320 + idx * 90 },
-      isTyping: idx === 0,
-      lastSeen: Date.now()
-    }));
-
-    const allCollabs = [myCollaborator, ...peers];
-
     set({
       roomId,
       isConnected: true,
-      currentUserId: user.id || "self",
-      collaborators: allCollabs,
+      currentUserId: userId,
+      collaborators: [myCollaborator],
       activityFeed: [
         {
-          id: `act_${Date.now()}_1`,
-          userId: "collab-1",
-          userName: "Sarah Chen",
-          userColor: "#6366f1",
-          action: "JOINED_ROOM",
-          timestamp: "Just now"
-        },
-        {
-          id: `act_${Date.now()}_2`,
-          userId: user.id || "self",
+          id: `act_${Date.now()}_self`,
+          userId,
           userName: user.name || "You",
-          userColor: userColor,
+          userColor,
           action: "JOINED_ROOM",
           timestamp: "Just now"
         }

@@ -58,7 +58,10 @@ export default function WorkspaceLayout() {
             workspaces={w.workspaces}
             selectedWorkspaceId={w.selectedWorkspaceId}
             setSelectedWorkspaceId={w.setSelectedWorkspaceId}
+            activeWorkspace={w.activeWorkspace}
             activeWorkspaceName={w.activeWorkspaceName}
+            activeWorkspaceRole={w.activeWorkspaceRole}
+            incomingInvitesCount={w.incomingInvitesCount}
             activeNavInfo={w.activeNavInfo}
             unreadCount={n.unreadCount}
             onOpenMobileSidebar={() => w.setIsMobileSidebarOpen(true)}
@@ -103,6 +106,8 @@ export default function WorkspaceLayout() {
           setShowNewWorkspaceModal={w.setShowNewWorkspaceModal}
           newWorkspaceName={w.newWorkspaceName}
           setNewWorkspaceName={w.setNewWorkspaceName}
+          newWorkspaceIndustry={w.newWorkspaceIndustry}
+          setNewWorkspaceIndustry={w.setNewWorkspaceIndustry}
           isCreatingWorkspace={w.isCreatingWorkspace}
           handleCreateWorkspace={w.handleCreateWorkspace}
         />

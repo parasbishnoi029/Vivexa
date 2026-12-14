@@ -14,10 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/stores/authStore";
 import { usePlugins } from "@/hooks/usePlugins";
-import { supabase } from "@/lib/supabase";
 import { profileDataset, DatasetProfile } from "@/lib/dataEngine";
-import { parseDatasetFile } from "@/lib/datasetParser";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
+import { fetchWorkspaceDatasets, fetchDatasetRows } from "@/lib/workspaceApi";
 import { checkAndConsumeQuota } from "@/lib/telemetry";
 import { triggerQuotaModal } from "@/components/workspace/QuotaLimitModal";
 import { toast } from "sonner";
@@ -295,7 +294,7 @@ export default function AIAnalyst() {
         setSelectedDatasetId(activeId);
       } else {
         try {
-          const { data } = await supabase.from('datasets').select('*').eq('user_id', user.id);
+          const data = await fetchWorkspaceDatasets();
           if (data && data.length > 0) {
             const combined = [...data, ...sampleList];
             setDatasets(combined);
@@ -383,51 +382,15 @@ export default function AIAnalyst() {
 
       let rawRows: any[] = [];
 
-      // Load real dataset buffer from cache or storage (zero synthetic row fabrication)
+      // Load real dataset buffer from cache or unified API (zero synthetic row fabrication)
       if (datasetCache[ds.id] && datasetCache[ds.id].length > 0) {
         rawRows = datasetCache[ds.id];
-      } else if (ds.isSample) {
-        const sampleDef = ENTERPRISE_SAMPLE_DATASETS.find(s => s.id === ds.id);
-        if (sampleDef && typeof sampleDef.generateRows === 'function') {
-          setStatusText(`Loading built-in benchmark dataset "${ds.name}"...`);
-          rawRows = sampleDef.generateRows();
+      } else {
+        setStatusText(`Loading verified rows for "${ds.name}"...`);
+        const hydrated = await fetchDatasetRows(ds, { limit: 1000 });
+        if (hydrated.rows.length > 0) {
+          rawRows = hydrated.rows;
           setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-        }
-      } else if (ds.storage_path) {
-        setStatusText(`Downloading dataset buffer ${ds.storage_path}...`);
-        const { data: fileData, error: fileError } = await supabase.storage.from('datasets').download(ds.storage_path);
-        if (!fileError && fileData) {
-          try {
-            const parsed = await parseDatasetFile(fileData, ds.name);
-            rawRows = parsed.rows;
-            setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-          } catch (pErr) {
-            console.error("Failed to parse dataset in AIAnalyst:", pErr);
-          }
-        }
-      }
-
-      if (rawRows.length === 0 && Array.isArray(ds.sample_rows_json) && ds.sample_rows_json.length > 0) {
-        rawRows = ds.sample_rows_json;
-        setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-      }
-
-      if (rawRows.length === 0 && !ds.isSample && session?.access_token) {
-        setStatusText(`Streaming verified rows for ${ds.name} from storage...`);
-        try {
-          const vrRes = await fetch(`/api/v1/datasets/${encodeURIComponent(ds.id)}/virtual-rows?limit=5000`, {
-            headers: { Authorization: `Bearer ${session.access_token}` },
-          });
-          if (vrRes.ok) {
-            const vrJson = await vrRes.json().catch(() => null);
-            const fetchedRows = vrJson?.data?.rows || vrJson?.rows;
-            if (Array.isArray(fetchedRows) && fetchedRows.length > 0) {
-              rawRows = fetchedRows;
-              setDatasetCache(prev => ({ ...prev, [ds.id]: rawRows }));
-            }
-          }
-        } catch (vrErr) {
-          console.warn("Could not fetch virtual rows in AIAnalyst:", vrErr);
         }
       }
 

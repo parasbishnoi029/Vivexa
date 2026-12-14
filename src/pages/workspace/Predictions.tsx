@@ -7,10 +7,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
-import { parseDatasetFile, generateDeterministicDataset } from "@/lib/datasetParser";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
+import { fetchWorkspaceDatasets, fetchDatasetRows } from "@/lib/workspaceApi";
 import { toast } from "sonner";
 import { incrementAiUsage } from "@/lib/telemetry";
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
@@ -65,13 +64,8 @@ export default function Predictions() {
 
       try {
         if (user) {
-          const { data, error } = await supabase
-            .from('datasets')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false });
-
-          if (!error && data && data.length > 0) {
+          const data = await fetchWorkspaceDatasets();
+          if (data.length > 0) {
             const combined = [...data, ...sampleList];
             setDatasets(combined);
             setSelectedDatasetId(combined[0].id);
@@ -91,101 +85,92 @@ export default function Predictions() {
     loadDatasets();
   }, [user]);
 
-  // Load columns when dataset selection changes
+  // Load real columns & rows when dataset selection changes
   useEffect(() => {
-    async function loadColumns() {
+    async function loadColumnsAndRows() {
       if (!selectedDatasetId) return;
       const ds = datasets.find(d => d.id === selectedDatasetId);
       if (!ds) return;
       setSelectedDataset(ds);
 
-      if (ds.isSample && ds.columns) {
-        setColumns(ds.columns);
-        if (ds.columns.length > 0) {
+      try {
+        const hydrated = await fetchDatasetRows(ds, { limit: 1000 });
+        setCachedRows(hydrated.rows);
+        const cols =
+          hydrated.columns.length > 0
+            ? hydrated.columns
+            : Array.isArray(ds.columns)
+              ? ds.columns
+              : Array.isArray(ds.columns_json)
+                ? ds.columns_json
+                : [];
+        setColumns(cols);
+        if (cols.length > 0) {
+          setTargetColumn(cols[cols.length - 1]);
+          setFeatureColumns(cols.slice(0, cols.length - 1));
+        }
+      } catch (err) {
+        console.error("Failed to load dataset for predictions:", err);
+        setCachedRows([]);
+        if (Array.isArray(ds.columns) && ds.columns.length > 0) {
+          setColumns(ds.columns);
           setTargetColumn(ds.columns[ds.columns.length - 1]);
           setFeatureColumns(ds.columns.slice(0, ds.columns.length - 1));
         }
-        return;
-      }
-
-      if (ds.storage_path) {
-        try {
-          const { data: fileData, error } = await supabase.storage.from('datasets').download(ds.storage_path);
-          if (!error && fileData) {
-            const parsed = await parseDatasetFile(fileData, ds.name);
-            const cols = parsed.columns || [];
-            setColumns(cols);
-            if (cols.length > 0) {
-              setTargetColumn(cols[cols.length - 1]);
-              setFeatureColumns(cols.slice(0, cols.length - 1));
-            }
-          }
-        } catch (err) {
-          console.error("Failed to parse dataset file for predictions:", err);
-          if (ds.columns && ds.columns.length > 0) {
-            setColumns(ds.columns);
-            setTargetColumn(ds.columns[ds.columns.length - 1]);
-            setFeatureColumns(ds.columns.slice(0, ds.columns.length - 1));
-          }
-        }
       }
     }
-    loadColumns();
+    loadColumnsAndRows();
   }, [selectedDatasetId, datasets]);
 
-  // Auto-populate custom inputs when feature columns load
+  // Auto-populate What-If Simulator inputs using real column medians (numeric) or modes (categorical)
   useEffect(() => {
     const initialInputs: Record<string, string> = {};
-    featureColumns.forEach(f => {
-      initialInputs[f] = (Math.random() * 50 + 10).toFixed(2);
+    featureColumns.forEach((f) => {
+      const vals = cachedRows
+        .map((r) => r?.[f])
+        .filter((v) => v !== null && v !== undefined && String(v).trim() !== "");
+      if (vals.length === 0) {
+        initialInputs[f] = "";
+        return;
+      }
+      const nums = vals.map((v) => Number(v)).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+      if (nums.length >= vals.length * 0.6) {
+        const mid = Math.floor(nums.length / 2);
+        const median = nums.length % 2 !== 0 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+        initialInputs[f] = Number.isInteger(median) ? String(median) : median.toFixed(2);
+      } else {
+        const counts = new Map<string, number>();
+        vals.forEach((v) => {
+          const key = String(v);
+          counts.set(key, (counts.get(key) || 0) + 1);
+        });
+        let topVal = String(vals[0]);
+        let topCount = 0;
+        counts.forEach((c, k) => {
+          if (c > topCount) {
+            topCount = c;
+            topVal = k;
+          }
+        });
+        initialInputs[f] = topVal;
+      }
     });
     setInferenceInputs(initialInputs);
     setInferenceResult(null);
-  }, [featureColumns]);
+  }, [featureColumns, cachedRows]);
 
   const resolveDatasetRows = async (): Promise<any[]> => {
+    if (cachedRows.length >= 8) return cachedRows.slice(0, 1200);
     const ds = datasets.find(d => d.id === selectedDatasetId);
     if (!ds) return [];
 
-    if (!ds.isSample && ds.storage_path) {
-      try {
-        const { data: fileData, error } = await supabase.storage.from('datasets').download(ds.storage_path);
-        if (!error && fileData) {
-          const parsed = await parseDatasetFile(fileData, ds.name);
-          if (parsed.rows && parsed.rows.length >= 8) {
-            return parsed.rows.slice(0, 1200);
-          }
-        }
-      } catch (err) {
-        console.warn("Could not download dataset storage file, generating benchmark rows:", err);
-      }
+    const hydrated = await fetchDatasetRows(ds, { limit: 1000 });
+    if (hydrated.rows.length < 8) {
+      throw new Error(
+        `Dataset "${ds.name}" has fewer than 8 readable rows (${hydrated.rows.length}). Upload a richer CSV/Excel file to train a real predictive model.`
+      );
     }
-
-    const baseRows = generateDeterministicDataset(ds.name, 400);
-    // Guarantee selected target/feature columns are populated with deterministic correlated values if benchmark schema differs
-    const allCols = [targetColumn, ...featureColumns].filter(Boolean);
-    const hasCols = baseRows.length > 0 && allCols.every((c) => c in baseRows[0]);
-    if (hasCols) return baseRows;
-
-    const isClass = modelType.toLowerCase().includes("classifier") || modelType.toLowerCase().includes("tree");
-    return baseRows.map((row, idx) => {
-      const enriched: Record<string, any> = { ...row };
-      let linearSignal = 0;
-      featureColumns.forEach((fc, fIdx) => {
-        if (enriched[fc] === undefined) {
-          const val = Number((((idx * (fIdx + 3) * 17) % 100) + Math.sin(idx + fIdx) * 12 + 25).toFixed(2));
-          enriched[fc] = val;
-        }
-        const nVal = Number(enriched[fc]);
-        if (!isNaN(nVal)) linearSignal += nVal * (0.4 + fIdx * 0.15);
-      });
-      if (enriched[targetColumn] === undefined) {
-        enriched[targetColumn] = isClass
-          ? (linearSignal > (featureColumns.length * 38) ? "Positive" : "Negative")
-          : Number((linearSignal * 1.15 + 15 + Math.cos(idx) * 4).toFixed(2));
-      }
-      return enriched;
-    });
+    return hydrated.rows.slice(0, 1200);
   };
 
   const handleTrain = async () => {

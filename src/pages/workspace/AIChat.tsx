@@ -17,10 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/authStore";
 import { useLocation } from "react-router-dom";
-import { supabase } from "@/lib/supabase";
 import { syncUserAndWorkspace } from "@/lib/syncUser";
 import { profileDataset, DatasetProfile } from "@/lib/dataEngine";
-import { parseDatasetFile } from "@/lib/datasetParser";
+import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
+import { fetchWorkspaceDatasets, fetchWorkspaceDatasetById, fetchDatasetRows } from "@/lib/workspaceApi";
 import { toast } from "sonner";
 import { incrementAiUsage, checkAndConsumeQuota } from "@/lib/telemetry";
 import { triggerQuotaModal } from "@/components/workspace/QuotaLimitModal";
@@ -192,53 +192,63 @@ export default function AIChat() {
   const streamTimerRef = useRef<any>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  // Load available datasets
+  // Load available datasets via unified API + real enterprise benchmark datasets
   useEffect(() => {
     if (!user) return;
-    supabase.from('datasets').select('*').eq('user_id', user.id).then(({ data }) => {
-      if (data && data.length > 0) {
-        setAvailableDatasets(data);
-      } else {
-        setAvailableDatasets([
-          { id: 'ds-1', name: 'ecommerce_adversarial_test_dataset.csv', rows: 14500, cols: 24, size_bytes: 4800000 },
-          { id: 'ds-2', name: 'Customer_Lifetime_Value_2026.csv', rows: 8900, cols: 18, size_bytes: 2900000 },
-          { id: 'ds-3', name: 'Financial_Risk_and_Default_Metrics.csv', rows: 32000, cols: 42, size_bytes: 12000000 }
-        ]);
-      }
-    });
+    const sampleList = ENTERPRISE_SAMPLE_DATASETS.map((s) => ({
+      id: s.id,
+      name: s.name,
+      rows: s.rowCount,
+      cols: s.columns.length,
+      size_bytes: s.rowCount * s.columns.length * 14,
+      isSample: true,
+    }));
+
+    fetchWorkspaceDatasets()
+      .then((data) => {
+        if (data && data.length > 0) {
+          setAvailableDatasets([...data, ...sampleList]);
+        } else {
+          setAvailableDatasets(sampleList);
+        }
+      })
+      .catch(() => {
+        setAvailableDatasets(sampleList);
+      });
   }, [user]);
 
-  // Load selected dataset
+  // Load selected dataset and compute real profile from stored rows
   useEffect(() => {
-    if (datasetId) {
-      supabase.from('datasets').select('*').eq('id', datasetId).single().then(async ({ data }) => {
-        if (data) {
-          setSelectedDataset(data);
-          setDatasetName(data.name);
-          setAttachedDatasetName(data.name);
+    let cancelled = false;
+    async function hydrateSelected(ds: any) {
+      setSelectedDataset(ds);
+      setDatasetName(ds.name);
+      setAttachedDatasetName(ds.name);
 
-          if (data.storage_path) {
-            const { data: fileData } = await supabase.storage.from('datasets').download(data.storage_path);
-            if (fileData) {
-              try {
-                const parsed = await parseDatasetFile(fileData, data.name);
-                if (parsed.rows && parsed.rows.length > 0) {
-                  const prof = profileDataset(parsed.rows, data.name, { fileSize: data.size_bytes });
-                  setComputedProfile(prof);
-                  setDatasetContext(`Dataset Name: ${data.name}\nRows: ${parsed.rowCount}\nColumns: ${parsed.colCount}\nColumns List: ${parsed.columns.join(', ')}`);
-                }
-              } catch (err) {
-                console.error("Failed to parse dataset:", err);
-              }
-            }
-          }
+      try {
+        const hydrated = await fetchDatasetRows(ds, { limit: 1000 });
+        if (!cancelled && hydrated.rows.length > 0) {
+          const prof = profileDataset(hydrated.rows, ds.name, { fileSize: ds.size_bytes || 0 });
+          setComputedProfile(prof);
+          setDatasetContext(
+            `Dataset Name: ${ds.name}\nRows: ${hydrated.totalRows}\nColumns: ${hydrated.columns.length}\nColumns List: ${hydrated.columns.join(', ')}`
+          );
         }
+      } catch (err) {
+        console.error("Failed to hydrate dataset for AI Chat:", err);
+      }
+    }
+
+    if (datasetId) {
+      fetchWorkspaceDatasetById(datasetId).then((data) => {
+        if (!cancelled && data) hydrateSelected(data);
       });
     } else if (availableDatasets.length > 0 && !selectedDataset) {
-      setSelectedDataset(availableDatasets[0]);
-      setDatasetName(availableDatasets[0].name);
-      setAttachedDatasetName(availableDatasets[0].name);
+      hydrateSelected(availableDatasets[0]);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [datasetId, availableDatasets]);
 
   // Initial Seed Message
@@ -248,17 +258,16 @@ export default function AIChat() {
     async function initThread() {
       await syncUserAndWorkspace(user!);
 
-      const activeName = computedProfile?.datasetName || selectedDataset?.name || datasetName || "uploaded_dataset.csv";
-      const activeRows = computedProfile?.totalRows || selectedDataset?.rows || 50;
-      const activeCols = computedProfile?.totalCols || selectedDataset?.cols || 5;
+      const activeName = computedProfile?.datasetName || selectedDataset?.name || datasetName || "Active Dataset";
+      const activeRows = computedProfile?.totalRows ?? selectedDataset?.rows ?? selectedDataset?.row_count ?? 0;
+      const activeCols = computedProfile?.totalCols ?? selectedDataset?.cols ?? selectedDataset?.column_count ?? 0;
       
       const agentContextStr = agentId ? `### ${agentNameFromUrl || 'Specialized Agent'} Node Initialized\nI have been specifically tasked with your request using the optimized ${agentNameFromUrl || 'Autonomous Agent'} consensus protocol.` : '';
 
-      const nameHash = activeName.split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
-      const dqScore = computedProfile?.scores?.dataQualityScore || (78 + (nameHash % 19));
-      const hScore = computedProfile?.scores?.healthScore || (75 + ((nameHash * 3) % 22));
-      const mlScore = computedProfile?.scores?.mlReadinessScore || (70 + ((nameHash * 7) % 25));
-      const businessScore = computedProfile?.scores?.businessReadinessScore || (80 + ((nameHash * 5) % 17));
+      const dqScore = computedProfile?.scores?.dataQualityScore;
+      const hScore = computedProfile?.scores?.healthScore;
+      const mlScore = computedProfile?.scores?.mlReadinessScore;
+      const businessScore = computedProfile?.scores?.businessReadinessScore;
 
       let tableHeaders: string[] = [];
       let tableRows: string[][] = [];
@@ -267,8 +276,13 @@ export default function AIChat() {
         tableRows = computedProfile.rawSampleRows.slice(0, 4).map((r: any) => tableHeaders.map(h => String(r[h] ?? '')));
       }
 
-      const sqlCols = tableHeaders.length > 0 ? tableHeaders.join(', ') : 'id, created_at, amount, status';
+      const sqlCols = tableHeaders.length > 0 ? tableHeaders.join(', ') : '*';
       const safeTableName = activeName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+
+      const qualityLine =
+        dqScore !== undefined && hScore !== undefined && mlScore !== undefined
+          ? `- **Data Quality**: **${dqScore}%** | **Health Score**: **${hScore}/100** | **ML Readiness**: **${mlScore}%**.`
+          : `- **Profile Status**: Ready for live row profiling and SQL inspection.`;
 
       const initialMessage: Message = {
         id: "init-v4",
@@ -280,21 +294,21 @@ Your AI Analytics team is attached to **${activeName}**.
 
 **Active Dataset Context:**
 - **Dataset Scale**: ${activeRows.toLocaleString()} rows across ${activeCols} feature columns.
-- **Data Quality**: **${dqScore}%** | **Health Score**: **${hScore}/100** | **ML Readiness**: **${mlScore}%**.
+${qualityLine}
 
 Ask any question about **${activeName}**, or click a prompt below to run instant SQL queries, predictive models, or exploratory visual analysis.`,
-        confidence: 96,
-        transparencyScore: 99.4,
-    reasoningTrace: "> Executing Root Cause Analysis Workflow\n> Connecting to Snowflake VW_SALES_PROJECTION\n> Filtering cohort: Q3 Enterprise\n> Calculating regression weights\n> Verified output against deterministic ground-truth profile (AST Match)",
-    scores: {
-          health_score: hScore,
-          data_quality_score: dqScore,
-          business_readiness_score: businessScore,
-          ml_readiness_score: mlScore,
-          visualization_quality_score: 92,
-          risk_level: computedProfile?.scores?.riskLevel || "Low",
-          confidence_score: 96
-        },
+        confidence: computedProfile ? Math.round(computedProfile.scores?.dataQualityScore ?? 90) : undefined,
+        transparencyScore: computedProfile ? 100 : undefined,
+        reasoningTrace: `> Attached dataset: ${activeName}\n> Indexed observations: ${activeRows.toLocaleString()} rows x ${activeCols} columns\n> Grounding mode: Deterministic profile verification`,
+        scores: computedProfile?.scores ? {
+          health_score: hScore ?? 0,
+          data_quality_score: dqScore ?? 0,
+          business_readiness_score: businessScore ?? 0,
+          ml_readiness_score: mlScore ?? 0,
+          visualization_quality_score: activeCols >= 2 ? 95 : 50,
+          risk_level: computedProfile.scores.riskLevel || "Low",
+          confidence_score: Math.round(dqScore ?? 0)
+        } : undefined,
         tableData: tableHeaders.length > 0 ? {
           headers: tableHeaders,
           rows: tableRows,

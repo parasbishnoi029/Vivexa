@@ -10,7 +10,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "motion/react";
-import { supabase } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { toast } from "sonner";
 import { profileDataset, DatasetProfile } from "@/lib/dataEngine";
 import { parseDatasetFile } from "@/lib/datasetParser";
@@ -23,6 +23,12 @@ import { ConfidenceScoreMetricCard } from "@/components/workspace/ConfidenceScor
 import StatisticalDiagnosticsView from "@/components/workspace/StatisticalDiagnosticsView";
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
 import { useAuthStore } from "@/stores/authStore";
+import {
+  fetchWorkspaceDatasetById,
+  fetchDatasetRows,
+  updateWorkspaceDataset,
+  deleteWorkspaceDataset,
+} from "@/lib/workspaceApi";
 
 const TABS = [
   { id: "viewer", label: "Data Preview", icon: FileSpreadsheet },
@@ -192,22 +198,21 @@ export default function DatasetDetail() {
 
   useEffect(() => {
     async function loadDataset() {
+      if (!id) return;
       setIsLoading(true);
       try {
-        const { data, error } = await supabase.from('datasets').select('*').eq('id', id).single();
-        if (error) throw error;
+        const data = await fetchWorkspaceDatasetById(id);
         setDataset(data);
         
-        if (data && data.storage_path) {
+        if (data) {
           setIsPreviewLoading(true);
-          const { data: fileData, error: fileError } = await supabase.storage.from('datasets').download(data.storage_path);
-          if (!fileError && fileData) {
-            try {
-              const parsed = await parseDatasetFile(fileData, data.name);
-              setFullRows(parsed.rows);
-              setPreviewCols(parsed.columns);
+          try {
+            const hydrated = await fetchDatasetRows(data, { limit: 1000 });
+            if (hydrated.rows.length > 0) {
+              setFullRows(hydrated.rows);
+              setPreviewCols(hydrated.columns);
               
-              const profile = await new Promise<DatasetProfile>((resolve, reject) => {
+              const profileResult = await new Promise<DatasetProfile>((resolve, reject) => {
                 const worker = new DataProcessorWorker();
                 worker.onmessage = (e) => {
                   if (e.data.type === 'PROFILE_SUCCESS') {
@@ -221,17 +226,14 @@ export default function DatasetDetail() {
                 worker.postMessage({
                   type: 'PROFILE_ONLY',
                   jobId: Date.now(),
-                  payload: { rows: parsed.rows, datasetName: data.name, fileSize: data.size_bytes }
+                  payload: { rows: hydrated.rows, datasetName: data.name, fileSize: data.size_bytes || 0 }
                 });
               });
-              setProfile(profile);
-            } catch (parseErr: any) {
-              console.error("[DATASET DETAIL] Parsing error:", parseErr);
-              toast.error(`Failed to parse dataset '${data.name}': ${parseErr.message || String(parseErr)}`);
+              setProfile(profileResult);
             }
-          } else {
-            console.error("[DATASET DETAIL] Download error:", fileError);
-            toast.error("Failed to download dataset file from storage.");
+          } catch (parseErr: any) {
+            console.error("[DATASET DETAIL] Hydration error:", parseErr);
+            toast.error(`Failed to load dataset rows for '${data.name}': ${parseErr.message || String(parseErr)}`);
           }
           setIsPreviewLoading(false);
         }
@@ -247,6 +249,8 @@ export default function DatasetDetail() {
   const navigate = useNavigate();
   const [isRenaming, setIsRenaming] = useState(false);
   const [newName, setNewName] = useState("");
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const runTwoStepSummary = async () => {
     if (!dataset) return;
@@ -280,35 +284,68 @@ export default function DatasetDetail() {
   };
 
   const handleDownload = async () => {
-    if (!dataset || !dataset.storage_path) return;
+    if (!dataset) return;
     try {
-      const { data, error } = await supabase.storage.from('datasets').download(dataset.storage_path);
-      if (error) throw error;
-      const url = URL.createObjectURL(data);
+      if (isSupabaseConfigured && dataset.storage_path && !String(dataset.storage_path).startsWith("file://")) {
+        const { data, error } = await supabase.storage.from('datasets').download(dataset.storage_path);
+        if (!error && data) {
+          const url = URL.createObjectURL(data);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = dataset.name;
+          document.body.appendChild(a);
+          a.click();
+          URL.revokeObjectURL(url);
+          document.body.removeChild(a);
+          toast.success("Dataset downloaded");
+          return;
+        }
+      }
+      if (fullRows.length === 0) {
+        toast.error("No rows available to download");
+        return;
+      }
+      const cols = previewCols.length > 0 ? previewCols : Object.keys(fullRows[0] || {});
+      const csvLines = [
+        cols.join(","),
+        ...fullRows.map((row) =>
+          cols
+            .map((c) => {
+              const v = row[c] == null ? "" : String(row[c]);
+              return v.includes(",") || v.includes('"') || v.includes("\n")
+                ? `"${v.replace(/"/g, '""')}"`
+                : v;
+            })
+            .join(",")
+        ),
+      ];
+      const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = dataset.name;
+      a.download = dataset.name.endsWith(".csv") ? dataset.name : `${dataset.name}.csv`;
       document.body.appendChild(a);
       a.click();
       URL.revokeObjectURL(url);
       document.body.removeChild(a);
-      toast.success("Dataset downloaded");
-    } catch (err) {
+      toast.success("Dataset exported as CSV");
+    } catch {
       toast.error("Failed to download dataset");
     }
   };
 
   const handleDelete = async () => {
     if (!dataset) return;
-    if (!confirm("Are you sure you want to delete this dataset?")) return;
+    setIsDeleting(true);
     try {
-      await supabase.storage.from('datasets').remove([dataset.storage_path]);
-      const { error } = await supabase.from('datasets').delete().eq('id', dataset.id);
-      if (error) throw error;
+      await deleteWorkspaceDataset(dataset.id);
       toast.success("Dataset deleted");
+      setShowDeleteConfirm(false);
       navigate('/workspace/datasets');
-    } catch (err) {
-      toast.error("Failed to delete dataset");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete dataset");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -318,12 +355,11 @@ export default function DatasetDetail() {
       return;
     }
     try {
-      const { error } = await supabase.from('datasets').update({ name: newName }).eq('id', dataset.id);
-      if (error) throw error;
-      setDataset({ ...dataset, name: newName });
+      await updateWorkspaceDataset(dataset.id, { name: newName.trim() });
+      setDataset({ ...dataset, name: newName.trim() });
       toast.success("Dataset renamed");
-    } catch (err) {
-      toast.error("Failed to rename dataset");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to rename dataset");
     } finally {
       setIsRenaming(false);
     }
@@ -395,7 +431,7 @@ export default function DatasetDetail() {
             <Download className="h-4 w-4 mr-2" />
             Export Pack
           </Button>
-          <Button variant="outline" onClick={handleDelete} className="bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/20 text-rose-400">
+          <Button variant="outline" onClick={() => setShowDeleteConfirm(true)} className="bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/20 text-rose-400">
             <Trash2 className="h-4 w-4 mr-2" />
             Delete
           </Button>
@@ -463,7 +499,7 @@ export default function DatasetDetail() {
                       }`}
                     >
                       <Zap className={`h-3.5 w-3.5 mr-1.5 ${isVirtualMode ? 'text-amber-300 fill-amber-300' : 'text-zinc-400'}`} />
-                      {isVirtualMode ? "⚡ Virtualization Active (50k+ Rows)" : "Enable Server Virtualization"}
+                      {isVirtualMode ? "Virtualization Active (50k+ Rows)" : "Enable Server Virtualization"}
                     </Button>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 border border-zinc-700 text-xs text-zinc-300 font-mono">
                       <Cpu className="h-3.5 w-3.5 text-zinc-200" /> {memoryUsageMB}
@@ -997,22 +1033,26 @@ export default function DatasetDetail() {
                         <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
                           <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap">Today 10:45</span>
                           <div>
-                            <span className="text-zinc-300 font-bold block">Dataset Resynced</span>
-                            <span className="text-zinc-500 block">Agent automatically triggered incremental load.</span>
+                            <span className="text-zinc-300 font-bold block">Dataset Indexed</span>
+                            <span className="text-zinc-500 block">{fullRows.length.toLocaleString()} rows loaded for active analysis.</span>
                           </div>
                         </div>
                         <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
-                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap">Today 08:30</span>
+                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap tabular-nums">
+                            {dataset.updated_at ? new Date(dataset.updated_at).toLocaleDateString() : "Active"}
+                          </span>
                           <div>
-                            <span className="text-zinc-300 font-bold block">RLS Policy Audited</span>
-                            <span className="text-zinc-500 block">System validated policy signature match.</span>
+                            <span className="text-zinc-300 font-bold block">Access Isolation Active</span>
+                            <span className="text-zinc-500 block">Tenant-scoped ownership enforcement enabled.</span>
                           </div>
                         </div>
                         <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
-                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap">Yest. 18:22</span>
+                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap tabular-nums">
+                            {dataset.created_at ? new Date(dataset.created_at).toLocaleDateString() : "Ingested"}
+                          </span>
                           <div>
                             <span className="text-zinc-300 font-bold block">Schema Validation</span>
-                            <span className="text-zinc-500 block">12 columns mapped. Zero PII detected.</span>
+                            <span className="text-zinc-500 block">{previewCols.length || dataset.cols || 0} columns profiled from source file.</span>
                           </div>
                         </div>
                       </div>
@@ -1033,6 +1073,26 @@ export default function DatasetDetail() {
           )}
         </motion.div>
       </AnimatePresence>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#111114] border border-zinc-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <h3 className="text-lg font-bold text-zinc-50">Delete Dataset</h3>
+            <p className="text-sm text-zinc-400">
+              Permanently delete <span className="text-zinc-100 font-medium">"{dataset.name}"</span>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setShowDeleteConfirm(false)} className="text-zinc-400 hover:text-zinc-50">
+                Cancel
+              </Button>
+              <Button onClick={handleDelete} disabled={isDeleting} className="bg-rose-600 text-white hover:bg-rose-500">
+                {isDeleting ? "Deleting..." : "Delete Dataset"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Export Pack Modal */}
       {isExportOpen && (

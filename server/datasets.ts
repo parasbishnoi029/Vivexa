@@ -7,6 +7,11 @@ import { checkDatasetUploadLimit } from "./limits";
 import { hydrateParquetObjectToLocalLake, loadLocalStagedSnapshotRows } from "./services/parquetObjectStore";
 import { arrowFlightEngine } from "./services/arrowFlightEngine";
 import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
+import {
+  extractRequestedWorkspaceId,
+  resolvePureWorkspaceAccess,
+  verifyPureAssetAccess,
+} from "./services/orgAccessGuard";
 
 const upload = multer({ limits: { fileSize: 100 * 1024 * 1024 } });
 export const datasetsRouter = express.Router({ mergeParams: true });
@@ -159,7 +164,15 @@ datasetsRouter.get("/", async (req, res) => {
   }
 
   if (shouldUsePurePostgresMode(user.id)) {
-    const rows = await PurePostgresStore.listDatasets(user.id);
+    const requestedWsId = extractRequestedWorkspaceId(req);
+    const access = await resolvePureWorkspaceAccess(user, requestedWsId);
+    if (!access.allowed) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+    const rows = await PurePostgresStore.listDatasets(user.id, {
+      workspaceId: access.workspaceId,
+      isPersonalWorkspace: access.isPersonalScope,
+    });
     return res.json(successResponse(rows));
   }
 
@@ -185,8 +198,12 @@ datasetsRouter.get("/:id", async (req, res) => {
   }
 
   if (shouldUsePurePostgresMode(user.id)) {
-    const ds = await PurePostgresStore.getDataset(id, user.id);
+    const ds = await PurePostgresStore.getDataset(id);
     if (!ds) return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+    const access = await verifyPureAssetAccess(user, ds, { requireWrite: false });
+    if (!access.allowed) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
     return res.json(successResponse(ds));
   }
 
@@ -202,6 +219,138 @@ datasetsRouter.get("/:id", async (req, res) => {
   }
 
   res.json(successResponse(data));
+});
+
+// PATCH /api/v1/datasets/:id — Rename or update dataset status (works in Pure-Postgres and Supabase)
+datasetsRouter.patch("/:id", async (req, res) => {
+  const user = (req as any).user;
+  const { id } = req.params;
+  if (!user?.id) {
+    return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
+  }
+
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : undefined;
+  const status = typeof req.body?.status === "string" ? req.body.status.trim() : undefined;
+
+  if (name !== undefined && !name) {
+    return res.status(400).json(successResponse(null, { error: "Dataset name cannot be empty" }));
+  }
+
+  if (shouldUsePurePostgresMode(user.id)) {
+    const existing = await PurePostgresStore.getDataset(id);
+    if (!existing) {
+      return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+    }
+    const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+    if (!access.allowed) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+    const updated = await PurePostgresStore.updateDataset(id, {
+      ...(name !== undefined ? { name } : {}),
+      ...(status !== undefined ? { status } : {}),
+    });
+    await PurePostgresStore.appendAuditLog({
+      user_id: user.id,
+      user_email: user.email,
+      action: "DATASET_UPDATED",
+      resource_type: "DATASET",
+      resource_id: id,
+      metadata: { name, status, workspaceId: existing.workspace_id || null },
+    });
+    return res.json(successResponse(updated));
+  }
+
+  const authHeader = req.headers.authorization;
+  const userClient = authHeader
+    ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+        global: { headers: { Authorization: authHeader } },
+      })
+    : supabase;
+
+  const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (name !== undefined) updates.name = name;
+  if (status !== undefined) updates.status = status;
+
+  const { data, error } = await userClient
+    .from("datasets")
+    .update(updates)
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select()
+    .maybeSingle();
+
+  if (error || !data) {
+    return res.status(error ? 500 : 404).json(successResponse(null, { error: error?.message || "Dataset not found" }));
+  }
+
+  return res.json(successResponse(data));
+});
+
+// DELETE /api/v1/datasets/:id — Permanently delete a dataset and its storage artifact
+datasetsRouter.delete("/:id", async (req, res) => {
+  const user = (req as any).user;
+  const { id } = req.params;
+  if (!user?.id) {
+    return res.status(401).json(successResponse(null, { error: "Unauthorized" }));
+  }
+
+  if (shouldUsePurePostgresMode(user.id)) {
+    const existing = await PurePostgresStore.getDataset(id);
+    if (!existing) {
+      return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+    }
+    const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+    if (!access.allowed) {
+      return res.status(access.status).json(successResponse(null, { error: access.error }));
+    }
+    const deleted = await PurePostgresStore.deleteDataset(id);
+    if (!deleted) {
+      return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+    }
+    await PurePostgresStore.appendAuditLog({
+      user_id: user.id,
+      user_email: user.email,
+      action: "DATASET_DELETED",
+      resource_type: "DATASET",
+      resource_id: id,
+      metadata: { workspaceId: existing.workspace_id || null },
+    });
+    return res.json(successResponse({ deleted: true, id }));
+  }
+
+  const authHeader = req.headers.authorization;
+  const userClient = authHeader
+    ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+        global: { headers: { Authorization: authHeader } },
+      })
+    : supabase;
+
+  const { data: existing } = await userClient
+    .from("datasets")
+    .select("id, storage_path")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!existing) {
+    return res.status(404).json(successResponse(null, { error: "Dataset not found" }));
+  }
+
+  if (existing.storage_path && !String(existing.storage_path).startsWith("file://")) {
+    await userClient.storage.from("datasets").remove([existing.storage_path]).catch(() => {});
+  }
+
+  const { error } = await userClient
+    .from("datasets")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return res.status(500).json(successResponse(null, { error: error.message }));
+  }
+
+  return res.json(successResponse({ deleted: true, id }));
 });
 
 // POST /api/v1/datasets/upload
@@ -227,6 +376,11 @@ datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
 
   try {
     if (shouldUsePurePostgresMode(user.id)) {
+      const requestedWsId = extractRequestedWorkspaceId(req);
+      const access = await resolvePureWorkspaceAccess(user, requestedWsId, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
       const fileExt = req.file.originalname.split(".").pop()?.toLowerCase() || "csv";
       const parsed = await parseUploadedBuffer(req.file.buffer, req.file.originalname);
       const qualityScore =
@@ -236,6 +390,7 @@ datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
 
       const created = await PurePostgresStore.createDataset({
         user_id: user.id,
+        workspace_id: access.workspaceId,
         project_id: typeof req.body?.project_id === "string" ? req.body.project_id : null,
         name: req.file.originalname,
         file_name: req.file.originalname,
@@ -384,7 +539,14 @@ datasetsRouter.post("/:id/cleanse", async (req, res) => {
 
     let dataset: any = null;
     if (shouldUsePurePostgresMode(user.id)) {
-      dataset = await PurePostgresStore.getDataset(id, user?.id);
+      const candidate = await PurePostgresStore.getDataset(id);
+      if (candidate) {
+        const access = await verifyPureAssetAccess(user, candidate, { requireWrite: true });
+        if (!access.allowed) {
+          return res.status(access.status).json({ success: false, error: access.error, data: null });
+        }
+        dataset = candidate;
+      }
     } else {
       const { data, error: dErr } = await userClient
         .from("datasets")
@@ -629,9 +791,13 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
     }
 
     if (shouldUsePurePostgresMode(user.id)) {
-      const existing = await PurePostgresStore.getDataset(id, user?.id);
+      const existing = await PurePostgresStore.getDataset(id);
       if (!existing) {
         return res.status(404).json({ success: false, error: "Dataset not found", data: null });
+      }
+      const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json({ success: false, error: access.error, data: null });
       }
       const colsList = columns && columns.length > 0 ? columns : Object.keys(cleanedRows[0] || {});
       const buffer = serializeRowsToCsv(cleanedRows, colsList);
@@ -829,7 +995,14 @@ datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
     const user = (req as any).user;
     let dataset: any = null;
     if (shouldUsePurePostgresMode(user.id)) {
-      dataset = await PurePostgresStore.getDataset(id, user?.id);
+      const candidate = await PurePostgresStore.getDataset(id);
+      if (candidate) {
+        const access = await verifyPureAssetAccess(user, candidate, { requireWrite: false });
+        if (!access.allowed) {
+          return res.status(access.status).json({ success: false, error: access.error });
+        }
+        dataset = candidate;
+      }
     } else {
       const { data, error: dErr } = await userClient
         .from("datasets")
@@ -843,7 +1016,7 @@ datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
       return res.status(404).json({ success: false, error: "Dataset not found" });
     }
 
-    const tenantId = String(user?.id || dataset.user_id || "default_tenant");
+    const tenantId = String(dataset.user_id || user?.id || "default_tenant");
     const lakeTableName = `ds_${String(id).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 48)}`;
     const quoteIdent = (col: string) => `"${col.replace(/"/g, '""')}"`;
 

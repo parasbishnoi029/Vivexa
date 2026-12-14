@@ -216,7 +216,7 @@ export function NotebookInlineModals({
                         key={call}
                         className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 font-mono text-[11px]"
                       >
-                        ⛔ {call}
+                        {call}
                       </span>
                     ))}
                   </div>

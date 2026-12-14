@@ -10,10 +10,15 @@ import { toast } from "sonner";
 import { ShieldCheck, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+import type { CellExecutionMeta } from "./notebooks/notebookExecutor";
+
 interface NotebookModalsProviderProps {
   activeNbId: string;
   cells: Cell[];
   selectedDataset: any;
+  activeDatasetRows?: Record<string, any>[];
+  lastSqlRows?: Record<string, any>[];
+  cellExecutionMeta?: Record<string, CellExecutionMeta>;
   kernelVariables: Record<string, any>;
   activeFocusedCellId: string | null;
   updateCellCode: (cellId: string, code: string) => void;
@@ -25,6 +30,9 @@ interface NotebookModalsProviderProps {
 export function NotebookModalsProvider({
   cells,
   selectedDataset,
+  activeDatasetRows,
+  lastSqlRows,
+  cellExecutionMeta,
   kernelVariables,
   activeFocusedCellId,
   updateCellCode,
@@ -114,6 +122,8 @@ export function NotebookModalsProvider({
         onClose={() => modalStore.closeModal("showVariableInspectorModal")}
         variables={kernelVariables}
         selectedDataset={selectedDataset}
+        activeDatasetRows={activeDatasetRows}
+        lastSqlRows={lastSqlRows}
       />
 
       {/* Reactive DAG Lineage Modal */}
@@ -121,6 +131,7 @@ export function NotebookModalsProvider({
         isOpen={modalStore.showReactiveDAGModal}
         onClose={() => modalStore.closeModal("showReactiveDAGModal")}
         cells={cells}
+        cellExecutionMeta={cellExecutionMeta}
         onExecuteCell={(cellId) => {
           executeCell(cellId);
         }}

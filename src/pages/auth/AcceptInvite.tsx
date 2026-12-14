@@ -19,6 +19,7 @@ import {
 import { supabase } from "../../lib/supabase";
 import { useAuthStore } from "../../stores/authStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { acceptOrganizationInvitation } from "../../lib/workspaceApi";
 import { Button } from "../../components/ui/button";
 import { toast } from "sonner";
 
@@ -40,7 +41,7 @@ interface InvitationDetails {
 export default function AcceptInvite() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user, setUser } = useAuthStore();
+  const { user, session, signOut } = useAuthStore();
   const { setSelectedWorkspaceId } = useWorkspaceStore();
 
   const inviteId = searchParams.get("invite_id") || searchParams.get("id") || searchParams.get("token") || "";
@@ -74,8 +75,9 @@ export default function AcceptInvite() {
           localStorage.setItem("pending_invite_email", emailParam);
         }
 
-        const sessionResult = await supabase.auth.getSession();
-        const token = sessionResult.data.session?.access_token;
+        const storeToken = useAuthStore.getState().session?.access_token;
+        const sbSession = storeToken ? null : (await supabase.auth.getSession().catch(() => null))?.data?.session;
+        const token = storeToken || sbSession?.access_token;
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (token) {
           headers["Authorization"] = `Bearer ${token}`;
@@ -127,61 +129,48 @@ export default function AcceptInvite() {
 
     setAccepting(true);
     try {
-      const sessionResult = await supabase.auth.getSession();
-      const session = sessionResult.data.session;
-      if (!session) {
+      const storeToken = session?.access_token || useAuthStore.getState().session?.access_token;
+      const sbSession = storeToken ? null : (await supabase.auth.getSession().catch(() => null))?.data?.session;
+      const token = storeToken || sbSession?.access_token;
+      if (!token) {
         toast.error("Your session has expired. Please sign in again.");
         navigate(`/login?invite_id=${encodeURIComponent(inviteId)}`);
         return;
       }
 
-      const res = await fetch(`/api/v1/organization/invitations/${encodeURIComponent(inviteId)}/accept`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({ id: inviteId })
-      });
+      const result = await acceptOrganizationInvitation(inviteId);
+      localStorage.removeItem("pending_invite_id");
+      localStorage.removeItem("pending_invite_email");
 
-      const json = await res.json();
-
-      if (json.success) {
-        localStorage.removeItem("pending_invite_id");
-        localStorage.removeItem("pending_invite_email");
-
-        const targetWorkspaceId = json.data?.workspace_id || invitation?.workspace_id;
-        if (targetWorkspaceId) {
-          setSelectedWorkspaceId(targetWorkspaceId);
-        }
-
-        setIsSuccess(true);
-        toast.success(json.data?.message || `Welcome to ${invitation?.workspace_name || "the workspace"}!`);
-
-        setTimeout(() => {
-          navigate("/workspace");
-        }, 1200);
-      } else {
-        const errorMsg = json.error || json.meta?.error || "Failed to accept the invitation.";
-        toast.error(errorMsg);
-        setErrorMessage(errorMsg);
+      const targetWorkspaceId = result?.workspace_id || invitation?.workspace_id;
+      if (targetWorkspaceId) {
+        setSelectedWorkspaceId(targetWorkspaceId);
+        window.dispatchEvent(new CustomEvent("vivexa_orgs_updated", { detail: { workspaceId: targetWorkspaceId } }));
       }
+
+      setIsSuccess(true);
+      toast.success(result?.message || `Welcome to ${invitation?.workspace_name || "the workspace"}!`);
+
+      setTimeout(() => {
+        navigate("/workspace");
+      }, 1000);
     } catch (err: any) {
       console.error("Error accepting invitation:", err);
-      toast.error(err.message || "An unexpected error occurred.");
+      const errorMsg = err?.message || "Failed to accept the invitation.";
+      toast.error(errorMsg);
+      setErrorMessage(errorMsg);
     } finally {
       setAccepting(false);
     }
   };
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    setUser(null);
+    await signOut();
     toast.info("Signed out. You can now sign in with the invited account.");
   };
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden selection:bg-zinc-100 text-zinc-950 selection:">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden">
       {/* Background Subtle Gradient Accents */}
       <div className="absolute -top-40 -left-40 w-96 h-96 bg-zinc-900 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />

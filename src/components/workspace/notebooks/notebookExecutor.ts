@@ -1,6 +1,28 @@
 import { pyodideSandbox } from "@/lib/pyodideSandbox";
+import { duckdbEngine } from "@/lib/duckdbEngine";
 import { AdaptiveQueryRouter } from "@/lib/adaptiveQueryRouter";
-import type { KernelStatus, Notebook, VariableInfo } from "@/stores/workspaceStore";
+import type { KernelStatus, Notebook, NotebookParameter, VariableInfo } from "@/stores/workspaceStore";
+import { buildPythonParamsMap, interpolateSqlParams } from "./NotebookParametersBar";
+
+export interface CellExecutionMeta {
+  durationMs: number;
+  timestamp: string;
+  executionCount: number;
+  lastExecutedCode: string;
+}
+
+export interface ExecutionHistoryEntry {
+  id: string;
+  cellId: string;
+  cellType: "python" | "sql";
+  snippet: string;
+  code: string;
+  durationMs: number;
+  rowCount?: number;
+  status: "success" | "error";
+  engine?: string;
+  timestamp: string;
+}
 
 export interface RunCellParams {
   cellId: string;
@@ -11,16 +33,17 @@ export interface RunCellParams {
   datasetRows?: Record<string, any>[];
   lastSqlRows?: Record<string, any>[];
   lastSqlKey?: string;
+  parameters?: NotebookParameter[];
+  executionCount?: number;
   accessToken?: string;
   controller: AbortController;
   setNotebooks: (updater: Notebook[] | ((prev: Notebook[]) => Notebook[])) => void;
   setMarkdownEditModes: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
-  setCellExecutionMeta: React.Dispatch<
-    React.SetStateAction<Record<string, { durationMs: number; timestamp: string }>>
-  >;
+  setCellExecutionMeta: React.Dispatch<React.SetStateAction<Record<string, CellExecutionMeta>>>;
   setKernelVariables: (vars: Record<string, VariableInfo>) => void;
   setKernelStatus: (status: KernelStatus) => void;
   onSqlResultRows?: (rows: Record<string, any>[], columns: string[]) => void;
+  onRecordHistory?: (entry: ExecutionHistoryEntry) => void;
   onToastError: (msg: string) => void;
   onCleanupController: () => void;
 }
@@ -34,6 +57,8 @@ export async function runNotebookCell({
   datasetRows,
   lastSqlRows,
   lastSqlKey,
+  parameters = [],
+  executionCount = 1,
   accessToken,
   controller,
   setNotebooks,
@@ -42,6 +67,7 @@ export async function runNotebookCell({
   setKernelVariables,
   setKernelStatus,
   onSqlResultRows,
+  onRecordHistory,
   onToastError,
   onCleanupController,
 }: RunCellParams): Promise<void> {
@@ -112,6 +138,7 @@ export async function runNotebookCell({
         datasetName: selectedDataset?.name || "dataset",
         sqlRows: lastSqlRows,
         sqlKey: lastSqlKey,
+        params: buildPythonParamsMap(parameters),
       });
 
       if (controller.signal.aborted) {
@@ -122,11 +149,35 @@ export async function runNotebookCell({
 
       const endTime = performance.now();
       const durationMs = Math.round(endTime - startTime);
+      const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
       setCellExecutionMeta((prev) => ({
         ...prev,
-        [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() },
+        [cellId]: {
+          durationMs,
+          timestamp,
+          executionCount,
+          lastExecutedCode: cell.code,
+        },
       }));
+
+      onRecordHistory?.({
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        cellId,
+        cellType: "python",
+        snippet:
+          cell.code
+            .split("\n")
+            .find((l) => l.trim() && !l.trim().startsWith("#"))
+            ?.trim()
+            .slice(0, 72) || cell.code.trim().slice(0, 72) || "(empty)",
+        code: cell.code,
+        durationMs,
+        rowCount: pyResult.totalRows ?? pyResult.tableData?.length,
+        status: pyResult.success && !pyResult.securityBlocked ? "success" : "error",
+        engine: pyResult.engine || "Pyodide WASM",
+        timestamp,
+      });
 
       setNotebooks((prev) =>
         prev.map((nb) =>
@@ -177,12 +228,17 @@ export async function runNotebookCell({
                     const cleanFigures = pyResult.figures.map((fig) =>
                       fig.startsWith("data:") ? fig.split(",")[1] : fig
                     );
+                    const hasTable = Array.isArray(pyResult.tableData) && pyResult.tableData.length > 0;
                     return {
                       ...c,
                       isExecuting: false,
                       output: {
                         type: "chart" as const,
                         images: cleanFigures,
+                        data: hasTable ? pyResult.tableData : undefined,
+                        rows: hasTable ? pyResult.tableData : undefined,
+                        columns: hasTable ? pyResult.columns || Object.keys(pyResult.tableData![0] || {}) : undefined,
+                        rowCount: hasTable ? pyResult.totalRows ?? pyResult.tableData!.length : undefined,
                         text: [pyResult.stdout, pyResult.result].filter(Boolean).join("\n").trim(),
                         engine: pyResult.engine || "Pyodide WASM",
                       },
@@ -276,6 +332,42 @@ export async function runNotebookCell({
   // SQL execution via real DuckDB-WASM with clean server SQL failover
   if (cell.type === "sql") {
     try {
+      const interpolated = interpolateSqlParams(cell.code, parameters);
+      if (interpolated.missingParams.length > 0) {
+        const missingList = interpolated.missingParams.map((m) => `{{${m}}}`).join(", ");
+        setNotebooks((prev) =>
+          prev.map((nb) =>
+            nb.id !== activeNbId
+              ? nb
+              : {
+                  ...nb,
+                  cells: nb.cells.map((c) =>
+                    c.id === cellId
+                      ? {
+                          ...c,
+                          isExecuting: false,
+                          output: {
+                            type: "error" as const,
+                            engine: "DuckDB-WASM",
+                            error: {
+                              error_class: "MissingParameterError",
+                              message: `Undefined notebook parameter(s): ${missingList}`,
+                              suggested_fix:
+                                "Open the Parameters bar above and define a value for each {{parameter}} referenced in this query.",
+                              line_number: null,
+                            },
+                          },
+                        }
+                      : c
+                  ),
+                }
+          )
+        );
+        setKernelStatus("Idle");
+        onCleanupController();
+        return;
+      }
+
       const datasetInfo = selectedDataset
         ? {
             id: selectedDataset.id,
@@ -293,7 +385,7 @@ export async function runNotebookCell({
           }
         : undefined;
 
-      const routerResult = await AdaptiveQueryRouter.execute(cell.code, datasetInfo, resolvedRows);
+      const routerResult = await AdaptiveQueryRouter.execute(interpolated.sql, datasetInfo, resolvedRows);
 
       if (controller.signal.aborted) {
         onCleanupController();
@@ -302,9 +394,16 @@ export async function runNotebookCell({
       }
 
       const durationMs = Math.round(routerResult.durationMs || performance.now() - startTime);
+      const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
       setCellExecutionMeta((prev) => ({
         ...prev,
-        [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() },
+        [cellId]: {
+          durationMs,
+          timestamp,
+          executionCount,
+          lastExecutedCode: cell.code,
+        },
       }));
 
       const engineLabel =
@@ -313,6 +412,23 @@ export async function runNotebookCell({
           : routerResult.engine === "Server-OLAP-Streaming"
             ? "Server SQL"
             : routerResult.engine;
+
+      onRecordHistory?.({
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        cellId,
+        cellType: "sql",
+        snippet:
+          interpolated.sql
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 72) || "(empty SQL)",
+        code: cell.code,
+        durationMs,
+        rowCount: routerResult.success ? routerResult.rowCount ?? routerResult.rows?.length ?? 0 : undefined,
+        status: routerResult.success ? "success" : "error",
+        engine: engineLabel,
+        timestamp,
+      });
 
       setNotebooks((prev) =>
         prev.map((nb) =>
@@ -334,7 +450,7 @@ export async function runNotebookCell({
                           error_class: "SQLQueryError",
                           message: routerResult.error || "SQL query execution failed.",
                           suggested_fix:
-                            "Query against table `dataset` (or `df` / `data`) and verify column names in the Schema Explorer.",
+                            "Query against table `dataset` (or any mounted table listed in Schema Explorer) and verify column names.",
                           line_number: null,
                         },
                       },
@@ -349,6 +465,9 @@ export async function runNotebookCell({
                         ? Object.keys(rows[0])
                         : [];
 
+                  const paramSuffix =
+                    interpolated.appliedCount > 0 ? ` · ${interpolated.appliedCount} param(s) applied` : "";
+
                   return {
                     ...c,
                     isExecuting: false,
@@ -359,7 +478,7 @@ export async function runNotebookCell({
                       columns,
                       rowCount: routerResult.rowCount ?? rows.length,
                       engine: engineLabel,
-                      text: `${rows.length.toLocaleString()} rows in ${durationMs}ms (${engineLabel}) — available in Python as sql_df`,
+                      text: `${rows.length.toLocaleString()} rows in ${durationMs}ms (${engineLabel})${paramSuffix} — bound in Python as sql_df`,
                     },
                   };
                 }),
@@ -441,7 +560,12 @@ export async function runNotebookCell({
     const durationMs = Math.round(performance.now() - startTime);
     setCellExecutionMeta((prev) => ({
       ...prev,
-      [cellId]: { durationMs, timestamp: new Date().toLocaleTimeString() },
+      [cellId]: {
+        durationMs,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        executionCount,
+        lastExecutedCode: cell.code,
+      },
     }));
 
     setNotebooks((prev) =>
@@ -499,4 +623,102 @@ export async function runNotebookCell({
     onCleanupController();
     setKernelStatus("Idle");
   }
+}
+
+/**
+ * Computes a real DuckDB EXPLAIN physical query plan for a SQL cell (with parameter interpolation).
+ */
+export async function explainSqlCell(
+  sqlQuery: string,
+  datasetRows?: Record<string, any>[],
+  datasetName?: string,
+  parameters: NotebookParameter[] = []
+): Promise<{ success: boolean; plan?: string; error?: string }> {
+  const { sql: interpolatedSql, missingParams } = interpolateSqlParams(sqlQuery, parameters);
+  if (missingParams.length > 0) {
+    return {
+      success: false,
+      error: `Define parameter(s) ${missingParams.map((m) => `{{${m}}}`).join(", ")} before running EXPLAIN.`,
+    };
+  }
+  const cleanSql = interpolatedSql.trim().replace(/;+$/, "");
+  if (!cleanSql) {
+    return { success: false, error: "Write a SQL query before running EXPLAIN." };
+  }
+  try {
+    if (datasetRows && datasetRows.length > 0) {
+      await duckdbEngine.registerDatasetAliases(datasetRows, datasetName);
+    }
+    const plan = await duckdbEngine.explain(cleanSql);
+    return { success: true, plan };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to generate DuckDB EXPLAIN plan." };
+  }
+}
+
+/**
+ * Lightweight RFC-4180 compliant CSV parser for instant local CSV loading inside Python & SQL Studio.
+ */
+export function parseStudioCsvText(csvText: string, maxRows = 15000): Record<string, any>[] {
+  const rows: string[][] = [];
+  let curRow: string[] = [];
+  let curField = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csvText[i + 1] === '"') {
+          curField += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        curField += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      curRow.push(curField);
+      curField = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && csvText[i + 1] === "\n") i++;
+      curRow.push(curField);
+      curField = "";
+      if (curRow.some((cell) => cell.trim() !== "")) {
+        rows.push(curRow);
+        if (rows.length > maxRows) break;
+      }
+      curRow = [];
+    } else {
+      curField += ch;
+    }
+  }
+  if (curField.length > 0 || curRow.length > 0) {
+    curRow.push(curField);
+    if (curRow.some((cell) => cell.trim() !== "")) {
+      rows.push(curRow);
+    }
+  }
+
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((h, idx) => h.trim() || `column_${idx + 1}`);
+  return rows.slice(1).map((vals) => {
+    const obj: Record<string, any> = {};
+    headers.forEach((h, idx) => {
+      const raw = (vals[idx] ?? "").trim();
+      if (raw === "") {
+        obj[h] = null;
+      } else if (raw === "true" || raw === "false") {
+        obj[h] = raw === "true";
+      } else {
+        const cleaned = raw.replace(/[$,£€¥%\s,]/g, "");
+        const num = Number(cleaned);
+        obj[h] = cleaned !== "" && !Number.isNaN(num) && /^[-+]?\d*\.?\d+$/.test(cleaned) ? num : raw;
+      }
+    });
+    return obj;
+  });
 }

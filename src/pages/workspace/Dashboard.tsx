@@ -4,8 +4,8 @@ import { useAuthStore } from "@/stores/authStore";
 import { useWorkspaceRealtime } from "@/hooks/useWorkspaceRealtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { createWorkspaceProject } from "@/lib/workspaceApi";
 
 // Dashboard Modular Components
 import { DashboardHeader } from "@/components/workspace/dashboard/DashboardHeader";
@@ -404,20 +404,15 @@ export default function WorkspaceDashboard() {
 
   const handleCreateProject = async (data: any) => {
     try {
-      const { error } = await supabase.from('projects').insert({
+      await createWorkspaceProject({
         name: data.name,
         description: data.description,
         industry: data.industry,
-        owner_id: user?.id,
-        settings: {
-          goal: data.goal,
-          currency: data.currency,
-          theme: data.theme,
-          privacy: data.privacy
-        }
+        goal: data.goal,
+        currency: data.currency,
+        theme: data.theme,
+        privacy: data.privacy,
       });
-
-      if (error) throw error;
 
       toast.success("Project created successfully");
       setIsWizardOpen(false);

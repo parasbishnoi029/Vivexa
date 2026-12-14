@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { supabase } from "@/lib/supabase";
 import { parseDatasetFile } from "@/lib/datasetParser";
+import { fetchWorkspaceDatasets, fetchDatasetRows } from "@/lib/workspaceApi";
 import { jsPDF } from "jspdf";
 import pptxgen from "pptxgenjs";
 import { exportRowsToCsv, exportSheetsToExcel } from "@/lib/excelExport";
@@ -175,28 +175,23 @@ export default function DashboardsBuilder() {
         });
       }
 
-      // Fetch user datasets from Supabase
+      // Fetch user datasets via unified backend API (supports Pure-Postgres and Supabase)
       if (user) {
         try {
-          const { data, error } = await supabase
-            .from("datasets")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false });
-
-          if (data && data.length > 0) {
+          const data = await fetchWorkspaceDatasets();
+          if (data.length > 0) {
             const userMapped = data.map(d => ({
               id: d.id,
               name: d.name,
-              category: "Cloud Lakehouse",
-              row_count: d.rows || d.row_count || 1000,
-              storage_path: d.storage_path,
+              category: "Workspace Warehouse",
+              row_count: d.rows || d.row_count || 0,
+              storage_path: d.storage_path || undefined,
               isSupabase: true
             }));
             allDatasets = [...userMapped, ...allDatasets];
           }
         } catch (e) {
-          console.error("Error loading Supabase datasets:", e);
+          console.error("Error loading workspace datasets:", e);
         }
       }
 
@@ -239,32 +234,33 @@ export default function DashboardsBuilder() {
       return;
     }
 
-    // Case C: Supabase Cloud Lakehouse Dataset
-    if (dsMeta?.isSupabase && dsMeta.storage_path) {
+    // Case C: Workspace / Warehouse Dataset (Pure-Postgres or Supabase)
+    if (dsMeta && !dsMeta.isSample) {
       try {
-        const { data, error } = await supabase.storage
-          .from("datasets")
-          .download(dsMeta.storage_path);
-
-        if (error) throw error;
-        if (data) {
-          const parsed = await parseDatasetFile(data, dsMeta.name);
-          if (parsed && parsed.rows.length > 0) {
-            setDatasetRows(parsed.rows);
-            setDatasetColumns(parsed.columns);
-            setVisibleColumns(parsed.columns.slice(0, 8));
-            setIsLoadingData(false);
-            toast.success(`Loaded ${dsMeta.name} from Cloud Lakehouse`);
-            return;
-          }
+        const hydrated = await fetchDatasetRows(dsMeta.id, { limit: 1000 });
+        if (hydrated.rows.length > 0) {
+          setDatasetRows(hydrated.rows);
+          setDatasetColumns(hydrated.columns);
+          setVisibleColumns(hydrated.columns.slice(0, 8));
+          setIsLoadingData(false);
+          toast.success(`Loaded ${dsMeta.name} (${hydrated.rows.length.toLocaleString()} rows)`);
+          return;
         }
+        toast.warning(`No stored rows found for "${dsMeta.name}".`);
+        setDatasetRows([]);
+        setDatasetColumns([]);
+        setVisibleColumns([]);
+        setIsLoadingData(false);
+        return;
       } catch (err) {
-        console.error("Failed to download dataset from Supabase:", err);
-        toast.error("Failed to fetch cloud dataset. Falling back to default benchmark.");
+        console.error("Failed to fetch workspace dataset:", err);
+        toast.error(`Failed to load "${dsMeta.name}".`);
+        setIsLoadingData(false);
+        return;
       }
     }
 
-    // Fallback: Default to first sample
+    // Fallback: Default to first benchmark sample
     const fallback = ENTERPRISE_SAMPLE_DATASETS[0];
     setDatasetRows(fallback.generateRows());
     setDatasetColumns(fallback.columns);
@@ -285,43 +281,33 @@ export default function DashboardsBuilder() {
     return inferDatasetSchema(datasetRows, datasetColumns, currentSampleMeta);
   }, [datasetRows, datasetColumns, currentSampleMeta]);
 
-  // 4. Live Streaming Simulation Engine
+  // 4. Real Auto-Refresh Polling (re-queries backend rows without mutating data with random numbers)
   useEffect(() => {
     if (!isLiveStreaming) return;
+    const isSample = ENTERPRISE_SAMPLE_DATASETS.some(s => s.id === selectedDatasetId);
+    if (isSample || selectedDatasetId === "workspace-active-dataset") {
+      return;
+    }
 
-    const interval = setInterval(() => {
-      setDatasetRows(prev => {
-        if (prev.length === 0) return prev;
-        const base = prev[Math.floor(Math.random() * prev.length)];
-        const newRow = { ...base };
-        
-        // Update identifier
-        if (newRow.transaction_id) newRow.transaction_id = `TX-${Date.now().toString().slice(-6)}`;
-        if (newRow.order_number) newRow.order_number = `ORD-${Date.now().toString().slice(-6)}`;
-        if (newRow.admission_id) newRow.admission_id = `ADM-${Date.now().toString().slice(-6)}`;
-        if (newRow.shipment_tracking_id) newRow.shipment_tracking_id = `TRK-${Date.now().toString().slice(-6)}`;
+    let cancelled = false;
+    const pollDataset = async () => {
+      try {
+        const hydrated = await fetchDatasetRows(selectedDatasetId, { limit: 1000 });
+        if (!cancelled && hydrated.rows.length > 0) {
+          setDatasetRows(hydrated.rows);
+          setDatasetColumns(hydrated.columns);
+        }
+      } catch {
+        // Silent retry on next poll tick
+      }
+    };
 
-        // Update timestamps to current time
-        const nowIso = new Date().toISOString().split("T")[0];
-        if (newRow.event_date) newRow.event_date = nowIso;
-        if (newRow.order_date) newRow.order_date = nowIso;
-        if (newRow.admission_date) newRow.admission_date = nowIso;
-        if (newRow.dispatch_date) newRow.dispatch_date = nowIso;
-
-        // Apply realistic random delta to numeric measures
-        measures.forEach(m => {
-          if (typeof newRow[m] === "number") {
-            const delta = (Math.random() * 0.4 - 0.15) * newRow[m];
-            newRow[m] = Math.max(10, Number((newRow[m] + delta).toFixed(2)));
-          }
-        });
-
-        return [newRow, ...prev.slice(0, 1999)];
-      });
-    }, 2500);
-
-    return () => clearInterval(interval);
-  }, [isLiveStreaming, measures]);
+    const interval = setInterval(pollDataset, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isLiveStreaming, selectedDatasetId]);
 
   // 5. Data Slicing & Filtering Pipeline
   const filteredRows = useMemo(() => {
@@ -337,7 +323,7 @@ export default function DashboardsBuilder() {
             if (dateRange === "7D" && (diffDays < 0 || diffDays > 7)) return false;
             if (dateRange === "30D" && (diffDays < 0 || diffDays > 30)) return false;
             if (dateRange === "90D" && (diffDays < 0 || diffDays > 90)) return false;
-            if (dateRange === "YTD" && rowDate.getFullYear() !== 2026) return false;
+            if (dateRange === "YTD" && rowDate.getFullYear() !== CURRENT_DATE.getFullYear()) return false;
           }
         } catch (e) {}
       }

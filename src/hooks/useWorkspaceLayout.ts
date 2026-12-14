@@ -19,11 +19,29 @@ import { supabase } from "@/lib/supabase";
 import { isAdminRole } from "@/lib/rbac";
 import { useNotifications } from "@/hooks/useNotifications";
 import { WORKSPACE_NAV_SECTIONS, type UnifiedCommandItem } from "@/config/workspaceNavigation";
+import {
+  fetchUserOrganizations,
+  createOrganization,
+  fetchIncomingInvitations,
+  acceptOrganizationInvitation,
+  fetchWorkspaceDatasets,
+  fetchWorkspaceProjects,
+} from "@/lib/workspaceApi";
 
 const NAV_COLLAPSED_STORAGE_KEY = "vivexa_nav_collapsed_v4";
 
 export function useWorkspaceLayout() {
   const { user, session } = useAuthStore();
+  const {
+    selectedWorkspaceId,
+    setSelectedWorkspaceId,
+    workspaces,
+    setWorkspaces,
+    incomingInvitesCount,
+    setIncomingInvitesCount,
+    pinnedItems = [],
+    unpinItem,
+  } = useWorkspaceStore();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -134,20 +152,20 @@ export function useWorkspaceLayout() {
 
   useEffect(() => {
     async function loadIndexedData() {
-      if (!user) return;
+      if (!user || !session?.access_token) return;
       try {
-        const [projRes, dsRes] = await Promise.all([
-          supabase.from("projects").select("id, name, description, industry").limit(25),
-          supabase.from("datasets").select("id, name, row_count, column_count, format").limit(25),
+        const [projs, dss] = await Promise.all([
+          fetchWorkspaceProjects().catch(() => []),
+          fetchWorkspaceDatasets().catch(() => []),
         ]);
-        if (projRes.data) setSearchProjects(projRes.data);
-        if (dsRes.data) setSearchDatasets(dsRes.data);
+        setSearchProjects(projs.slice(0, 25));
+        setSearchDatasets(dss.slice(0, 25));
       } catch {
         // non-fatal
       }
     }
     loadIndexedData();
-  }, [user?.id]);
+  }, [user?.id, session?.access_token, selectedWorkspaceId]);
 
   const commandPaletteItems = useMemo<UnifiedCommandItem[]>(() => {
     const items: UnifiedCommandItem[] = [
@@ -339,10 +357,9 @@ export function useWorkspaceLayout() {
     };
   }, []);
 
-  const { selectedWorkspaceId, setSelectedWorkspaceId, pinnedItems = [], unpinItem } = useWorkspaceStore();
-  const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [showNewWorkspaceModal, setShowNewWorkspaceModal] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [newWorkspaceIndustry, setNewWorkspaceIndustry] = useState("Enterprise Analytics");
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
 
   const navigationAbortControllerRef = useRef<AbortController | null>(null);
@@ -417,64 +434,56 @@ export function useWorkspaceLayout() {
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    async function loadWorkspaces() {
-      if (!user) return;
-      try {
-        const sessionResult = await supabase.auth.getSession();
-        const activeSession = sessionResult.data.session;
-        if (!activeSession || !active) return;
-
-        const res = await fetch("/api/v1/organization/workspaces", {
-          headers: { Authorization: `Bearer ${activeSession.access_token}` },
-          signal: controller.signal,
-        });
-        const json = await res.json();
-        if (active && json.success && Array.isArray(json.data)) {
-          setWorkspaces(json.data);
-          const activeId = useWorkspaceStore.getState().selectedWorkspaceId;
-          if (!json.data.find((w: any) => w.id === activeId) && json.data.length > 0) {
-            setSelectedWorkspaceId(json.data[0].id);
-          }
-        }
-      } catch (err: any) {
-        if (err?.name !== "AbortError") console.warn("Error fetching workspaces:", err);
+  const refreshWorkspaces = async (signal?: AbortSignal) => {
+    if (!user || !session?.access_token) return;
+    try {
+      const [orgs, incoming] = await Promise.all([
+        fetchUserOrganizations(signal),
+        fetchIncomingInvitations().catch(() => []),
+      ]);
+      setWorkspaces(orgs);
+      setIncomingInvitesCount(incoming.length);
+      const activeId = useWorkspaceStore.getState().selectedWorkspaceId;
+      if (orgs.length > 0 && (!activeId || activeId === "all" || !orgs.some((w) => w.id === activeId))) {
+        setSelectedWorkspaceId(orgs[0].id);
       }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") console.warn("Error fetching organizations:", err);
     }
-    loadWorkspaces();
-    return () => {
-      active = false;
-      controller.abort();
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refreshWorkspaces(controller.signal);
+    const onRefresh = () => {
+      refreshWorkspaces();
     };
-  }, [user?.id]);
+    window.addEventListener("vivexa_orgs_updated", onRefresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("vivexa_orgs_updated", onRefresh);
+    };
+  }, [user?.id, session?.access_token]);
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWorkspaceName.trim()) return;
     setIsCreatingWorkspace(true);
     try {
-      const sessionResult = await supabase.auth.getSession();
-      const activeSession = sessionResult.data.session;
-      if (!activeSession) return;
-      const res = await fetch("/api/v1/organization/workspaces", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeSession.access_token}` },
-        body: JSON.stringify({ name: newWorkspaceName.trim() }),
+      const created = await createOrganization({
+        name: newWorkspaceName.trim(),
+        industry: newWorkspaceIndustry.trim() || "Enterprise Analytics",
       });
-      const json = await res.json();
-      if (json.success && json.data) {
-        toast.success(`Created workspace: ${json.data.name}`);
-        setShowNewWorkspaceModal(false);
-        setNewWorkspaceName("");
-        setSelectedWorkspaceId(json.data.id);
-        setTimeout(() => window.location.reload(), 500);
-      } else {
-        toast.error(json.error || "Failed to create workspace");
-      }
-    } catch {
-      toast.error("An error occurred during workspace creation.");
+      toast.success(`Created organization: ${created.name}`);
+      setShowNewWorkspaceModal(false);
+      setNewWorkspaceName("");
+      setNewWorkspaceIndustry("Enterprise Analytics");
+      const updatedList = await fetchUserOrganizations().catch(() => [...workspaces, created]);
+      setWorkspaces(updatedList);
+      setSelectedWorkspaceId(created.id);
+      window.dispatchEvent(new CustomEvent("vivexa_orgs_updated", { detail: { workspaceId: created.id } }));
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create organization");
     } finally {
       setIsCreatingWorkspace(false);
     }
@@ -526,35 +535,29 @@ export function useWorkspaceLayout() {
 
   useEffect(() => {
     async function checkPendingInvitation() {
-      if (!user) return;
+      if (!user || !session?.access_token) return;
       const pendingInviteId = localStorage.getItem("pending_invite_id");
       if (!pendingInviteId) return;
       try {
-        const sessionResult = await supabase.auth.getSession();
-        const activeSession = sessionResult.data.session;
-        if (!activeSession) return;
-        const res = await fetch(`/api/v1/organization/invitations/${pendingInviteId}/accept`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeSession.access_token}` },
-        });
-        const data = await res.json();
-        if (data.success) {
-          toast.success("Successfully joined the workspace!");
-          if (data.data?.workspace_id) setSelectedWorkspaceId(data.data.workspace_id);
-          setTimeout(() => window.location.reload(), 1000);
-        } else {
-          toast.error(data.error || data.meta?.error || "Could not auto-join the workspace.");
+        const result = await acceptOrganizationInvitation(pendingInviteId);
+        toast.success(result.message || "Joined organization workspace");
+        if (result.workspace_id) {
+          setSelectedWorkspaceId(result.workspace_id);
         }
-      } catch {
-        // ignore
+        await refreshWorkspaces();
+      } catch (err: any) {
+        toast.error(err?.message || "Could not auto-join the organization.");
       } finally {
         localStorage.removeItem("pending_invite_id");
+        localStorage.removeItem("pending_invite_email");
       }
     }
     checkPendingInvitation();
-  }, [user]);
+  }, [user?.id, session?.access_token]);
 
-  const activeWorkspaceName = workspaces.find((w: any) => w.id === selectedWorkspaceId)?.name || "Enterprise Core";
+  const activeWorkspace = workspaces.find((w) => w.id === selectedWorkspaceId) || workspaces[0] || null;
+  const activeWorkspaceName = activeWorkspace?.name || "Personal Workspace";
+  const activeWorkspaceRole = activeWorkspace?.user_role || "owner";
   const hasAdminPermission = isAdminRole(userRole, user?.email);
 
   return {
@@ -590,11 +593,16 @@ export function useWorkspaceLayout() {
     pinnedItems,
     unpinItem,
     workspaces,
+    activeWorkspace,
     activeWorkspaceName,
+    activeWorkspaceRole,
+    incomingInvitesCount,
     showNewWorkspaceModal,
     setShowNewWorkspaceModal,
     newWorkspaceName,
     setNewWorkspaceName,
+    newWorkspaceIndustry,
+    setNewWorkspaceIndustry,
     isCreatingWorkspace,
     handleCreateWorkspace,
     hasAdminPermission,
