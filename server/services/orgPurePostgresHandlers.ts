@@ -157,14 +157,26 @@ export function createOrgPurePostgresRouter(): express.Router {
       activeWs = defaultWs;
     }
 
-    const [members, invitations, datasets, projects, reports, auditLogs] = await Promise.all([
+    const [members, invitations, datasets, projects, reports, notebooks, forecasts, allAuditLogs] = await Promise.all([
       PurePostgresExtendedStore.listWorkspaceMembers(activeWs.id),
       PurePostgresExtendedStore.listWorkspaceInvitations(activeWs.id),
       PurePostgresStore.listDatasets(user.id, { workspaceId: activeWs.id, isPersonalWorkspace: activeWs.is_personal }),
       PurePostgresStore.listProjects(user.id, { workspaceId: activeWs.id, isPersonalWorkspace: activeWs.is_personal }),
       PurePostgresStore.listReports(user.id, { workspaceId: activeWs.id, isPersonalWorkspace: activeWs.is_personal }),
-      PurePostgresStore.listAuditLogs({ userId: user.id, limit: 30 }),
+      PurePostgresExtendedStore.listNotebooks(user.id, { workspaceId: activeWs.id, isPersonalWorkspace: activeWs.is_personal }),
+      PurePostgresExtendedStore.listForecasts(user.id, { workspaceId: activeWs.id, isPersonalWorkspace: activeWs.is_personal }),
+      PurePostgresStore.listAuditLogs({ limit: 120 }),
     ]);
+
+    const auditLogs = allAuditLogs
+      .filter((log) => {
+        const metaWsId = log.metadata?.workspaceId || log.metadata?.workspace_id || null;
+        if (activeWs!.is_personal) {
+          return log.user_id === user.id && (!metaWsId || metaWsId === activeWs!.id);
+        }
+        return log.resource_id === activeWs!.id || metaWsId === activeWs!.id;
+      })
+      .slice(0, 40);
 
     const callerMember = members.find((m) => m.user_id === user.id);
     const currentUserRole =
@@ -173,6 +185,7 @@ export function createOrgPurePostgresRouter(): express.Router {
         : normalizeOrgRole(callerMember?.role || (isUserAdmin(user) ? "admin" : "viewer"));
 
     const canManage = currentUserRole === "owner" || currentUserRole === "admin" || isUserAdmin(user);
+    const isOwner = activeWs.owner_id === user.id;
     const appBaseUrl = getPublicAppBaseUrl(req);
 
     return res.json({
@@ -200,9 +213,12 @@ export function createOrgPurePostgresRouter(): express.Router {
         currentUserRole,
         currentUserRoleLabel: formatRoleLabel(currentUserRole),
         permissions: {
+          isOwner,
           canManageMembers: canManage,
           canEditSettings: canManage,
           canWriteAssets: currentUserRole !== "viewer",
+          canDeleteOrg: isOwner && !activeWs.is_personal,
+          canTransferOwnership: isOwner && !activeWs.is_personal,
         },
         stats: {
           memberCount: Math.max(1, members.length),
@@ -210,6 +226,8 @@ export function createOrgPurePostgresRouter(): express.Router {
           datasetCount: datasets.length,
           projectCount: projects.length,
           reportCount: reports.length,
+          notebookCount: notebooks.length,
+          forecastCount: forecasts.length,
         },
         persistenceMode: "pure_postgres",
       },
@@ -249,6 +267,12 @@ export function createOrgPurePostgresRouter(): express.Router {
 
     if (!activeWs) {
       return res.status(404).json({ success: false, error: "Organization not found." });
+    }
+    if (activeWs.is_personal) {
+      return res.status(400).json({
+        success: false,
+        error: "Personal workspaces are private. Create a Team Organization first to invite teammates.",
+      });
     }
 
     const membership = await PurePostgresExtendedStore.getWorkspaceMembership(activeWs.id, user.id);
@@ -518,9 +542,139 @@ export function createOrgPurePostgresRouter(): express.Router {
       action: "ORGANIZATION_SETTINGS_UPDATED",
       resource_type: "workspace",
       resource_id: activeWs.id,
-      metadata: { name: updated?.name, industry: updated?.industry },
+      metadata: { workspaceId: activeWs.id, name: updated?.name, industry: updated?.industry },
     });
     return res.json({ success: true, data: { workspace: updated } });
+  });
+
+  // POST /api/v1/organization/invitations/:id/resend — Rotate token & extend expiry by 7 days (Owner/Admin only)
+  router.post("/invitations/:id/resend", async (req, res) => {
+    const user = (req as any).user;
+    if (!user?.id) return res.status(401).json({ success: false, error: "Unauthorized" });
+
+    const found = await PurePostgresExtendedStore.getInvitationById(req.params.id);
+    if (!found || found.invitation.status !== "pending") {
+      return res.status(404).json({ success: false, error: "Pending invitation not found." });
+    }
+    const membership = await PurePostgresExtendedStore.getWorkspaceMembership(found.invitation.workspace_id, user.id);
+    if (!isUserAdmin(user) && !membership?.isAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: Only organization Owners or Admins can resend invitations.",
+      });
+    }
+
+    const rotated = await PurePostgresExtendedStore.resendInvitation(
+      found.invitation.workspace_id,
+      req.params.id,
+      user.id
+    );
+    if (!rotated) {
+      return res.status(404).json({ success: false, error: "Pending invitation not found." });
+    }
+
+    const appBaseUrl = getPublicAppBaseUrl(req);
+    const inviteUrl = `${appBaseUrl}/accept-invite?invite_id=${encodeURIComponent(rotated.id)}&email=${encodeURIComponent(rotated.email)}`;
+
+    await PurePostgresStore.appendAuditLog({
+      user_id: user.id,
+      user_email: user.email,
+      action: "INVITATION_RESENT",
+      resource_type: "org_invitation",
+      resource_id: rotated.id,
+      metadata: {
+        workspaceId: rotated.workspace_id,
+        email: rotated.email,
+        role: rotated.role,
+        previousInviteId: req.params.id,
+      },
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        invitation: { ...rotated, role_label: formatRoleLabel(rotated.role), invite_url: inviteUrl },
+        inviteUrl,
+      },
+    });
+  });
+
+  // POST /api/v1/organization/transfer-ownership — Transfer organization ownership to an active member (Owner only)
+  router.post("/transfer-ownership", async (req, res) => {
+    const user = (req as any).user;
+    if (!user?.id) return res.status(401).json({ success: false, error: "Unauthorized" });
+
+    const workspaceId =
+      (typeof req.body?.workspace_id === "string" && req.body.workspace_id.trim()) ||
+      (typeof req.body?.workspaceId === "string" && req.body.workspaceId.trim()) ||
+      (typeof req.headers["x-workspace-id"] === "string" && req.headers["x-workspace-id"].trim()) ||
+      "";
+    const targetMemberId = typeof req.body?.target_member_id === "string" ? req.body.target_member_id.trim() : "";
+    if (!workspaceId || !targetMemberId) {
+      return res.status(400).json({ success: false, error: "workspace_id and target_member_id are required." });
+    }
+
+    const ws = await PurePostgresExtendedStore.getWorkspaceById(workspaceId);
+    if (!ws) return res.status(404).json({ success: false, error: "Organization not found." });
+    if (ws.owner_id !== user.id) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: Only the current organization owner can transfer ownership.",
+      });
+    }
+
+    try {
+      const result = await PurePostgresExtendedStore.transferWorkspaceOwnership(workspaceId, user.id, targetMemberId);
+      if (!result) return res.status(404).json({ success: false, error: "Organization not found." });
+
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: "OWNERSHIP_TRANSFERRED",
+        resource_type: "workspace",
+        resource_id: workspaceId,
+        metadata: {
+          workspaceId,
+          newOwnerUserId: result.newOwner.user_id,
+          newOwnerEmail: result.newOwner.email,
+        },
+      });
+      return res.json({ success: true, data: result });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, error: err?.message || "Ownership transfer failed." });
+    }
+  });
+
+  // DELETE /api/v1/organization/workspaces/:id — Permanently delete a Team Organization (Owner only, Personal protected)
+  router.delete("/workspaces/:id", async (req, res) => {
+    const user = (req as any).user;
+    if (!user?.id) return res.status(401).json({ success: false, error: "Unauthorized" });
+
+    const ws = await PurePostgresExtendedStore.getWorkspaceById(req.params.id);
+    if (!ws) return res.status(404).json({ success: false, error: "Organization not found." });
+    if (ws.owner_id !== user.id) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: Only the organization owner can delete this organization.",
+      });
+    }
+
+    try {
+      const deleted = await PurePostgresExtendedStore.deleteWorkspace(ws.id, user.id);
+      if (!deleted) return res.status(404).json({ success: false, error: "Organization not found." });
+
+      await PurePostgresStore.appendAuditLog({
+        user_id: user.id,
+        user_email: user.email,
+        action: "ORGANIZATION_DELETED",
+        resource_type: "workspace",
+        resource_id: ws.id,
+        metadata: { workspaceId: ws.id, name: ws.name },
+      });
+      return res.json({ success: true, data: { deleted: true, id: ws.id } });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, error: err?.message || "Could not delete organization." });
+    }
   });
 
   return router;

@@ -1335,9 +1335,34 @@ async function main() {
     const wsJson: any = await wsRes.json();
     const initialWorkspaces = Array.isArray(wsJson?.data) ? wsJson.data : [];
     assert.ok(initialWorkspaces.length >= 1, "User must auto-receive a Personal Workspace");
-    assert.ok(
-      initialWorkspaces.some((w: any) => w.is_personal === true),
-      "Auto-provisioned workspace must be marked is_personal=true"
+    const personalWs = initialWorkspaces.find((w: any) => w.is_personal === true);
+    assert.ok(personalWs?.id, "Auto-provisioned workspace must be marked is_personal=true");
+
+    // Inviting teammates into a Personal Workspace must be rejected (400)
+    const personalInviteRes = await fetch(`${BASE_URL}/api/v1/organization/invite`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken}`,
+        "X-Workspace-Id": personalWs.id,
+      },
+      body: JSON.stringify({ workspace_id: personalWs.id, email: testEmail2, role: "analyst" }),
+    });
+    assert.equal(
+      personalInviteRes.status,
+      400,
+      `Inviting into a Personal Workspace must return 400, got ${personalInviteRes.status}`
+    );
+
+    // Deleting a Personal Workspace must be rejected (400)
+    const delPersonalRes = await fetch(`${BASE_URL}/api/v1/organization/workspaces/${encodeURIComponent(personalWs.id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(
+      delPersonalRes.status,
+      400,
+      `Deleting a Personal Workspace must return 400, got ${delPersonalRes.status}`
     );
 
     // User A creates a Team Organization
@@ -1358,7 +1383,7 @@ async function main() {
     assert.ok(teamOrgId, "Created Team Organization must return an id");
     assert.equal(createOrgJson?.data?.is_personal, false, "Created Team Organization must have is_personal=false");
 
-    // User A creates a shared project inside the Team Organization
+    // User A creates a shared project & shared notebook inside the Team Organization
     const createProjRes = await fetch(`${BASE_URL}/api/v1/projects`, {
       method: "POST",
       headers: {
@@ -1380,7 +1405,24 @@ async function main() {
     const sharedProjectId = createProjJson?.data?.id || createProjJson?.id;
     assert.ok(sharedProjectId, "Shared project must return an id");
 
-    // User A invites User B (testEmail2) as Viewer
+    const createNbRes = await fetch(`${BASE_URL}/api/v1/notebook/saved`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken}`,
+        "X-Workspace-Id": teamOrgId,
+      },
+      body: JSON.stringify({
+        title: "Shared Org SQL Notebook",
+        cells: [{ id: "c1", type: "sql", code: "SELECT 1 AS ok" }],
+      }),
+    });
+    assert.equal(createNbRes.status, 201, `Owner must save org notebook, got ${createNbRes.status}`);
+    const createNbJson: any = await createNbRes.json();
+    const sharedNotebookId = createNbJson?.data?.notebook?.id;
+    assert.ok(sharedNotebookId, "Shared notebook must return an id");
+
+    // User A invites User B (testEmail2) as Viewer, then rotates/resends invite token
     const inviteRes = await fetch(`${BASE_URL}/api/v1/organization/invite`, {
       method: "POST",
       headers: {
@@ -1399,14 +1441,29 @@ async function main() {
       `Owner must be able to invite member, got ${inviteRes.status}`
     );
     const inviteJson: any = await inviteRes.json();
-    const inviteId = inviteJson?.data?.invitation?.id || inviteJson?.invitation?.id;
-    assert.ok(inviteId, "Invite response must return invitation id");
+    const initialInviteId = inviteJson?.data?.invitation?.id || inviteJson?.invitation?.id;
+    assert.ok(initialInviteId, "Invite response must return invitation id");
 
-    // Public invitation validation endpoint returns valid org metadata
+    const resendRes = await fetch(
+      `${BASE_URL}/api/v1/organization/invitations/${encodeURIComponent(initialInviteId)}/resend`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${memberToken}`,
+          "X-Workspace-Id": teamOrgId,
+        },
+      }
+    );
+    assert.equal(resendRes.status, 200, `Resending invite must return 200, got ${resendRes.status}`);
+    const resendJson: any = await resendRes.json();
+    const inviteId = resendJson?.data?.invitation?.id;
+    assert.ok(inviteId && inviteId !== initialInviteId, "Resend must rotate invitation token");
+
+    // Public invitation validation endpoint returns valid org metadata for rotated token
     const validateRes = await fetch(`${BASE_URL}/api/v1/organization/invitations/validate/${encodeURIComponent(inviteId)}`);
     assert.equal(validateRes.status, 200, `Public invite validate must return 200, got ${validateRes.status}`);
     const validateJson: any = await validateRes.json();
-    assert.equal(validateJson?.data?.is_valid, true, "Invitation must validate as active");
+    assert.equal(validateJson?.data?.is_valid, true, "Rotated invitation must validate as active");
     assert.equal(validateJson?.data?.workspace_name, "Vivexa Team Isolation QA");
 
     // Register User C (outsider) to verify cross-tenant isolation & email mismatch protection
@@ -1425,7 +1482,7 @@ async function main() {
     const outsiderToken = reg3Json?.data?.session?.access_token || reg3Json?.session?.access_token;
     assert.ok(outsiderToken, "Outsider token required");
 
-    // Outsider cannot accept User B's invitation (email mismatch -> 403/400)
+    // Outsider cannot accept User B's invitation (email mismatch -> 400/403/404)
     const wrongAccept = await fetch(`${BASE_URL}/api/v1/organization/invitations/${encodeURIComponent(inviteId)}/accept`, {
       method: "POST",
       headers: { Authorization: `Bearer ${outsiderToken}` },
@@ -1435,7 +1492,7 @@ async function main() {
       `Outsider accepting another email's invite must be rejected, got ${wrongAccept.status}`
     );
 
-    // Outsider receives 403 when querying Team Organization data or projects
+    // Outsider receives 403 when querying Team Organization data, projects, or notebooks
     const outsiderOrgData = await fetch(`${BASE_URL}/api/v1/organization/data?workspace_id=${encodeURIComponent(teamOrgId)}`, {
       headers: { Authorization: `Bearer ${outsiderToken}` },
     });
@@ -1449,19 +1506,27 @@ async function main() {
     });
     assert.equal(outsiderProjects.status, 403, `Outsider must receive 403 on org projects list, got ${outsiderProjects.status}`);
 
+    const outsiderNotebooks = await fetch(`${BASE_URL}/api/v1/notebook/saved`, {
+      headers: {
+        Authorization: `Bearer ${outsiderToken}`,
+        "X-Workspace-Id": teamOrgId,
+      },
+    });
+    assert.equal(outsiderNotebooks.status, 403, `Outsider must receive 403 on org notebooks, got ${outsiderNotebooks.status}`);
+
     const outsiderSingleProj = await fetch(`${BASE_URL}/api/v1/projects/${encodeURIComponent(sharedProjectId)}`, {
       headers: { Authorization: `Bearer ${outsiderToken}` },
     });
     assert.equal(outsiderSingleProj.status, 403, `Outsider must receive 403 on org project detail, got ${outsiderSingleProj.status}`);
 
-    // User B accepts invitation and joins as Viewer
+    // User B accepts rotated invitation and joins as Viewer
     const acceptRes = await fetch(`${BASE_URL}/api/v1/organization/invitations/${encodeURIComponent(inviteId)}/accept`, {
       method: "POST",
       headers: { Authorization: `Bearer ${memberToken2}` },
     });
     assert.equal(acceptRes.status, 200, `Invited user must accept invite cleanly, got ${acceptRes.status}`);
 
-    // User B (Viewer) CAN read shared org projects
+    // User B (Viewer) CAN read shared org projects & shared org notebooks
     const viewerProjectsRes = await fetch(`${BASE_URL}/api/v1/projects`, {
       headers: {
         Authorization: `Bearer ${memberToken2}`,
@@ -1476,7 +1541,21 @@ async function main() {
       "Viewer must see Owner's shared org project"
     );
 
-    // User B (Viewer) is BLOCKED (403) from creating/deleting org projects, inviting members, or editing org settings
+    const viewerNotebooksRes = await fetch(`${BASE_URL}/api/v1/notebook/saved`, {
+      headers: {
+        Authorization: `Bearer ${memberToken2}`,
+        "X-Workspace-Id": teamOrgId,
+      },
+    });
+    assert.equal(viewerNotebooksRes.status, 200, `Viewer must read shared org notebooks, got ${viewerNotebooksRes.status}`);
+    const viewerNotebooksJson: any = await viewerNotebooksRes.json();
+    const viewerNotebooks = Array.isArray(viewerNotebooksJson?.data?.notebooks) ? viewerNotebooksJson.data.notebooks : [];
+    assert.ok(
+      viewerNotebooks.some((n: any) => n.id === sharedNotebookId),
+      "Viewer must see Owner's shared org notebook"
+    );
+
+    // User B (Viewer) is BLOCKED (403) from writing/deleting org assets, inviting members, editing settings, or deleting org
     const viewerCreateProj = await fetch(`${BASE_URL}/api/v1/projects`, {
       method: "POST",
       headers: {
@@ -1496,6 +1575,17 @@ async function main() {
       },
     });
     assert.equal(viewerDeleteProj.status, 403, `Viewer DELETE /projects/:id must return 403, got ${viewerDeleteProj.status}`);
+
+    const viewerSaveNb = await fetch(`${BASE_URL}/api/v1/notebook/saved`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken2}`,
+        "X-Workspace-Id": teamOrgId,
+      },
+      body: JSON.stringify({ title: "Viewer Unauthorized Notebook", cells: [] }),
+    });
+    assert.equal(viewerSaveNb.status, 403, `Viewer POST /notebook/saved must return 403, got ${viewerSaveNb.status}`);
 
     const viewerInvite = await fetch(`${BASE_URL}/api/v1/organization/invite`, {
       method: "POST",
@@ -1519,14 +1609,23 @@ async function main() {
     });
     assert.equal(viewerSettings.status, 403, `Viewer PATCH /organization/settings must return 403, got ${viewerSettings.status}`);
 
+    const viewerDelOrg = await fetch(`${BASE_URL}/api/v1/organization/workspaces/${encodeURIComponent(teamOrgId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(viewerDelOrg.status, 403, `Non-owner DELETE /organization/workspaces/:id must return 403, got ${viewerDelOrg.status}`);
+
     // Owner protection: Owner cannot be downgraded or removed
     const orgDataRes = await fetch(`${BASE_URL}/api/v1/organization/data?workspace_id=${encodeURIComponent(teamOrgId)}`, {
       headers: { Authorization: `Bearer ${memberToken}` },
     });
     assert.equal(orgDataRes.status, 200);
     const orgDataJson: any = await orgDataRes.json();
-    const ownerMember = (orgDataJson?.data?.members || orgDataJson?.members || []).find((m: any) => m.role === "owner");
+    const membersList = orgDataJson?.data?.members || orgDataJson?.members || [];
+    const ownerMember = membersList.find((m: any) => m.role === "owner");
+    const userBMember = membersList.find((m: any) => m.email?.toLowerCase() === testEmail2.toLowerCase());
     assert.ok(ownerMember?.id, "Organization members list must include the owner");
+    assert.ok(userBMember?.id, "Organization members list must include User B");
 
     const downgradeOwnerRes = await fetch(`${BASE_URL}/api/v1/organization/members/${encodeURIComponent(ownerMember.id)}/role`, {
       method: "PATCH",
@@ -1547,6 +1646,32 @@ async function main() {
       },
     });
     assert.equal(removeOwnerRes.status, 400, `Removing workspace Owner must return 400, got ${removeOwnerRes.status}`);
+
+    // Ownership transfer: User A transfers ownership to User B -> User B becomes Owner and can delete the Team Org
+    const transferRes = await fetch(`${BASE_URL}/api/v1/organization/transfer-ownership`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${memberToken}`,
+        "X-Workspace-Id": teamOrgId,
+      },
+      body: JSON.stringify({ workspace_id: teamOrgId, target_member_id: userBMember.id }),
+    });
+    assert.equal(transferRes.status, 200, `Owner transferring ownership must return 200, got ${transferRes.status}`);
+
+    // Former owner (now Admin) can NO LONGER delete the organization (403)
+    const oldOwnerDelRes = await fetch(`${BASE_URL}/api/v1/organization/workspaces/${encodeURIComponent(teamOrgId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(oldOwnerDelRes.status, 403, `Former owner (now Admin) deleting org must return 403, got ${oldOwnerDelRes.status}`);
+
+    // New Owner (User B) cleanly deletes the Team Organization (200)
+    const newOwnerDelRes = await fetch(`${BASE_URL}/api/v1/organization/workspaces/${encodeURIComponent(teamOrgId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(newOwnerDelRes.status, 200, `New owner deleting Team Organization must return 200, got ${newOwnerDelRes.status}`);
   });
 
   ServerStateStore.deleteLocalUser(testEmail);

@@ -13,7 +13,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { toast } from "sonner";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
-import { fetchWorkspaceDatasetById, fetchDatasetRows, fetchWorkspaceProjects } from "@/lib/workspaceApi";
+import { fetchWorkspaceDatasetById, fetchDatasetRows, fetchWorkspaceProjects, getAuthHeaders } from "@/lib/workspaceApi";
 import { incrementAiUsage, checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import { TwoStepResultPanel } from "@/components/workspace/TwoStepResultPanel";
 import { 
@@ -266,7 +266,7 @@ export default function Forecasting() {
     setIsHistoryLoading(true);
     try {
       const res = await fetch("/api/v1/forecast/list", {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(),
       });
       const json = await res.json();
       if (json.success && json.data) {
@@ -366,7 +366,7 @@ export default function Forecasting() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
+            ...getAuthHeaders(),
           },
           body: JSON.stringify({
             dataset_id: selectedDatasetId,
@@ -476,7 +476,7 @@ export default function Forecasting() {
     try {
       const res = await fetch(`/api/v1/forecast/${historyId}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(),
       });
       const json = await res.json();
       if (json.success) {

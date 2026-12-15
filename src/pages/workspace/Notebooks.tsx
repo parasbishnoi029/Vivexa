@@ -9,6 +9,7 @@ import { duckdbEngine } from "@/lib/duckdbEngine";
 import { pyodideSandbox, PyodideRuntimeStatus } from "@/lib/pyodideSandbox";
 import { lspClient } from "@/lib/lspClient";
 import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
+import { getAuthHeaders } from "@/lib/workspaceApi";
 import NotebookCopilot from "@/components/workspace/NotebookCopilot";
 import { NotebookToolbar } from "@/components/workspace/notebooks/NotebookToolbar";
 import { NotebookParametersBar } from "@/components/workspace/notebooks/NotebookParametersBar";
@@ -283,7 +284,7 @@ export default function Notebooks() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`,
+            ...getAuthHeaders(),
           },
           body: JSON.stringify({
             id: nb.savedId,
@@ -335,7 +336,7 @@ export default function Notebooks() {
       if (session?.access_token) {
         try {
           const resp = await fetch("/api/v1/notebook/saved", {
-            headers: { Authorization: `Bearer ${session.access_token}` },
+            headers: getAuthHeaders(),
           });
           if (resp.ok && !cancelled) {
             const payload = await resp.json().catch(() => null);
@@ -882,7 +883,7 @@ export default function Notebooks() {
     if (target?.savedId && session?.access_token) {
       fetch(`/api/v1/notebook/saved/${encodeURIComponent(target.savedId)}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: getAuthHeaders(),
       }).catch(() => {});
     }
     toast.success("Deleted notebook.");

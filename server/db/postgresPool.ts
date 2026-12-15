@@ -346,6 +346,10 @@ const UNIFIED_DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_vivexa_datasets_ws ON vivexa_datasets (workspace_id, created_at DESC)`,
   `ALTER TABLE vivexa_reports ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_vivexa_reports_ws ON vivexa_reports (workspace_id, created_at DESC)`,
+  `ALTER TABLE vivexa_notebooks ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_notebooks_ws ON vivexa_notebooks (workspace_id, updated_at DESC)`,
+  `ALTER TABLE vivexa_forecasts ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_forecasts_ws ON vivexa_forecasts (workspace_id, created_at DESC)`,
 ];
 
 export async function ensureUnifiedSchema(): Promise<boolean> {

@@ -10,6 +10,11 @@ import { isUserAdmin } from "./utils/rbac";
 import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
 import { PurePostgresExtendedStore } from "./services/purePostgresExtendedStore";
 import { arrowFlightEngine } from "./services/arrowFlightEngine";
+import {
+  extractRequestedWorkspaceId,
+  resolvePureWorkspaceAccess,
+  verifyPureAssetAccess,
+} from "./services/orgAccessGuard";
 
 const Type = {
   OBJECT: "object",
@@ -82,25 +87,32 @@ notebookRouter.post('/run', async (req, res) => {
       }
 
       if (ds) {
-        // Security: Strict multi-tenant isolation check
-        const isOwner = ds.user_id === user.id;
-        const isAdmin = isUserAdmin(user);
-        let hasAccess = isOwner || isAdmin || ds.is_public;
+        // Security: Strict multi-tenant & organization isolation check
+        if (shouldUsePurePostgresMode(user.id)) {
+          const dsAccess = await verifyPureAssetAccess(user, ds, { requireWrite: false });
+          if (!dsAccess.allowed) {
+            return res.status(dsAccess.status).json(errorResponse(dsAccess.error));
+          }
+        } else {
+          const isOwner = ds.user_id === user.id;
+          const isAdmin = isUserAdmin(user);
+          let hasAccess = isOwner || isAdmin || ds.is_public;
 
-        if (!hasAccess && ds.workspace_id && !shouldUsePurePostgresMode(user.id)) {
-          const adminClient = getAdminClient();
-          const { data: membership } = await adminClient
-            .from('workspace_members')
-            .select('id')
-            .eq('workspace_id', ds.workspace_id)
-            .eq('user_id', user.id)
-            .eq('status', 'active')
-            .maybeSingle();
-          if (membership) hasAccess = true;
-        }
+          if (!hasAccess && ds.workspace_id) {
+            const adminClient = getAdminClient();
+            const { data: membership } = await adminClient
+              .from('workspace_members')
+              .select('id')
+              .eq('workspace_id', ds.workspace_id)
+              .eq('user_id', user.id)
+              .eq('status', 'active')
+              .maybeSingle();
+            if (membership) hasAccess = true;
+          }
 
-        if (!hasAccess) {
-          return res.status(403).json(errorResponse('Access Denied: You do not have permission to execute operations on this dataset.'));
+          if (!hasAccess) {
+            return res.status(403).json(errorResponse('Access Denied: You do not have permission to execute operations on this dataset.'));
+          }
         }
 
         datasetName = ds.name || datasetName;
@@ -267,27 +279,56 @@ notebookRouter.get('/e2b/status', (req, res) => {
   res.json(successResponse(E2BExecutionConnector.getPodFleetStatus()));
 });
 
-// Pure-Postgres Saved Notebooks CRUD
+// Pure-Postgres Saved Notebooks CRUD (scoped to personal or shared team organization)
 notebookRouter.get('/saved', async (req, res) => {
   const user = (req as any).user;
   if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
-  const notebooks = await PurePostgresExtendedStore.listNotebooks(user.id);
+  const requestedWsId = extractRequestedWorkspaceId(req);
+  const access = await resolvePureWorkspaceAccess(user, requestedWsId);
+  if (!access.allowed) {
+    return res.status(access.status).json({ success: false, error: access.error });
+  }
+  const notebooks = await PurePostgresExtendedStore.listNotebooks(user.id, {
+    workspaceId: access.workspaceId,
+    isPersonalWorkspace: access.isPersonalScope,
+  });
   return res.json(successResponse({ notebooks }));
 });
 
 notebookRouter.post('/saved', async (req, res) => {
   const user = (req as any).user;
   if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const requestedWsId = extractRequestedWorkspaceId(req);
+  const access = await resolvePureWorkspaceAccess(user, requestedWsId, { requireWrite: true });
+  if (!access.allowed) {
+    return res.status(access.status).json({ success: false, error: access.error });
+  }
+
+  const incomingId = typeof req.body?.id === 'string' && req.body.id.trim() ? req.body.id.trim() : undefined;
+  let allowWorkspaceOverwrite = false;
+  if (incomingId) {
+    const existing = await PurePostgresExtendedStore.getNotebook(incomingId);
+    if (existing) {
+      const assetAccess = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!assetAccess.allowed) {
+        return res.status(assetAccess.status).json({ success: false, error: assetAccess.error });
+      }
+      allowWorkspaceOverwrite = true;
+    }
+  }
+
   const title = typeof req.body?.title === 'string' ? req.body.title.trim() : 'Untitled Notebook';
   const cells = Array.isArray(req.body?.cells) ? req.body.cells : [];
   try {
     const notebook = await PurePostgresExtendedStore.saveNotebook({
-      id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+      id: incomingId,
       user_id: user.id,
+      workspace_id: access.workspaceId,
       dataset_id: typeof req.body?.datasetId === 'string' ? req.body.datasetId : null,
       title,
       cells_json: cells,
       metadata: req.body?.metadata && typeof req.body.metadata === 'object' ? req.body.metadata : {},
+      allowWorkspaceOverwrite,
     });
     return res.status(201).json(successResponse({ notebook }));
   } catch (err: any) {
@@ -298,7 +339,13 @@ notebookRouter.post('/saved', async (req, res) => {
 notebookRouter.delete('/saved/:id', async (req, res) => {
   const user = (req as any).user;
   if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
-  const deleted = await PurePostgresExtendedStore.deleteNotebook(req.params.id, user.id);
+  const existing = await PurePostgresExtendedStore.getNotebook(req.params.id);
+  if (!existing) return res.status(404).json({ success: false, error: 'Notebook not found.' });
+  const assetAccess = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+  if (!assetAccess.allowed) {
+    return res.status(assetAccess.status).json({ success: false, error: assetAccess.error });
+  }
+  const deleted = await PurePostgresExtendedStore.deleteNotebook(req.params.id);
   if (!deleted) return res.status(404).json({ success: false, error: 'Notebook not found.' });
   return res.json(successResponse({ deleted: true }));
 });

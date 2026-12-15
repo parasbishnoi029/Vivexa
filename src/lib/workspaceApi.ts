@@ -440,9 +440,12 @@ export interface OrganizationDetailPayload {
   currentUserRole: string;
   currentUserRoleLabel?: string;
   permissions?: {
+    isOwner?: boolean;
     canManageMembers: boolean;
     canEditSettings: boolean;
     canWriteAssets: boolean;
+    canDeleteOrg?: boolean;
+    canTransferOwnership?: boolean;
   };
   stats?: {
     memberCount: number;
@@ -450,6 +453,8 @@ export interface OrganizationDetailPayload {
     datasetCount: number;
     projectCount: number;
     reportCount: number;
+    notebookCount?: number;
+    forecastCount?: number;
   };
   auditLogs?: any[];
 }
@@ -627,6 +632,58 @@ export async function declineOrganizationInvitation(invitationId: string): Promi
   const parsed = await parseJsonResponse(res);
   if (!parsed.ok) {
     throw new Error(parsed.error || "Failed to decline invitation");
+  }
+}
+
+export async function resendOrganizationInvitation(
+  invitationId: string,
+  workspaceId?: string
+): Promise<{ invitation: OrganizationInvitationRecord; inviteUrl: string }> {
+  const res = await fetch(`/api/v1/organization/invitations/${encodeURIComponent(invitationId)}/resend`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders({ workspaceId }),
+    },
+  });
+  const parsed = await parseJsonResponse<any>(res);
+  if (!parsed.ok || !parsed.data) {
+    throw new Error(parsed.error || "Failed to resend invitation");
+  }
+  const inv: OrganizationInvitationRecord = parsed.data.invitation ?? parsed.data;
+  const fallbackUrl = `${window.location.origin}/accept-invite?invite_id=${encodeURIComponent(inv.id)}&email=${encodeURIComponent(inv.email)}`;
+  return {
+    invitation: inv,
+    inviteUrl: parsed.data.inviteUrl || inv.invite_url || fallbackUrl,
+  };
+}
+
+export async function transferOrganizationOwnership(payload: {
+  workspace_id: string;
+  target_member_id: string;
+}): Promise<void> {
+  const res = await fetch("/api/v1/organization/transfer-ownership", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders({ workspaceId: payload.workspace_id }),
+    },
+    body: JSON.stringify(payload),
+  });
+  const parsed = await parseJsonResponse(res);
+  if (!parsed.ok) {
+    throw new Error(parsed.error || "Failed to transfer ownership");
+  }
+}
+
+export async function deleteOrganization(workspaceId: string): Promise<void> {
+  const res = await fetch(`/api/v1/organization/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: "DELETE",
+    headers: getAuthHeaders({ workspaceId }),
+  });
+  const parsed = await parseJsonResponse(res);
+  if (!parsed.ok) {
+    throw new Error(parsed.error || "Failed to delete organization");
   }
 }
 

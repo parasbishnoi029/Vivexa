@@ -4,6 +4,7 @@ import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
 export interface PureNotebookRecord {
   id: string;
   user_id: string;
+  workspace_id?: string | null;
   dataset_id?: string | null;
   title: string;
   cells_json: Array<Record<string, any>>;
@@ -15,6 +16,7 @@ export interface PureNotebookRecord {
 export interface PureForecastRecord {
   id: string;
   user_id: string;
+  workspace_id?: string | null;
   dataset_id: string;
   dataset_name: string;
   target_column: string;
@@ -96,16 +98,54 @@ export function normalizeOrgRole(role?: string | null): "owner" | "admin" | "ana
 
 export const PurePostgresExtendedStore = {
   // ── Notebooks ───────────────────────────────────────────────────────────────
-  async listNotebooks(userId: string): Promise<PureNotebookRecord[]> {
+  async getNotebook(id: string): Promise<PureNotebookRecord | null> {
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT * FROM vivexa_notebooks WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 200`,
-        [userId]
-      );
+      const res = await pgQuery<any>(`SELECT * FROM vivexa_notebooks WHERE id = $1 LIMIT 1`, [id]);
+      if (res) {
+        const r = res.rows[0];
+        if (!r) return null;
+        return {
+          id: r.id,
+          user_id: r.user_id,
+          workspace_id: r.workspace_id || null,
+          dataset_id: r.dataset_id || null,
+          title: r.title,
+          cells_json: Array.isArray(r.cells_json) ? r.cells_json : [],
+          metadata: r.metadata || {},
+          created_at: toIso(r.created_at),
+          updated_at: toIso(r.updated_at),
+        };
+      }
+    }
+    return memNotebooks.get(id) || null;
+  },
+
+  async listNotebooks(
+    userId: string,
+    options?: { workspaceId?: string | null; isPersonalWorkspace?: boolean }
+  ): Promise<PureNotebookRecord[]> {
+    const wsId = options?.workspaceId || null;
+    if (isPostgresConfigured()) {
+      const res =
+        wsId && !options?.isPersonalWorkspace
+          ? await pgQuery<any>(
+              `SELECT * FROM vivexa_notebooks WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 200`,
+              [wsId]
+            )
+          : wsId && options?.isPersonalWorkspace
+            ? await pgQuery<any>(
+                `SELECT * FROM vivexa_notebooks WHERE user_id = $1 AND (workspace_id IS NULL OR workspace_id = $2) ORDER BY updated_at DESC LIMIT 200`,
+                [userId, wsId]
+              )
+            : await pgQuery<any>(
+                `SELECT * FROM vivexa_notebooks WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 200`,
+                [userId]
+              );
       if (res) {
         return res.rows.map((r) => ({
           id: r.id,
           user_id: r.user_id,
+          workspace_id: r.workspace_id || null,
           dataset_id: r.dataset_id || null,
           title: r.title,
           cells_json: Array.isArray(r.cells_json) ? r.cells_json : [],
@@ -116,27 +156,34 @@ export const PurePostgresExtendedStore = {
       }
     }
     return Array.from(memNotebooks.values())
-      .filter((n) => n.user_id === userId)
+      .filter((n) => {
+        if (wsId && !options?.isPersonalWorkspace) return n.workspace_id === wsId;
+        if (wsId && options?.isPersonalWorkspace) return n.user_id === userId && (!n.workspace_id || n.workspace_id === wsId);
+        return n.user_id === userId;
+      })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 
   async saveNotebook(input: {
     id?: string;
     user_id: string;
+    workspace_id?: string | null;
     dataset_id?: string | null;
     title: string;
     cells_json: Array<Record<string, any>>;
     metadata?: Record<string, any>;
+    allowWorkspaceOverwrite?: boolean;
   }): Promise<PureNotebookRecord> {
     const now = new Date().toISOString();
     const id = input.id && input.id.trim() ? input.id.trim().slice(0, 96) : `nb_${crypto.randomUUID()}`;
-    const existing = memNotebooks.get(id);
-    if (existing && existing.user_id !== input.user_id) {
+    const existing = await this.getNotebook(id);
+    if (existing && existing.user_id !== input.user_id && !input.allowWorkspaceOverwrite) {
       throw new Error("Forbidden: You do not own this notebook.");
     }
     const record: PureNotebookRecord = {
       id,
-      user_id: input.user_id,
+      user_id: existing?.user_id || input.user_id,
+      workspace_id: existing?.workspace_id !== undefined ? existing.workspace_id : (input.workspace_id || null),
       dataset_id: input.dataset_id || null,
       title: input.title.trim().slice(0, 180) || "Untitled Notebook",
       cells_json: Array.isArray(input.cells_json) ? input.cells_json.slice(0, 200) : [],
@@ -147,18 +194,18 @@ export const PurePostgresExtendedStore = {
     memNotebooks.set(record.id, record);
     if (isPostgresConfigured()) {
       await pgQuery(
-        `INSERT INTO vivexa_notebooks (id, user_id, dataset_id, title, cells_json, metadata, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::timestamptz, $8::timestamptz)
+        `INSERT INTO vivexa_notebooks (id, user_id, workspace_id, dataset_id, title, cells_json, metadata, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::timestamptz, $9::timestamptz)
          ON CONFLICT (id) DO UPDATE
            SET dataset_id = EXCLUDED.dataset_id,
                title = EXCLUDED.title,
                cells_json = EXCLUDED.cells_json,
                metadata = EXCLUDED.metadata,
-               updated_at = EXCLUDED.updated_at
-         WHERE vivexa_notebooks.user_id = EXCLUDED.user_id`,
+               updated_at = EXCLUDED.updated_at`,
         [
           record.id,
           record.user_id,
+          record.workspace_id,
           record.dataset_id,
           record.title,
           JSON.stringify(record.cells_json),
@@ -171,21 +218,56 @@ export const PurePostgresExtendedStore = {
     return record;
   },
 
-  async deleteNotebook(id: string, userId: string): Promise<boolean> {
-    const existing = memNotebooks.get(id);
-    if (existing && existing.user_id !== userId) return false;
-    memNotebooks.delete(id);
+  async deleteNotebook(id: string, userId?: string): Promise<boolean> {
+    const existing = await this.getNotebook(id);
+    if (!existing) return false;
+    if (userId && existing.user_id !== userId) return false;
+    const deletedMem = memNotebooks.delete(id);
     if (isPostgresConfigured()) {
-      const res = await pgQuery(`DELETE FROM vivexa_notebooks WHERE id = $1 AND user_id = $2`, [id, userId]);
-      if (res) return (res.rowCount || 0) > 0;
+      const res = userId
+        ? await pgQuery(`DELETE FROM vivexa_notebooks WHERE id = $1 AND user_id = $2`, [id, userId])
+        : await pgQuery(`DELETE FROM vivexa_notebooks WHERE id = $1`, [id]);
+      if (res) return (res.rowCount || 0) > 0 || deletedMem;
     }
-    return Boolean(existing);
+    return deletedMem || Boolean(existing);
   },
 
   // ── Forecasts ───────────────────────────────────────────────────────────────
+  async getForecast(id: string): Promise<PureForecastRecord | null> {
+    if (isPostgresConfigured()) {
+      const res = await pgQuery<any>(`SELECT * FROM vivexa_forecasts WHERE id = $1 LIMIT 1`, [id]);
+      if (res) {
+        const r = res.rows[0];
+        if (!r) return null;
+        return {
+          id: r.id,
+          user_id: r.user_id,
+          workspace_id: r.workspace_id || null,
+          dataset_id: r.dataset_id,
+          dataset_name: r.dataset_name,
+          target_column: r.target_column,
+          date_column: r.date_column,
+          horizon: Number(r.horizon || 0),
+          frequency: r.frequency,
+          model_name: r.model_name,
+          confidence_interval: Number(r.confidence_interval || 0.95),
+          mape_error: Number(r.mape_error || 0),
+          rmse_error: Number(r.rmse_error || 0),
+          mae_error: Number(r.mae_error || 0),
+          forecast_values: Array.isArray(r.forecast_values) ? r.forecast_values : [],
+          historical_values: Array.isArray(r.historical_values) ? r.historical_values : [],
+          notebook_code: r.notebook_code || null,
+          created_at: toIso(r.created_at),
+        };
+      }
+    }
+    return memForecasts.get(id) || null;
+  },
+
   async createForecast(input: Omit<PureForecastRecord, "id" | "created_at">): Promise<PureForecastRecord> {
     const record: PureForecastRecord = {
       ...input,
+      workspace_id: input.workspace_id || null,
       id: `fc_${crypto.randomUUID()}`,
       created_at: new Date().toISOString(),
     };
@@ -193,12 +275,13 @@ export const PurePostgresExtendedStore = {
     if (isPostgresConfigured()) {
       await pgQuery(
         `INSERT INTO vivexa_forecasts
-         (id, user_id, dataset_id, dataset_name, target_column, date_column, horizon, frequency, model_name,
+         (id, user_id, workspace_id, dataset_id, dataset_name, target_column, date_column, horizon, frequency, model_name,
           confidence_interval, mape_error, rmse_error, mae_error, forecast_values, historical_values, notebook_code, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::timestamptz)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18::timestamptz)`,
         [
           record.id,
           record.user_id,
+          record.workspace_id,
           record.dataset_id,
           record.dataset_name,
           record.target_column,
@@ -220,16 +303,32 @@ export const PurePostgresExtendedStore = {
     return record;
   },
 
-  async listForecasts(userId: string): Promise<PureForecastRecord[]> {
+  async listForecasts(
+    userId: string,
+    options?: { workspaceId?: string | null; isPersonalWorkspace?: boolean }
+  ): Promise<PureForecastRecord[]> {
+    const wsId = options?.workspaceId || null;
     if (isPostgresConfigured()) {
-      const res = await pgQuery<any>(
-        `SELECT * FROM vivexa_forecasts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200`,
-        [userId]
-      );
+      const res =
+        wsId && !options?.isPersonalWorkspace
+          ? await pgQuery<any>(
+              `SELECT * FROM vivexa_forecasts WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 200`,
+              [wsId]
+            )
+          : wsId && options?.isPersonalWorkspace
+            ? await pgQuery<any>(
+                `SELECT * FROM vivexa_forecasts WHERE user_id = $1 AND (workspace_id IS NULL OR workspace_id = $2) ORDER BY created_at DESC LIMIT 200`,
+                [userId, wsId]
+              )
+            : await pgQuery<any>(
+                `SELECT * FROM vivexa_forecasts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200`,
+                [userId]
+              );
       if (res) {
         return res.rows.map((r) => ({
           id: r.id,
           user_id: r.user_id,
+          workspace_id: r.workspace_id || null,
           dataset_id: r.dataset_id,
           dataset_name: r.dataset_name,
           target_column: r.target_column,
@@ -249,19 +348,26 @@ export const PurePostgresExtendedStore = {
       }
     }
     return Array.from(memForecasts.values())
-      .filter((f) => f.user_id === userId)
+      .filter((f) => {
+        if (wsId && !options?.isPersonalWorkspace) return f.workspace_id === wsId;
+        if (wsId && options?.isPersonalWorkspace) return f.user_id === userId && (!f.workspace_id || f.workspace_id === wsId);
+        return f.user_id === userId;
+      })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   },
 
-  async deleteForecast(id: string, userId: string): Promise<boolean> {
-    const existing = memForecasts.get(id);
-    if (existing && existing.user_id !== userId) return false;
-    memForecasts.delete(id);
+  async deleteForecast(id: string, userId?: string): Promise<boolean> {
+    const existing = await this.getForecast(id);
+    if (!existing) return false;
+    if (userId && existing.user_id !== userId) return false;
+    const deletedMem = memForecasts.delete(id);
     if (isPostgresConfigured()) {
-      const res = await pgQuery(`DELETE FROM vivexa_forecasts WHERE id = $1 AND user_id = $2`, [id, userId]);
-      if (res) return (res.rowCount || 0) > 0;
+      const res = userId
+        ? await pgQuery(`DELETE FROM vivexa_forecasts WHERE id = $1 AND user_id = $2`, [id, userId])
+        : await pgQuery(`DELETE FROM vivexa_forecasts WHERE id = $1`, [id]);
+      if (res) return (res.rowCount || 0) > 0 || deletedMem;
     }
-    return Boolean(existing);
+    return deletedMem || Boolean(existing);
   },
 
   // ── Workspaces / Organizations ──────────────────────────────────────────────
@@ -824,5 +930,109 @@ export const PurePostgresExtendedStore = {
     if (patch.metadata) existing.metadata = { ...existing.metadata, ...patch.metadata };
     existing.updated_at = now;
     return existing;
+  },
+
+  async resendInvitation(
+    workspaceId: string,
+    invitationId: string,
+    actorUserId: string
+  ): Promise<PureOrgInvitation | null> {
+    const found = await this.getInvitationById(invitationId);
+    if (!found || found.invitation.workspace_id !== workspaceId || found.invitation.status !== "pending") {
+      return null;
+    }
+    const prev = found.invitation;
+    await this.revokeInvitation(workspaceId, invitationId);
+    return this.createInvitation({
+      workspace_id: workspaceId,
+      email: prev.email,
+      role: prev.role,
+      department: prev.department,
+      invited_by: actorUserId,
+    });
+  },
+
+  async transferWorkspaceOwnership(
+    workspaceId: string,
+    currentOwnerId: string,
+    targetMemberId: string
+  ): Promise<{ workspace: PureOrgWorkspace; newOwner: PureOrgMember } | null> {
+    const ws = await this.getWorkspaceById(workspaceId);
+    if (!ws) return null;
+    if (ws.is_personal) {
+      throw new Error("Personal workspaces cannot be transferred.");
+    }
+    if (ws.owner_id !== currentOwnerId) {
+      throw new Error("Only the current organization owner can transfer ownership.");
+    }
+    const targetMember = await this.getMemberById(targetMemberId);
+    if (!targetMember || targetMember.workspace_id !== workspaceId || targetMember.status !== "active") {
+      throw new Error("Target member must be an active member of this organization.");
+    }
+    if (targetMember.user_id === currentOwnerId) {
+      throw new Error("You are already the owner of this organization.");
+    }
+
+    const now = new Date().toISOString();
+    const memWs = memWorkspaces.get(workspaceId);
+    if (memWs) {
+      memWs.owner_id = targetMember.user_id;
+      memWs.updated_at = now;
+    }
+    for (const m of memMembers.values()) {
+      if (m.workspace_id !== workspaceId) continue;
+      if (m.user_id === currentOwnerId) {
+        m.role = "admin";
+        m.is_owner = false;
+      } else if (m.id === targetMember.id || m.user_id === targetMember.user_id) {
+        m.role = "owner";
+        m.is_owner = true;
+      }
+    }
+
+    if (isPostgresConfigured()) {
+      await pgQuery(
+        `UPDATE vivexa_org_workspaces SET owner_id = $2, updated_at = $3::timestamptz WHERE id = $1`,
+        [workspaceId, targetMember.user_id, now]
+      ).catch(() => {});
+      await pgQuery(
+        `UPDATE vivexa_org_members SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2`,
+        [workspaceId, currentOwnerId]
+      ).catch(() => {});
+      await pgQuery(
+        `UPDATE vivexa_org_members SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2`,
+        [workspaceId, targetMember.user_id]
+      ).catch(() => {});
+    }
+
+    const updatedWs = (await this.getWorkspaceById(workspaceId)) || { ...ws, owner_id: targetMember.user_id, updated_at: now };
+    return {
+      workspace: updatedWs,
+      newOwner: { ...targetMember, role: "owner", is_owner: true },
+    };
+  },
+
+  async deleteWorkspace(workspaceId: string, ownerUserId: string): Promise<boolean> {
+    const ws = await this.getWorkspaceById(workspaceId);
+    if (!ws) return false;
+    if (ws.is_personal) {
+      throw new Error("Your personal workspace cannot be deleted.");
+    }
+    if (ws.owner_id !== ownerUserId) {
+      throw new Error("Only the organization owner can delete this organization.");
+    }
+    memWorkspaces.delete(workspaceId);
+    for (const [k, m] of memMembers.entries()) {
+      if (m.workspace_id === workspaceId) memMembers.delete(k);
+    }
+    for (const [k, inv] of memInvitations.entries()) {
+      if (inv.workspace_id === workspaceId) memInvitations.delete(k);
+    }
+    if (isPostgresConfigured()) {
+      await pgQuery(`DELETE FROM vivexa_org_invitations WHERE workspace_id = $1`, [workspaceId]).catch(() => {});
+      await pgQuery(`DELETE FROM vivexa_org_members WHERE workspace_id = $1`, [workspaceId]).catch(() => {});
+      await pgQuery(`DELETE FROM vivexa_org_workspaces WHERE id = $1`, [workspaceId]).catch(() => {});
+    }
+    return true;
   },
 };

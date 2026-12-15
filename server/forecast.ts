@@ -9,6 +9,11 @@ import { TwoStepOrchestratorService } from "./services/TwoStepOrchestratorServic
 import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
 import { PurePostgresExtendedStore } from "./services/purePostgresExtendedStore";
 import { arrowFlightEngine } from "./services/arrowFlightEngine";
+import {
+  extractRequestedWorkspaceId,
+  resolvePureWorkspaceAccess,
+  verifyPureAssetAccess,
+} from "./services/orgAccessGuard";
 
 export const forecastRouter = express.Router();
 
@@ -449,6 +454,15 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
 
     // 1. Fetch dataset metadata (Pure-Postgres or Supabase)
     const pureMode = shouldUsePurePostgresMode(user.id);
+    const requestedWsId = extractRequestedWorkspaceId(req);
+    let pureWsAccess: Awaited<ReturnType<typeof resolvePureWorkspaceAccess>> | null = null;
+    if (pureMode) {
+      pureWsAccess = await resolvePureWorkspaceAccess(user, requestedWsId, { requireWrite: true });
+      if (!pureWsAccess.allowed) {
+        return res.status(pureWsAccess.status).json(successResponse(null, { error: pureWsAccess.error }));
+      }
+    }
+
     let dataset: any = null;
     if (pureMode) {
       dataset = await PurePostgresStore.getDataset(dataset_id);
@@ -465,25 +479,32 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       return res.status(404).json(successResponse(null, { error: 'Dataset not found or inaccessible.' }));
     }
 
-    // Strict security check: Ensure user owns the dataset or is workspace member
-    const isOwner = dataset.user_id === user.id;
-    const isAdmin = isUserAdmin(user);
-    let hasAccess = isOwner || isAdmin || dataset.is_public;
+    // Strict security check: Ensure user owns the dataset or is active organization member
+    if (pureMode) {
+      const dsAccess = await verifyPureAssetAccess(user, dataset, { requireWrite: false });
+      if (!dsAccess.allowed) {
+        return res.status(dsAccess.status).json(successResponse(null, { error: dsAccess.error }));
+      }
+    } else {
+      const isOwner = dataset.user_id === user.id;
+      const isAdmin = isUserAdmin(user);
+      let hasAccess = isOwner || isAdmin || dataset.is_public;
 
-    if (!hasAccess && dataset.workspace_id && !pureMode) {
-      const adminClient = getAdminClient();
-      const { data: membership } = await adminClient
-        .from('workspace_members')
-        .select('id')
-        .eq('workspace_id', dataset.workspace_id)
-        .eq('user_id', user.id)
-        .eq('status', 'active')
-        .maybeSingle();
-      if (membership) hasAccess = true;
-    }
+      if (!hasAccess && dataset.workspace_id) {
+        const adminClient = getAdminClient();
+        const { data: membership } = await adminClient
+          .from('workspace_members')
+          .select('id')
+          .eq('workspace_id', dataset.workspace_id)
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .maybeSingle();
+        if (membership) hasAccess = true;
+      }
 
-    if (!hasAccess) {
-      return res.status(403).json(successResponse(null, { error: 'Access Denied: You do not have permission to access this dataset.' }));
+      if (!hasAccess) {
+        return res.status(403).json(successResponse(null, { error: 'Access Denied: You do not have permission to access this dataset.' }));
+      }
     }
 
     // 2. Load dataset rows (Pure-Postgres DuckDB/sample_rows or Supabase storage CSV)
@@ -680,7 +701,10 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
 
     let returnedResult = null;
     if (pureMode) {
-      const saved = await PurePostgresExtendedStore.createForecast(forecastPayload);
+      const saved = await PurePostgresExtendedStore.createForecast({
+        ...forecastPayload,
+        workspace_id: pureWsAccess?.workspaceId || dataset.workspace_id || null,
+      });
       returnedResult = { ...saved, twoStepPipeline };
       await PurePostgresStore.appendAuditLog({
         user_id: user.id,
@@ -688,7 +712,14 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         action: "FORECAST_GENERATED",
         resource_type: "forecast",
         resource_id: saved.id,
-        metadata: { dataset_id: dataset.id, dataset_name: dataset.name, target_column, model_name: finalModelResult.name, horizon: requestedHorizon },
+        metadata: {
+          workspaceId: saved.workspace_id || null,
+          dataset_id: dataset.id,
+          dataset_name: dataset.name,
+          target_column,
+          model_name: finalModelResult.name,
+          horizon: requestedHorizon,
+        },
       });
     } else {
       const { data: dbForecast, error: saveErr } = await supabase
@@ -745,7 +776,15 @@ forecastRouter.get('/list', async (req, res) => {
     }
 
     if (shouldUsePurePostgresMode(user.id)) {
-      const forecasts = await PurePostgresExtendedStore.listForecasts(user.id);
+      const requestedWsId = extractRequestedWorkspaceId(req);
+      const access = await resolvePureWorkspaceAccess(user, requestedWsId);
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
+      const forecasts = await PurePostgresExtendedStore.listForecasts(user.id, {
+        workspaceId: access.workspaceId,
+        isPersonalWorkspace: access.isPersonalScope,
+      });
       return res.json(successResponse(forecasts));
     }
 
@@ -776,7 +815,13 @@ forecastRouter.delete('/:id', async (req, res) => {
     }
 
     if (shouldUsePurePostgresMode(user.id)) {
-      const deleted = await PurePostgresExtendedStore.deleteForecast(id, user.id);
+      const existing = await PurePostgresExtendedStore.getForecast(id);
+      if (!existing) return res.status(404).json(successResponse(null, { error: 'Forecast not found' }));
+      const access = await verifyPureAssetAccess(user, existing, { requireWrite: true });
+      if (!access.allowed) {
+        return res.status(access.status).json(successResponse(null, { error: access.error }));
+      }
+      const deleted = await PurePostgresExtendedStore.deleteForecast(id);
       if (!deleted) return res.status(404).json(successResponse(null, { error: 'Forecast not found' }));
       return res.json(successResponse({ success: true }));
     }
