@@ -43,6 +43,7 @@ export interface LLMResponse {
   usage?: {
     promptTokens?: number;
     completionTokens?: number;
+    totalTokens?: number;
   };
 }
 
@@ -462,8 +463,16 @@ export class LLMRouterService {
         costTier: "FREE_API_TIER",
         latencyMs,
         usage: {
-          promptTokens: data.usage?.prompt_tokens,
-          completionTokens: data.usage?.completion_tokens,
+          promptTokens: typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : undefined,
+          completionTokens:
+            typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : undefined,
+          totalTokens:
+            typeof data.usage?.total_tokens === "number"
+              ? data.usage.total_tokens
+              : typeof data.usage?.prompt_tokens === "number" &&
+                  typeof data.usage?.completion_tokens === "number"
+                ? data.usage.prompt_tokens + data.usage.completion_tokens
+                : undefined,
         },
       };
     }
@@ -518,6 +527,8 @@ export class LLMRouterService {
       throw new Error(`Local Ollama (${model}) returned an empty response.`);
     }
 
+    const promptTokens = typeof data?.prompt_eval_count === "number" ? data.prompt_eval_count : undefined;
+    const completionTokens = typeof data?.eval_count === "number" ? data.eval_count : undefined;
     const latencyMs = parseFloat((performance.now() - start).toFixed(2));
     return {
       provider: "OLLAMA_LOCAL",
@@ -528,6 +539,14 @@ export class LLMRouterService {
       openSourceLicense: "Open-Weight Self-Hosted (Zero API Cost)",
       costTier: "FREE_LOCAL_SELF_HOSTED",
       latencyMs,
+      usage:
+        promptTokens !== undefined || completionTokens !== undefined
+          ? {
+              promptTokens,
+              completionTokens,
+              totalTokens: (promptTokens ?? 0) + (completionTokens ?? 0),
+            }
+          : undefined,
     };
   }
 }

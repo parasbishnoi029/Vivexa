@@ -55,6 +55,16 @@ aiAnalystRouter.post('/chat', async (req: express.Request, res: express.Response
       ? `\nSTEP 1 PYTHON DETERMINISTIC GROUND TRUTH (${step1Python.engine}, ${step1Python.executionMs}ms):\nBaseline Summary: ${step1Python.summary}\nVerified Facts Ledger:\n${JSON.stringify(step1Python.verifiedFacts, null, 2)}\nSTRICT RULE: Never contradict any Step 1 Python number above.\n`
       : "";
 
+    const trimmedHistory = Array.isArray(conversation_history)
+      ? conversation_history
+          .filter((m: any) => m && (m.role === "user" || m.role === "assistant"))
+          .slice(-12)
+          .map((m: any) => ({
+            role: m.role,
+            content: String(m.content || "").slice(0, 2000),
+          }))
+      : [];
+
     const fullPrompt = `${DECISION_INTELLIGENCE_SYSTEM_PROMPT}
 ${pythonGroundTruthBlock}
 DATASET CONTEXT & STATISTICAL METRICS:
@@ -62,7 +72,7 @@ ${profileContext}
 ${context || "No explicit dataset context provided."}
 
 CONVERSATION HISTORY:
-${conversation_history ? JSON.stringify(conversation_history) : "None"}
+${trimmedHistory.length > 0 ? JSON.stringify(trimmedHistory) : "None"}
 
 USER QUESTION:
 ${message}`;
@@ -183,9 +193,31 @@ ${message}`;
       resultJson = buildFallbackChatResponse(message, profile);
     }
 
+    const hasExactUsage =
+      typeof response.usage?.promptTokens === "number" &&
+      typeof response.usage?.completionTokens === "number";
+    const promptTokens = hasExactUsage
+      ? (response.usage!.promptTokens as number)
+      : Math.ceil(fullPrompt.length / 4);
+    const completionTokens = hasExactUsage
+      ? (response.usage!.completionTokens as number)
+      : Math.ceil(String(response.text || "").length / 4);
+    const totalTokens =
+      typeof response.usage?.totalTokens === "number"
+        ? response.usage.totalTokens
+        : promptTokens + completionTokens;
+    const tokenUsageMeta = {
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      costUsd: 0,
+      costTier: response.costTier || "FREE_API_TIER",
+      source: hasExactUsage ? "provider" : "estimated",
+    };
+
     // Reconcile Step 1 Python + Step 2 AI into unified 2-step envelope
     if (step1Python) {
-      const aiMs = Date.now() - aiStartMs;
+      const aiMs = response.latencyMs ?? Date.now() - aiStartMs;
       const aiSummary = String(resultJson.text || "");
       twoStepEnvelope = {
         pipelineVersion: "2.0",
@@ -194,8 +226,8 @@ ${message}`;
         step1_python: step1Python,
         step2_ai: {
           status: "completed",
-          model: STANDARD_FALLBACK_MODELS[0],
-          executionMs: aiMs,
+          model: response.model || STANDARD_FALLBACK_MODELS[0],
+          executionMs: Math.round(aiMs),
           summary: aiSummary,
           insights: resultJson.business_impact?.evidence ? [resultJson.business_impact.evidence] : [],
           recommendations: resultJson.business_impact?.recommended_action ? [resultJson.business_impact.recommended_action] : [],
@@ -215,7 +247,7 @@ ${message}`;
             {
               check: "Step 2: AI Grounded Synthesis",
               passed: true,
-              detail: `${STANDARD_FALLBACK_MODELS[0]} synthesized answer anchored to Step 1 Python facts in ${aiMs}ms.`,
+              detail: `${response.model || STANDARD_FALLBACK_MODELS[0]} synthesized answer anchored to Step 1 Python facts in ${Math.round(aiMs)}ms.`,
             },
             {
               check: "Final Most-Accurate Output",
@@ -236,7 +268,15 @@ ${message}`;
       resultJson.twoStepPipeline = twoStepEnvelope;
     }
 
-    return res.json(successResponse(resultJson));
+    return res.json(
+      successResponse(resultJson, {
+        tokenUsage: tokenUsageMeta,
+        provider: response.provider,
+        model: response.model,
+        latencyMs: response.latencyMs,
+        costTier: response.costTier,
+      })
+    );
   } catch (error: any) {
     logger.warn({ err: error?.message }, "Chat LLM fallback; serving Python Step-1 verified response");
     const fallbackResponse: any = buildFallbackChatResponse(message, profile);
@@ -285,7 +325,22 @@ ${message}`;
         },
       };
     }
-    return res.json(successResponse(fallbackResponse));
+    return res.json(
+      successResponse(fallbackResponse, {
+        tokenUsage: {
+          promptTokens: 0,
+          completionTokens: Math.ceil(String(fallbackResponse.text || "").length / 4),
+          totalTokens: Math.ceil(String(fallbackResponse.text || "").length / 4),
+          costUsd: 0,
+          costTier: "FREE_LOCAL_SELF_HOSTED",
+          source: "local_fallback",
+        },
+        provider: "PYTHON_DETERMINISTIC",
+        model: "python-3.11-ground-truth",
+        latencyMs: Date.now() - aiStartMs,
+        costTier: "FREE_LOCAL_SELF_HOSTED",
+      })
+    );
   }
 });
 

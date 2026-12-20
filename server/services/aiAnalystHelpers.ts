@@ -33,6 +33,36 @@ export function flattenContentsToPrompt(contents: any): string {
  * Routes AI Analyst requests through the configured Open-Source LLM Router
  * (Groq, OpenRouter :free, Hugging Face Inference, or Local Ollama).
  */
+function resolveProviderForPreferredModel(preferredModel?: string): {
+  provider: "AUTO" | "GROQ_FREE" | "OPENROUTER_FREE" | "HUGGINGFACE_FREE" | "OLLAMA_LOCAL";
+  modelName?: string;
+} {
+  const m = (preferredModel || "").trim();
+  if (!m || m.toUpperCase() === "AUTO") return { provider: "AUTO" };
+
+  if (m.startsWith("openai/gpt-oss") || m.includes("versatile") || m.includes("instant")) {
+    return process.env.GROQ_API_KEY?.trim()
+      ? { provider: "GROQ_FREE", modelName: m }
+      : { provider: "AUTO" };
+  }
+  if (m.endsWith(":free")) {
+    return process.env.OPENROUTER_API_KEY?.trim()
+      ? { provider: "OPENROUTER_FREE", modelName: m }
+      : { provider: "AUTO" };
+  }
+  if (m.startsWith("Qwen/") || m.includes("Instruct")) {
+    return process.env.HF_API_KEY?.trim() || process.env.HUGGINGFACE_API_KEY?.trim()
+      ? { provider: "HUGGINGFACE_FREE", modelName: m }
+      : { provider: "AUTO" };
+  }
+  if (/^(llama3\.1|qwen2\.5|deepseek-r1|mistral):/i.test(m)) {
+    return process.env.OLLAMA_HOST?.trim()
+      ? { provider: "OLLAMA_LOCAL", modelName: m }
+      : { provider: "AUTO" };
+  }
+  return { provider: "AUTO" };
+}
+
 export async function callGeminiWithFallback(options: CallGeminiOptions) {
   const prompt = flattenContentsToPrompt(options.contents);
   const cfg = options.config || {};
@@ -48,8 +78,10 @@ export async function callGeminiWithFallback(options: CallGeminiOptions) {
       `IMPORTANT: Respond with ONLY a valid JSON object matching the requested schema. Do not wrap in markdown fences or include prose outside the JSON.${schemaHint}`;
   }
 
+  const routed = resolveProviderForPreferredModel(options.preferredModel);
   const res = await llmRouter.generateCompletion({
-    provider: "AUTO",
+    provider: routed.provider,
+    modelName: routed.modelName,
     prompt,
     systemInstruction: systemInstruction || undefined,
     jsonMode: isJson,
@@ -57,13 +89,22 @@ export async function callGeminiWithFallback(options: CallGeminiOptions) {
   });
 
   logger.info(
-    { provider: res.provider, model: res.model, latencyMs: res.latencyMs },
+    {
+      provider: res.provider,
+      model: res.model,
+      latencyMs: res.latencyMs,
+      promptTokens: res.usage?.promptTokens,
+      completionTokens: res.usage?.completionTokens,
+    },
     "LLM completion succeeded"
   );
   return {
     text: res.text,
     provider: res.provider,
     model: res.model,
+    usage: res.usage,
+    latencyMs: res.latencyMs,
+    costTier: res.costTier,
   };
 }
 
