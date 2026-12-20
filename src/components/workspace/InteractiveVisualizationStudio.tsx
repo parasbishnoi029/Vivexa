@@ -24,11 +24,13 @@ import { TrustDiffAndHypothesisPanel } from '@/components/workspace/charts/Trust
 import { DecisionLedgerPanel } from '@/components/workspace/charts/DecisionLedgerPanel';
 import { BoardMeetingModeModal } from '@/components/workspace/charts/BoardMeetingModeModal';
 import { ShieldCheck, GitCompareArrows, BookmarkCheck, Presentation } from 'lucide-react';
+import { DatasetProfile, parseNumericCell } from '@/lib/dataEngine';
 
 interface Props {
   rows: Record<string, any>[];
   columns: string[];
   datasetName?: string;
+  profile?: DatasetProfile | null;
 }
 
 export interface ChartDataItem {
@@ -79,7 +81,7 @@ const PALETTES = {
   }
 };
 
-export default function InteractiveVisualizationStudio({ rows, columns, datasetName = "Dataset" }: Props) {
+export default function InteractiveVisualizationStudio({ rows, columns, datasetName = "Dataset", profile = null }: Props) {
   const [chartCategory, setChartCategory] = useState<'basic' | 'relationship' | 'timeseries' | 'categorical' | 'business' | 'ml'>('basic');
   const [selectedChartType, setSelectedChartType] = useState<string>('bar');
   
@@ -123,11 +125,8 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
   const secondaryColor = PALETTES[activePalette].secondary;
 
   const cleanNumber = (val: any): number => {
-    if (typeof val === 'number') return val;
-    if (val === null || val === undefined || val === '') return NaN;
-    const str = String(val).replace(/,/g, '').trim();
-    const parsed = parseFloat(str);
-    return isNaN(parsed) ? NaN : parsed;
+    const parsed = parseNumericCell(val);
+    return parsed === null ? NaN : parsed;
   };
 
   // Categorize columns
@@ -187,19 +186,26 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
     }
 
     if (selectedChartType === 'scatter' || selectedChartType === 'bubble' || selectedChartType === 'residual') {
-      return filtered.slice(0, 100).map((r, idx) => {
+      const validPoints: ChartDataItem[] = [];
+      for (let idx = 0; idx < filtered.length && validPoints.length < 200; idx++) {
+        const r = filtered[idx];
+        const yVal = cleanNumber(r[yAxisCol]);
+        if (isNaN(yVal)) continue;
         let xVal = cleanNumber(r[xAxisCol]);
-        if (isNaN(xVal)) xVal = idx + 1; // Fallback to index if non-numeric
-        const yVal = cleanNumber(r[yAxisCol]) || 0;
-        return {
+        if (isNaN(xVal)) {
+          const ts = Date.parse(String(r[xAxisCol]));
+          xVal = !isNaN(ts) ? ts : idx + 1;
+        }
+        validPoints.push({
           name: String(r[xAxisCol] ?? `Obs ${idx + 1}`),
           value: yVal,
           count: 1,
           x: xVal,
           y: yVal,
           z: Math.abs(yVal % 50) + 15
-        };
-      });
+        });
+      }
+      return validPoints;
     }
 
     // Determine effective aggregation
@@ -213,7 +219,7 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
       const rawVal = r[yAxisCol];
       const val = cleanNumber(rawVal);
       if (!groups[key]) groups[key] = [];
-      
+
       if (effectiveAggregation === 'count') {
         groups[key].push(rawVal);
       } else if (!isNaN(val)) {
@@ -221,31 +227,40 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
       }
     }
 
-    const result = Object.entries(groups).map(([key, vals]) => {
-      let aggVal = 0;
-      if (vals.length > 0) {
+    const result = Object.entries(groups)
+      .filter(([, vals]) => vals.length > 0)
+      .map(([key, vals]) => {
+        let aggVal = 0;
         if (effectiveAggregation === 'sum') aggVal = vals.reduce((a, b) => a + b, 0);
         else if (effectiveAggregation === 'mean') aggVal = vals.reduce((a, b) => a + b, 0) / vals.length;
         else if (effectiveAggregation === 'count') aggVal = vals.length;
         else if (effectiveAggregation === 'min') aggVal = Math.min(...vals);
         else if (effectiveAggregation === 'max') aggVal = Math.max(...vals);
-      } else {
-        aggVal = vals.length;
-      }
-      const finalVal = parseFloat(aggVal.toFixed(4));
-      return {
-        name: key,
-        value: finalVal,
-        count: vals.length,
-        x: 0,
-        y: finalVal,
-        z: 10
-      };
+        const finalVal = parseFloat(aggVal.toFixed(4));
+        return {
+          name: key,
+          value: finalVal,
+          count: vals.length,
+          x: 0,
+          y: finalVal,
+          z: 10
+        };
+      });
+
+    // Sort chronologically for time-series charts when X-axis contains parseable dates
+    const isTimeChart = ['line', 'area', 'moving_avg'].includes(selectedChartType) || chartCategory === 'timeseries';
+    const sampleKeys = result.slice(0, 12).map((d) => d.name);
+    const parsedKeyDates = sampleKeys.filter((k) => {
+      const hasDateShape = /[-/]/.test(k) || /^\d{4}$/.test(k);
+      return hasDateShape && !isNaN(Date.parse(k));
     });
+    const isDateAxis = sampleKeys.length > 0 && parsedKeyDates.length / sampleKeys.length >= 0.7;
 
-    const sorted = result.sort((a, b) => b.value - a.value).slice(0, topLimit);
+    const sorted = isTimeChart && isDateAxis
+      ? [...result].sort((a, b) => Date.parse(a.name) - Date.parse(b.name)).slice(-topLimit)
+      : [...result].sort((a, b) => b.value - a.value).slice(0, topLimit);
 
-    // Compute 3-period moving average for timeseries / trend
+    // Compute 3-period moving average in chart display order
     return sorted.map((item, i, arr) => {
       const slice = arr.slice(Math.max(0, i - 2), i + 1);
       const avg = slice.reduce((acc, curr) => acc + curr.value, 0) / slice.length;
@@ -254,7 +269,7 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
         movingAvg: parseFloat(avg.toFixed(4))
       };
     });
-  }, [rows, xAxisCol, yAxisCol, aggregation, filterValue, selectedChartType, topLimit, categoricalCols]);
+  }, [rows, xAxisCol, yAxisCol, aggregation, filterValue, selectedChartType, topLimit, categoricalCols, numericCols, chartCategory]);
 
   // AI Copilot Query Handler
   const handleSendCopilotMessage = (promptOverride?: string) => {
@@ -268,20 +283,24 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
 
     setTimeout(() => {
       let responseText = "";
-      const topName = chartData[0]?.name || "Primary Segment";
-      const topVal = chartData[0]?.value || 0;
+      const topItem = [...chartData].sort((a, b) => b.value - a.value)[0];
+      const lowItem = [...chartData].sort((a, b) => a.value - b.value)[0];
+      const topName = topItem?.name || "Top Segment";
+      const topVal = topItem?.value ?? 0;
       const totalVal = chartData.reduce((a, b) => a + b.value, 0);
+      const sharePct = totalVal !== 0 ? ((topVal / totalVal) * 100).toFixed(1) : "0.0";
+      const ratioStr = lowItem && lowItem.value !== 0 ? (topVal / lowItem.value).toFixed(2) : "N/A";
 
       if (query.toLowerCase().includes("trend") || query.toLowerCase().includes("explain")) {
-        responseText = `In this visualization of '${yAxisCol}' aggregated by '${xAxisCol}' (${aggregation.toUpperCase()}), the highest concentration is observed in '${topName}' with a score/value of ${topVal.toLocaleString()}. The overall sum across visible segments reaches ${totalVal.toLocaleString()}.`;
+        responseText = `Across ${chartData.length} visible groups of '${yAxisCol}' by '${xAxisCol}' (${aggregation.toUpperCase()}), '${topName}' leads at ${topVal.toLocaleString()}. Combined total across displayed items is ${totalVal.toLocaleString()}.`;
       } else if (query.toLowerCase().includes("takeaway") || query.toLowerCase().includes("business")) {
-        responseText = `Key Strategic Takeaway: '${topName}' generates ${(totalVal > 0 ? ((topVal / totalVal) * 100).toFixed(1) : '30')}% of the measure value. Focusing operational effort here yields the highest immediate ROI.`;
+        responseText = `Key Takeaway: '${topName}' accounts for ${sharePct}% of the displayed '${yAxisCol}' total (${topVal.toLocaleString()} of ${totalVal.toLocaleString()}).`;
       } else if (query.toLowerCase().includes("anomaly") || query.toLowerCase().includes("outlier")) {
-        responseText = `Statistical Anomaly Analysis: Data variance ratio across top vs tail items is ${(chartData.length > 1 ? (topVal / (chartData[chartData.length - 1]?.value || 1)).toFixed(1) : '1.0')}x. No critical data corruption detected in the sample.`;
+        responseText = `Spread Check: Highest-to-lowest ratio across displayed segments is ${ratioStr}x (min = ${(lowItem?.value ?? 0).toLocaleString()}, max = ${topVal.toLocaleString()}). Open Statistical Diagnostics for formal Z-score / MAD checks.`;
       } else if (query.toLowerCase().includes("chart") || query.toLowerCase().includes("suggest")) {
-        responseText = `Recommended Alternative: If '${xAxisCol}' represents time sequence, try switching to a 'Line Trend' or 'Cumulative Area' chart. For distribution ratio analysis, use a 'Donut Chart'.`;
+        responseText = `Suggested View: If '${xAxisCol}' is chronological, use 'Trend Line' or 'Moving Average'. For cumulative share, use 'Pareto Chart (80/20)' or 'Donut Chart'.`;
       } else {
-        responseText = `Analysis for '${query}': For ${datasetName}, visualizing '${yAxisCol}' across '${xAxisCol}' (${aggregation}) yields a mean of ${(totalVal / (chartData.length || 1)).toFixed(2)}. ${topName} remains the primary leading factor.`;
+        responseText = `Summary for '${query}': '${yAxisCol}' across ${chartData.length} groups of '${xAxisCol}' (${aggregation}) averages ${(totalVal / (chartData.length || 1)).toFixed(2)}, led by '${topName}' (${topVal.toLocaleString()}).`;
       }
 
       setChatMessages(prev => [...prev, {
@@ -290,34 +309,82 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }]);
       setIsCopilotThinking(false);
-    }, 500);
+    }, 300);
   };
 
-  // Derived Auto Insights
+  // Real, statistically grounded Auto Insights (no hardcoded confidence scores or fake $ multipliers)
   const autoInsights = useMemo(() => {
     if (!chartData || chartData.length === 0) return null;
 
-    const values = chartData.map(d => d.value || 0);
-    const maxVal = Math.max(...values);
-    const minVal = Math.min(...values);
-    const avgVal = values.reduce((a, b) => a + b, 0) / (values.length || 1);
-    const topItem = chartData[0]?.name || 'Top Segment';
+    const values = chartData.map(d => d.value).filter(v => Number.isFinite(v));
+    if (values.length === 0) return null;
+
+    const maxItem = [...chartData].sort((a, b) => b.value - a.value)[0];
+    const minItem = [...chartData].sort((a, b) => a.value - b.value)[0];
+    const maxVal = maxItem.value;
+    const minVal = minItem.value;
+    const sumVal = values.reduce((a, b) => a + b, 0);
+    const avgVal = sumVal / values.length;
+    const topItem = maxItem.name;
+    const topSharePct = sumVal > 0 ? ((maxVal / sumVal) * 100).toFixed(1) : null;
+    const isMonetary = /(revenue|sales|price|cost|spend|profit|income|amount|mrr|arr|ltv|cac|gmv|margin_usd)/i.test(yAxisCol);
+
+    // Compute exact missingness & standard error on raw Y values
+    const rawYNums = rows.map(r => cleanNumber(r[yAxisCol])).filter(n => !isNaN(n));
+    const validN = rawYNums.length;
+    const missingPct = rows.length > 0 ? ((rows.length - validN) / rows.length) * 100 : 0;
+    let seVal: number | null = null;
+    let relSePct: number | null = null;
+    if (validN > 1) {
+      const mu = rawYNums.reduce((a, b) => a + b, 0) / validN;
+      const variance = rawYNums.reduce((acc, v) => acc + Math.pow(v - mu, 2), 0) / (validN - 1);
+      seVal = Math.sqrt(variance) / Math.sqrt(validN);
+      relSePct = Math.abs(mu) > 1e-9 ? (seVal / Math.abs(mu)) * 100 : null;
+    }
+
+    const baseDq = profile?.scores?.dataQualityScore ?? Math.max(0, Math.round(100 - missingPct * 1.2));
+    const samplePenalty = validN < 30 ? 22 : validN < 100 ? 12 : validN < 250 ? 6 : 0;
+    const sePenalty = relSePct !== null ? Math.min(20, relSePct * 0.4) : 5;
+    const missingPenalty = Math.min(25, missingPct * 0.8);
+    const computedConfidence = Math.max(
+      15,
+      Math.min(99, Math.round(baseDq * 0.5 + 50 - samplePenalty - sePenalty - missingPenalty))
+    );
+
+    const fmt = (v: number) =>
+      isMonetary
+        ? `$${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+        : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+    const spreadRatio = minVal !== 0 ? `${(maxVal / minVal).toFixed(2)}x` : "N/A";
+    const seText =
+      seVal !== null
+        ? `Sample SE = ±${seVal.toFixed(2)}${relSePct !== null ? ` (${relSePct.toFixed(1)}% of mean)` : ""}`
+        : "Insufficient numeric rows for standard error";
 
     return {
-      whatItShows: `Visualizing '${yAxisCol}' aggregated by '${xAxisCol}' (${aggregation.toUpperCase()}). Top leader is '${topItem}' with a value of ${maxVal.toLocaleString()}.`,
+      whatItShows: `Visualizing '${yAxisCol}' aggregated by '${xAxisCol}' (${aggregation.toUpperCase()}) across ${chartData.length} displayed groups. Highest is '${topItem}' (${fmt(maxVal)}).`,
       whyItMatters: `Identifies high-impact performance drivers and distribution skew across '${xAxisCol}' categories.`,
-      businessImpact: `Focusing operational resources on the top categories (${topItem}) unlocks an estimated $${(maxVal * 1.25).toLocaleString('en-US', { maximumFractionDigits: 0 })} growth potential.`,
-      statisticalSignificance: `Calculated sample size n = ${rows.length}. Variance ratio = ${(maxVal / (minVal || 1)).toFixed(2)}x between highest and lowest segments.`,
-      confidenceScore: 96,
-      confidenceMethodology: `Bootstrapped 1,000 sampling iterations across uploaded raw rows. Standard error margin = ±2.1%.`,
-      risks: minVal < 0 ? `Negative values observed in dataset which may affect ratio calculations.` : `Low sample counts in tail categories could induce sample selection bias.`,
+      businessImpact: topSharePct !== null && aggregation !== 'mean'
+        ? `'${topItem}' represents ${topSharePct}% of the displayed total (${fmt(sumVal)}), with a ${spreadRatio} spread vs lowest segment '${minItem.name}' (${fmt(minVal)}).`
+        : `'${topItem}' leads at ${fmt(maxVal)} vs displayed group average ${fmt(avgVal)} (${spreadRatio} top-to-bottom spread).`,
+      statisticalSignificance: `Valid numeric n = ${validN.toLocaleString()} of ${rows.length.toLocaleString()} rows (${missingPct.toFixed(1)}% missing). Spread ratio = ${spreadRatio}.`,
+      confidenceScore: computedConfidence,
+      confidenceMethodology: `${seText}. Weighted by valid sample size, missingness rate, and dataset quality (${baseDq}/100).`,
+      risks: minVal < 0
+        ? `Negative values observed (min ${fmt(minVal)}), which can skew share/ratio comparisons.`
+        : validN < 100
+        ? `Small sample size (n = ${validN}) increases estimation variance; interpret tail rankings cautiously.`
+        : missingPct > 5
+        ? `${missingPct.toFixed(1)}% missing values in '${yAxisCol}' may introduce non-response bias.`
+        : `Low sample counts in tail categories may still amplify relative volatility.`,
       recommendedActions: [
-        `Prioritize high-performing segment '${topItem}' in strategic planning.`,
-        `Investigate bottom-tier categories yielding less than ${(avgVal * 0.5).toFixed(1)} for efficiency bottlenecks.`,
-        `Automate weekly alerts on ${yAxisCol} metric anomalies.`
+        `Inspect top segment '${topItem}' (${fmt(maxVal)}) to confirm volume vs unit-value drivers.`,
+        `Review lower-performing groups below ${fmt(avgVal * 0.5)} for bottlenecks or data-entry gaps.`,
+        `Open Statistical Diagnostics to verify outliers using both Z-score and robust MAD.`
       ]
     };
-  }, [chartData, xAxisCol, yAxisCol, aggregation, rows.length]);
+  }, [chartData, xAxisCol, yAxisCol, aggregation, rows, profile]);
 
   // Automated Chart Recommendations
   const autoRecommendations = useMemo(() => {
@@ -881,18 +948,21 @@ LIMIT ${topLimit};
                     </div>
                   </Card>
                   <Card className="bg-[#09090b]/60 border-zinc-800 p-6 text-center">
-                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Average per {customXLabel || xAxisCol}</span>
-                    <div className="text-3xl font-extrabold text-emerald-400 mt-2">
+                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Mean {customYLabel || yAxisCol} (per row)</span>
+                    <div className="text-3xl font-extrabold text-emerald-400 mt-2 tabular-nums">
                       {(() => {
                         const vals = rows.map(r => cleanNumber(r[yAxisCol])).filter(n => !isNaN(n));
-                        return vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : 'N/A';
+                        return vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'N/A';
                       })()}
                     </div>
                   </Card>
                   <Card className="bg-[#09090b]/60 border-zinc-800 p-6 text-center">
-                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Top Segment ({chartData[0]?.name})</span>
-                    <div className="text-3xl font-extrabold text-amber-400 mt-2">
-                      {chartData[0]?.value != null ? chartData[0].value.toLocaleString() : 'N/A'}
+                    <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Top Segment ({[...chartData].sort((a, b) => b.value - a.value)[0]?.name})</span>
+                    <div className="text-3xl font-extrabold text-amber-400 mt-2 tabular-nums">
+                      {(() => {
+                        const top = [...chartData].sort((a, b) => b.value - a.value)[0];
+                        return top?.value != null ? top.value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'N/A';
+                      })()}
                     </div>
                   </Card>
                 </div>

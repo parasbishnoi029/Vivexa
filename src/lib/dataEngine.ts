@@ -467,7 +467,14 @@ export function profileDataset(
     return PROFILE_WEAKMAP_CACHE.get(rawRows)!;
   }
 
-  const columnsList = Object.keys(rawRows[0] || {});
+  // Collect union of all keys across rows so jagged datasets never miss columns
+  const columnKeySet = new Set<string>();
+  for (const row of rawRows) {
+    if (row && typeof row === "object") {
+      Object.keys(row).forEach((k) => columnKeySet.add(k));
+    }
+  }
+  const columnsList = Array.from(columnKeySet);
   const totalCols = columnsList.length;
 
   // 1. Exact Full-Column Duplicate Detection (All columns hashed regardless of row count)
@@ -592,21 +599,33 @@ export function profileDataset(
         let minVal = numArr[0];
         let maxVal = numArr[numArr.length - 1];
 
-        // Domain-specific validation (e.g. Age)
-        const isAgeColumn = colName.toLowerCase().includes('age');
+        // Domain-specific & mixed-type validation across ALL numeric columns
+        const lowerNumCol = colName.toLowerCase();
+        const isAgeColumn = /\bage\b|_age$|^age_/.test(lowerNumCol);
+        const isNonNegativeCountCol = /(?:^|_)(qty|quantity|stock|inventory|views|clicks|sessions|units|item_count|count)(?:$|_)/.test(lowerNumCol);
         let domainInvalidCount = 0;
         let validNumArr = numArr;
 
+        // Mixed non-numeric strings inside a predominantly numeric column are real type violations
+        const nonNumericStrings = nonNullValues.filter(v => parseNumericCell(v) === null);
+        domainInvalidCount += nonNumericStrings.length;
+
         if (isAgeColumn) {
           validNumArr = numArr.filter(n => n >= 0 && n <= 120);
-          domainInvalidCount = numArr.length - validNumArr.length;
-          // Count non-numeric strings that might have been filtered out earlier
-          const stringAges = nonNullValues.filter(v => parseNumericCell(v) === null);
-          domainInvalidCount += stringAges.length;
-
+          domainInvalidCount += numArr.length - validNumArr.length;
           if (validNumArr.length > 0) {
             minVal = validNumArr[0];
             maxVal = validNumArr[validNumArr.length - 1];
+          }
+        } else if (isNonNegativeCountCol) {
+          const negativeQtyCount = numArr.filter(n => n < 0).length;
+          if (negativeQtyCount > 0) {
+            domainInvalidCount += negativeQtyCount;
+            validNumArr = numArr.filter(n => n >= 0);
+            if (validNumArr.length > 0) {
+              minVal = validNumArr[0];
+              maxVal = validNumArr[validNumArr.length - 1];
+            }
           }
         }
 
@@ -688,14 +707,32 @@ export function profileDataset(
       };
     }
 
-    // Datetime Stats
+    // Datetime Stats & invalid date string validation
     if (inferredType === 'datetime') {
       const timestamps = nonNullValues.map(v => Date.parse(String(v))).filter(t => !isNaN(t)).sort((a, b) => a - b);
+      const invalidDateCount = nonNullValues.length - timestamps.length;
+      if (invalidDateCount > 0) {
+        profile.domainInvalidCount = invalidDateCount;
+        totalDomainInvalidCount += invalidDateCount;
+      }
       if (timestamps.length > 0) {
         const minD = new Date(timestamps[0]).toISOString().split('T')[0];
         const maxD = new Date(timestamps[timestamps.length - 1]).toISOString().split('T')[0];
         const rangeDays = Math.round((timestamps[timestamps.length - 1] - timestamps[0]) / (1000 * 60 * 60 * 24));
         profile.datetimeStats = { minDate: minD, maxDate: maxD, dateRangeDays: rangeDays };
+      }
+    }
+
+    // Boolean type violation detection
+    if (inferredType === 'boolean') {
+      const invalidBoolCount = nonNullValues.filter((v) => {
+        if (typeof v === 'boolean') return false;
+        const s = String(v).trim().toLowerCase();
+        return !['true', 'false', 'yes', 'no', '1', '0', 't', 'f', 'y', 'n'].includes(s);
+      }).length;
+      if (invalidBoolCount > 0) {
+        profile.domainInvalidCount = invalidBoolCount;
+        totalDomainInvalidCount += invalidBoolCount;
       }
     }
 
@@ -706,7 +743,7 @@ export function profileDataset(
   const correlations: CorrelationPair[] = PythonCalculationClient.solveCorrelationsAlignedLocal(alignedNumericMap);
   const vifScores = computeVIF(alignedNumericMap);
 
-  // 4. Calculate Scores directly from calculated statistics
+  // 4. Calculate Mathematically Consistent, Non-Double-Counted Scores
   const totalNullsCount = columnProfiles.reduce((acc, c) => acc + c.nullCount, 0);
   const totalCells = totalRows * totalCols;
   const overallNullRatio = totalCells > 0 ? totalNullsCount / totalCells : 0;
@@ -715,45 +752,63 @@ export function profileDataset(
   const emptyColsCount = columnProfiles.filter(c => c.nullPercentage === 100).length;
   const emptyColsRatio = totalCols > 0 ? emptyColsCount / totalCols : 0;
 
-  // Detect categorical inconsistencies (casing mismatches or spelling variants) across ALL unique values
+  // Detect categorical inconsistencies (casing mismatches & leading/trailing whitespace) by minority-variant cell share
   let categoricalInconsistencyCount = 0;
+  let inconsistentCatCells = 0;
+  let totalCatNonNullCells = 0;
   for (const colName of categoricalCols) {
-    const seenLower = new Map<string, string>();
-    const countedVariants = new Set<string>();
+    const groupCounts = new Map<string, Map<string, number>>();
     for (const r of rawRows) {
       const v = r[colName];
       if (isNullLike(v)) continue;
-      const trimmed = String(v).trim();
+      totalCatNonNullCells++;
+      const rawStr = String(v);
+      const trimmed = rawStr.trim();
       const lower = trimmed.toLowerCase();
-      if (!seenLower.has(lower)) {
-        seenLower.set(lower, trimmed);
-      } else if (seenLower.get(lower) !== trimmed && !countedVariants.has(trimmed)) {
-        countedVariants.add(trimmed);
-        categoricalInconsistencyCount++;
+      if (!groupCounts.has(lower)) {
+        groupCounts.set(lower, new Map());
+      }
+      const surfaceMap = groupCounts.get(lower)!;
+      // Preserve whitespace difference only if non-empty after trim
+      const key = rawStr !== trimmed ? rawStr : trimmed;
+      surfaceMap.set(key, (surfaceMap.get(key) || 0) + 1);
+    }
+    for (const surfaceMap of groupCounts.values()) {
+      if (surfaceMap.size > 1) {
+        const counts = Array.from(surfaceMap.values()).sort((a, b) => b - a);
+        categoricalInconsistencyCount += surfaceMap.size - 1;
+        // Minority variants represent cells that need canonicalization
+        for (let idx = 1; idx < counts.length; idx++) {
+          inconsistentCatCells += counts[idx];
+        }
       }
     }
   }
+  const inconsistentCatRatio = totalCatNonNullCells > 0 ? inconsistentCatCells / totalCatNonNullCells : 0;
 
   const totalOutliersCount = columnProfiles.reduce((acc, c) => acc + (c.numericStats?.outlierCount || 0), 0);
-  const totalNumericCells = numericCols.length * totalRows;
-  const overallOutlierRatio = totalNumericCells > 0 ? totalOutliersCount / totalNumericCells : 0;
+  const totalNumericNonNullCells = numericCols.reduce((acc, col) => acc + (numericValuesMap[col]?.length || 0), 0);
+  const overallOutlierRatio = totalNumericNonNullCells > 0 ? totalOutliersCount / totalNumericNonNullCells : 0;
 
   const duplicateRatio = totalRows > 0 ? duplicateCount / totalRows : 0;
 
-  // 4b. Additional Data Quality Penalties
+  // 4b. Skewness, Cardinality, Constant & Invalid-Type Ratios
   let totalSkewness = 0;
+  let extremeSkewCols = 0;
   let totalHighCardinalityCols = 0;
   let constantCols = 0;
 
   columnProfiles.forEach(col => {
     if (col.numericStats) {
-      totalSkewness += Math.abs(col.numericStats.skewness || 0);
+      const absSkew = Math.abs(col.numericStats.skewness || 0);
+      totalSkewness += absSkew;
+      // Only extreme skewness (|skew| > 5) indicates potential unit/entry mixups; mild/moderate skew is normal in business data
+      if (absSkew > 5) extremeSkewCols++;
     }
     if (col.type === 'categorical') {
       if (col.uniqueCount === 1) {
         constantCols++;
       } else if (col.uniqueCount > 100 && (col.uniqueCount / totalRows) > 0.5) {
-        // High cardinality categorical columns (e.g. text/IDs disguised as categorical)
         totalHighCardinalityCols++;
       }
     } else if (col.uniqueCount === 1) {
@@ -761,77 +816,139 @@ export function profileDataset(
     }
   });
 
-  const avgSkewness = numericCols.length > 0 ? (totalSkewness / numericCols.length) : 0;
-  const highCardRatio = categoricalCols.length > 0 ? (totalHighCardinalityCols / categoricalCols.length) : 0;
-  const allColsCount = Object.keys(rawRows[0] || {}).length;
-  const constantColRatio = allColsCount > 0 ? (constantCols / allColsCount) : 0;
+  const avgSkewness = numericCols.length > 0 ? totalSkewness / numericCols.length : 0;
+  const extremeSkewRatio = numericCols.length > 0 ? extremeSkewCols / numericCols.length : 0;
+  const highCardRatio = categoricalCols.length > 0 ? totalHighCardinalityCols / categoricalCols.length : 0;
+  const constantColRatio = totalCols > 0 ? constantCols / totalCols : 0;
 
-  // Well-calibrated, statistically sound penalties (avoiding double-counting and unscaled multipliers)
-  const domainInvalidRatio = totalRows > 0 ? totalDomainInvalidCount / totalRows : 0;
+  // Count non-null cells in typed columns (numeric, datetime, boolean) so invalid-type ratio stays bounded [0, 1]
+  const totalTypedNonNullCells = columnProfiles.reduce((acc, c) => {
+    if (c.type === 'numeric' || c.type === 'datetime' || c.type === 'boolean') {
+      return acc + Math.max(0, totalRows - c.nullCount);
+    }
+    return acc;
+  }, 0);
+  const invalidTypeRatio =
+    totalTypedNonNullCells > 0 ? Math.min(1, totalDomainInvalidCount / totalTypedNonNullCells) : 0;
 
-  // Individual penalizations scaled appropriately
-  const missingPenaltyDQ = parseFloat((overallNullRatio * 40).toFixed(1));
-  const emptyColPenaltyDQ = parseFloat((emptyColsRatio * 15).toFixed(1));
-  const duplicatePenaltyDQ = parseFloat((duplicateRatio * 20).toFixed(1));
-  const outlierPenaltyDQ = parseFloat(Math.min(15, overallOutlierRatio * 40).toFixed(1));
-  const inconsistencyPenaltyDQ = parseFloat(Math.min(15, (categoricalInconsistencyCount / Math.max(1, categoricalCols.length)) * 20).toFixed(1));
-  const skewnessPenaltyDQ = parseFloat(Math.min(10, avgSkewness * 1.5).toFixed(1));
-  const cardinalityPenaltyDQ = parseFloat((highCardRatio * 10).toFixed(1));
-  const constantPenaltyDQ = parseFloat((constantColRatio * 10).toFixed(1));
-  const domainPenaltyDQ = parseFloat(Math.min(20, domainInvalidRatio * 50).toFixed(1));
+  // 1. Completeness Score: Exact cell fill rate (no double-counting empty columns whose nulls are already in overallNullRatio)
+  const missingPctComp = parseFloat((overallNullRatio * 100).toFixed(1));
+  let completenessScore = Math.max(0, Math.min(100, Math.round(100 - overallNullRatio * 100)));
+  if (totalNullsCount > 0 && completenessScore === 100) completenessScore = 99;
 
-  // 1. Data Quality Score: 100 minus all empirical quality deductions (no artificial ceiling)
-  const dataQualityScore = Math.max(0, Math.min(100, Math.round(
-    100 - missingPenaltyDQ - emptyColPenaltyDQ - duplicatePenaltyDQ - outlierPenaltyDQ - inconsistencyPenaltyDQ - skewnessPenaltyDQ - cardinalityPenaltyDQ - constantPenaltyDQ - domainPenaltyDQ
-  )));
+  // 2. Uniqueness Score: Exact non-duplicate row rate
+  let uniquenessScore = Math.max(0, Math.min(100, Math.round(100 - duplicateRatio * 100)));
+  if (duplicateCount > 0 && uniquenessScore === 100) uniquenessScore = 99;
 
-  // 2. Completeness Score: 100 - missing cell penalty - empty col penalty
-  const missingPenaltyComp = parseFloat((overallNullRatio * 100).toFixed(1));
-  const emptyColPenaltyComp = parseFloat((emptyColsRatio * 30).toFixed(1));
-  let completenessScore = Math.max(0, Math.min(100, Math.round(
-    100 - missingPenaltyComp - emptyColPenaltyComp
-  )));
+  // 3. Consistency Score: Measures real consistency defects (duplicates, casing/whitespace variants, invalid types, extreme skew anomalies)
+  const duplicatePenaltyCons = parseFloat(Math.min(25, duplicateRatio * 50).toFixed(1));
+  const casingPenaltyCons = parseFloat(Math.min(30, inconsistentCatRatio * 120).toFixed(1));
+  const domainPenaltyCons = parseFloat(Math.min(35, invalidTypeRatio * 180).toFixed(1));
+  const extremeSkewPenaltyCons = parseFloat(Math.min(10, extremeSkewRatio * 15).toFixed(1));
+  const consistencyDefects = duplicateCount > 0 || categoricalInconsistencyCount > 0 || totalDomainInvalidCount > 0 || extremeSkewCols > 0;
+  let consistencyScore = Math.max(
+    0,
+    Math.min(100, Math.round(100 - duplicatePenaltyCons - casingPenaltyCons - domainPenaltyCons - extremeSkewPenaltyCons))
+  );
+  if (consistencyDefects && consistencyScore === 100) consistencyScore = 99;
 
-  // 3. Consistency Score: 100 - duplicate penalty - casing inconsistency - skewness - domain invalidity
-  const duplicatePenaltyCons = parseFloat((duplicateRatio * 30).toFixed(1));
-  const inconsistencyPenaltyCons = parseFloat(Math.min(25, (categoricalInconsistencyCount / Math.max(1, categoricalCols.length)) * 25).toFixed(1));
-  const skewnessPenaltyCons = parseFloat(Math.min(15, avgSkewness * 2.5).toFixed(1));
-  const domainPenaltyCons = parseFloat(Math.min(20, domainInvalidRatio * 50).toFixed(1));
-  let consistencyScore = Math.max(0, Math.min(100, Math.round(
-    100 - duplicatePenaltyCons - inconsistencyPenaltyCons - skewnessPenaltyCons - domainPenaltyCons
-  )));
+  // 4. Outlier & Schema Health Sub-Score
+  const outlierPenaltyHealth = parseFloat(Math.min(30, overallOutlierRatio * 100).toFixed(1));
+  const constantPenaltySchema = parseFloat(Math.min(15, constantColRatio * 25).toFixed(1));
+  const cardinalityPenaltySchema = parseFloat(Math.min(15, highCardRatio * 25).toFixed(1));
+  const schemaOutlierScore = Math.max(
+    0,
+    Math.min(100, Math.round(100 - outlierPenaltyHealth - constantPenaltySchema - cardinalityPenaltySchema))
+  );
 
-  // 4. ML Readiness Score
-  const missingPenaltyML = parseFloat((overallNullRatio * 40).toFixed(1));
-  const emptyColPenaltyML = parseFloat((emptyColsRatio * 15).toFixed(1));
-  const duplicatePenaltyML = parseFloat((duplicateRatio * 15).toFixed(1));
-  const cardinalityPenaltyML = parseFloat((highCardRatio * 15).toFixed(1));
-  const constantPenaltyML = parseFloat((constantColRatio * 15).toFixed(1));
-  const lowFeaturesPenaltyML = numericCols.length < 2 ? 15 : 0;
-  let mlReadinessScore = Math.max(0, Math.min(100, Math.round(
-    100 - missingPenaltyML - emptyColPenaltyML - duplicatePenaltyML - cardinalityPenaltyML - constantPenaltyML - lowFeaturesPenaltyML
-  )));
+  // 5. Data Quality Score: Clean weighted composite of exact sub-dimensions (zero hidden double-counting)
+  const hasAnyQualityDefect =
+    totalNullsCount > 0 ||
+    duplicateCount > 0 ||
+    totalDomainInvalidCount > 0 ||
+    categoricalInconsistencyCount > 0 ||
+    emptyColsCount > 0;
+  let dataQualityScore = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        completenessScore * 0.35 +
+        consistencyScore * 0.35 +
+        uniquenessScore * 0.15 +
+        schemaOutlierScore * 0.15
+      )
+    )
+  );
+  if (hasAnyQualityDefect && dataQualityScore === 100) dataQualityScore = 99;
 
-  // 5. Health Score
+  // 6. ML Readiness Score: Accounts for missingness, leakage/duplicates, cardinality, constant cols, casing splits, type errors, AND sample size / dimensionality
+  const missingPenaltyML = parseFloat(Math.min(25, overallNullRatio * 50).toFixed(1));
+  const emptyColPenaltyML = parseFloat(Math.min(15, emptyColsRatio * 30).toFixed(1));
+  const duplicatePenaltyML = parseFloat(Math.min(20, duplicateRatio * 40).toFixed(1));
+  const cardinalityPenaltyML = parseFloat(Math.min(15, highCardRatio * 20).toFixed(1));
+  const constantPenaltyML = parseFloat(Math.min(15, constantColRatio * 25).toFixed(1));
+  const inconsistencyPenaltyML = parseFloat(Math.min(12, inconsistentCatRatio * 50).toFixed(1));
+  const typePenaltyML = parseFloat(Math.min(15, invalidTypeRatio * 100).toFixed(1));
+  const lowFeaturesPenaltyML = numericCols.length < 2 ? 12 : 0;
+  const sampleSizePenaltyML =
+    totalRows < 30 ? 25 :
+    totalRows < 100 ? 15 :
+    totalRows < 250 ? 8 :
+    totalRows < 500 ? 3 : 0;
+  const usableFeatureCount = Math.max(1, totalCols - idCols.length - emptyColsCount);
+  const rowsPerFeature = totalRows / usableFeatureCount;
+  const dimRatioPenaltyML =
+    rowsPerFeature < 10 ? parseFloat(Math.min(10, (10 - rowsPerFeature) * 1.2).toFixed(1)) : 0;
+
+  let mlReadinessScore = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        100 -
+          missingPenaltyML -
+          emptyColPenaltyML -
+          duplicatePenaltyML -
+          cardinalityPenaltyML -
+          constantPenaltyML -
+          inconsistencyPenaltyML -
+          typePenaltyML -
+          lowFeaturesPenaltyML -
+          sampleSizePenaltyML -
+          dimRatioPenaltyML
+      )
+    )
+  );
+  if ((hasAnyQualityDefect || totalRows < 500) && mlReadinessScore === 100) mlReadinessScore = 99;
+
+  // 7. Health Score
   const missingPenaltyHealth = parseFloat((overallNullRatio * 40).toFixed(1));
   const emptyColPenaltyHealth = parseFloat((emptyColsRatio * 20).toFixed(1));
-  const outlierPenaltyHealth = parseFloat(Math.min(20, overallOutlierRatio * 50).toFixed(1));
+  const outlierHealthPenalty = parseFloat(Math.min(20, overallOutlierRatio * 60).toFixed(1));
   const duplicatePenaltyHealth = parseFloat((duplicateRatio * 20).toFixed(1));
   let healthScore = Math.max(0, Math.min(100, Math.round(
-    100 - missingPenaltyHealth - emptyColPenaltyHealth - outlierPenaltyHealth - duplicatePenaltyHealth
+    100 - missingPenaltyHealth - emptyColPenaltyHealth - outlierHealthPenalty - duplicatePenaltyHealth
   )));
 
-  // 6. Business Readiness Score
+  // 8. Business Readiness Score
   const missingPenaltyBus = parseFloat((overallNullRatio * 30).toFixed(1));
   const duplicatePenaltyBus = parseFloat((duplicateRatio * 20).toFixed(1));
   const zeroCatPenaltyBus = categoricalCols.length === 0 ? 10 : 0;
-  const inconsistencyPenaltyBus = inconsistencyPenaltyDQ;
+  const inconsistencyPenaltyBus = parseFloat(Math.min(20, inconsistentCatRatio * 80).toFixed(1));
+  const typePenaltyBus = parseFloat(Math.min(20, invalidTypeRatio * 100).toFixed(1));
   let businessReadinessScore = Math.max(0, Math.min(100, Math.round(
-    100 - missingPenaltyBus - duplicatePenaltyBus - zeroCatPenaltyBus - inconsistencyPenaltyBus
+    100 - missingPenaltyBus - duplicatePenaltyBus - zeroCatPenaltyBus - inconsistencyPenaltyBus - typePenaltyBus
   )));
 
-  let integrityScore = Math.max(0, Math.min(100, Math.round(100 - (idCols.length === 0 ? 10 : 0) - (duplicateRatio * 30) - (emptyColsRatio * 20))));
-  let reliabilityScore = Math.max(0, Math.min(100, Math.round(100 - (overallOutlierRatio * 30) - (overallNullRatio * 30) - skewnessPenaltyDQ)));
+  let integrityScore = Math.max(
+    0,
+    Math.min(100, Math.round(100 - (idCols.length === 0 ? 10 : 0) - duplicateRatio * 30 - emptyColsRatio * 20 - invalidTypeRatio * 25))
+  );
+  let reliabilityScore = Math.max(
+    0,
+    Math.min(100, Math.round(100 - overallOutlierRatio * 40 - overallNullRatio * 30 - invalidTypeRatio * 30))
+  );
   let freshnessScore = 70;
   const maxDateValues = columnProfiles
     .map(c => c.datetimeStats?.maxDate)
@@ -849,13 +966,21 @@ export function profileDataset(
   }
 
   let riskLevel: 'Low' | 'Medium' | 'High' | 'Critical' = 'Low';
-  if (dataQualityScore < 50 || duplicateRatio > 0.2) riskLevel = 'Critical';
-  else if (dataQualityScore < 70 || overallNullRatio > 0.15 || constantColRatio > 0.1) riskLevel = 'High';
-  else if (dataQualityScore < 85 || overallNullRatio > 0.05 || highCardRatio > 0.2) riskLevel = 'Medium';
+  if (dataQualityScore < 50 || duplicateRatio > 0.2 || invalidTypeRatio > 0.15) riskLevel = 'Critical';
+  else if (dataQualityScore < 70 || overallNullRatio > 0.15 || constantColRatio > 0.1 || totalRows < 30) riskLevel = 'High';
+  else if (dataQualityScore < 85 || overallNullRatio > 0.05 || highCardRatio > 0.2 || totalRows < 100) riskLevel = 'Medium';
 
+  const sampleConfidenceFactor =
+    totalRows >= 500 ? 1.0 :
+    totalRows >= 200 ? 0.94 :
+    totalRows >= 100 ? 0.88 :
+    totalRows >= 50 ? 0.82 : 0.72;
   const confidenceScore = Math.max(
-    15,
-    Math.min(99, Math.round(dataQualityScore * 0.55 + completenessScore * 0.3 + consistencyScore * 0.15))
+    25,
+    Math.min(
+      98,
+      Math.round((dataQualityScore * 0.45 + completenessScore * 0.3 + consistencyScore * 0.25) * sampleConfidenceFactor + (1 - sampleConfidenceFactor) * 45)
+    )
   );
 
   // 5. Generate Exact Statistical Tests (Zero Hardcoded p-values)
@@ -1102,13 +1227,13 @@ export function profileDataset(
     },
 
     scoreExplanations: {
-      qualityFormula: `Data Quality (${dataQualityScore}/100) = 100 - (${missingPenaltyDQ} missing) - (${emptyColPenaltyDQ} empty col) - (${duplicatePenaltyDQ} duplicate) - (${outlierPenaltyDQ} outlier) - (${inconsistencyPenaltyDQ} inconsistency) - (${skewnessPenaltyDQ} skewness) - (${cardinalityPenaltyDQ} high card) - (${constantPenaltyDQ} constant) - (${domainPenaltyDQ} invalid types)`,
-      healthFormula: `Dataset Health (${healthScore}/100) = 100 - (${missingPenaltyHealth} missing) - (${emptyColPenaltyHealth} empty col) - (${outlierPenaltyHealth} outlier) - (${duplicatePenaltyHealth} duplicate)`,
-      completenessFormula: `Completeness (${completenessScore}/100) = 100 - (${missingPenaltyComp} missing cells) - (${emptyColPenaltyComp} empty columns)`,
-      consistencyFormula: `Consistency (${consistencyScore}/100) = 100 - (${duplicatePenaltyCons} duplicates) - (${inconsistencyPenaltyCons} casing variants) - (${skewnessPenaltyCons} skewness) - (${domainPenaltyCons} invalid types)`,
-      mlReadinessFormula: `ML Readiness (${mlReadinessScore}/100) = 100 - (${missingPenaltyML} missing) - (${emptyColPenaltyML} empty col) - (${duplicatePenaltyML} duplicate) - (${cardinalityPenaltyML} cardinality) - (${constantPenaltyML} constant) - (${lowFeaturesPenaltyML} low features)`,
-      businessReadinessFormula: `Business Readiness (${businessReadinessScore}/100) = 100 - (${missingPenaltyBus} missing) - (${duplicatePenaltyBus} duplicate) - (${zeroCatPenaltyBus} no categorical) - (${inconsistencyPenaltyBus} inconsistency)`,
-      riskAssessment: `Risk classification evaluated as '${riskLevel}' based on missingness (${(overallNullRatio * 100).toFixed(1)}%), duplicate ratio (${(duplicateRatio * 100).toFixed(1)}%), and statistical outlier density (${(overallOutlierRatio * 100).toFixed(1)}%).`
+      qualityFormula: `(${dataQualityScore}/100) = 0.35×${completenessScore} completeness + 0.35×${consistencyScore} consistency + 0.15×${uniquenessScore} uniqueness + 0.15×${schemaOutlierScore} schema/outliers`,
+      healthFormula: `(${healthScore}/100) = 100 - ${missingPenaltyHealth} missing - ${emptyColPenaltyHealth} empty col - ${outlierHealthPenalty} outliers - ${duplicatePenaltyHealth} dupes`,
+      completenessFormula: `(${completenessScore}/100) = 100 - ${missingPctComp}% missing (${totalNullsCount}/${totalCells} cells)${emptyColsCount > 0 ? ` · ${emptyColsCount} empty col` : ""}`,
+      consistencyFormula: `(${consistencyScore}/100) = 100 - ${duplicatePenaltyCons} dupes - ${casingPenaltyCons} casing (${categoricalInconsistencyCount} variants) - ${domainPenaltyCons} invalid types (${totalDomainInvalidCount} cells) - ${extremeSkewPenaltyCons} extreme skew`,
+      mlReadinessFormula: `(${mlReadinessScore}/100) = 100 - ${missingPenaltyML} missing - ${emptyColPenaltyML} empty - ${duplicatePenaltyML} dupes - ${constantPenaltyML} constant - ${cardinalityPenaltyML} high-card - ${inconsistencyPenaltyML} casing - ${typePenaltyML} types - ${sampleSizePenaltyML} small-n - ${dimRatioPenaltyML} n/p ratio - ${lowFeaturesPenaltyML} few-num`,
+      businessReadinessFormula: `(${businessReadinessScore}/100) = 100 - ${missingPenaltyBus} missing - ${duplicatePenaltyBus} dupes - ${inconsistencyPenaltyBus} casing - ${typePenaltyBus} invalid types - ${zeroCatPenaltyBus} no-cat`,
+      riskAssessment: `Risk '${riskLevel}' · ${totalRows} rows × ${totalCols} cols · ${(overallNullRatio * 100).toFixed(1)}% missing · ${(duplicateRatio * 100).toFixed(1)}% dupes · ${(invalidTypeRatio * 100).toFixed(1)}% invalid types · avg skew ${avgSkewness.toFixed(1)}.`
     },
 
     correlations,

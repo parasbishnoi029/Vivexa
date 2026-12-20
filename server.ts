@@ -240,6 +240,46 @@ async function startServer() {
 
   app.use("/api/v1", apiRouter);
 
+  // Return structured JSON for Multer, body-parser, and unexpected API errors instead of Express HTML pages
+  app.use("/api", (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!err) return next();
+    if (res.headersSent) return next(err);
+
+    if (err.name === "MulterError") {
+      const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+      const message =
+        err.code === "LIMIT_FILE_SIZE"
+          ? "File exceeds the maximum server upload size of 100 MB."
+          : err.message || "Invalid file upload request.";
+      return res.status(status).json({ success: false, error: message, message, code: err.code, data: null });
+    }
+
+    if (err.type === "entity.too.large" || err.status === 413) {
+      return res.status(413).json({
+        success: false,
+        error: "Request payload is too large.",
+        message: "Request payload is too large.",
+        code: "PAYLOAD_TOO_LARGE",
+        data: null,
+      });
+    }
+
+    if (err instanceof SyntaxError && (err as any).status === 400 && "body" in err) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid JSON payload.",
+        message: "Invalid JSON payload.",
+        code: "INVALID_JSON",
+        data: null,
+      });
+    }
+
+    const status = typeof err.status === "number" && err.status >= 400 && err.status < 600 ? err.status : 500;
+    const message = status >= 500 ? err.message || "Internal server error" : err.message || "Request failed";
+    logger.error({ err: err?.message || err, status }, "Unhandled API error");
+    return res.status(status).json({ success: false, error: message, message, data: null });
+  });
+
   startConnectorScheduler();
 
   if (process.env.NODE_ENV !== "production") {

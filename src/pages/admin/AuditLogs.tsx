@@ -1,149 +1,218 @@
-import { useState, useEffect } from "react";
-import { FileWarning, Search, Filter, Download, Activity, ShieldAlert, CheckCircle2 } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { Search, Download, RefreshCw, AlertCircle, X, ChevronRight } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchAuditLogs, AuditLogItem } from "@/lib/auditLogs";
+import { downloadCsvFile } from "@/lib/adminCsv";
+import { clientLogger } from "@/lib/clientLogger";
 import { toast } from "sonner";
 
 export default function AdminAuditLogs() {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [resourceFilter, setResourceFilter] = useState("all");
+  const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
 
-  useEffect(() => {
-    async function loadLogs() {
-      setIsLoading(true);
-      try {
-        const data = await fetchAuditLogs(150);
-        setLogs(data || []);
-      } catch (err) {
-        console.error("Failed to load audit logs", err);
-      } finally {
-        setIsLoading(false);
-      }
+  const loadLogs = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const data = await fetchAuditLogs(200);
+      setLogs(data || []);
+    } catch (err: any) {
+      clientLogger.error("admin_audit_logs_load_failed", { error: err instanceof Error ? err.message : String(err) });
+      setErrorMsg(err?.message || "Failed to load audit logs.");
+    } finally {
+      setIsLoading(false);
     }
-    loadLogs();
   }, []);
 
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  useEffect(() => {
+    if (!selectedLog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedLog(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedLog]);
+
+  const resourceTypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of logs) {
+      if (l.resource_type) set.add(l.resource_type);
+    }
+    return Array.from(set).sort();
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return logs.filter((log) => {
+      const matchesSearch =
+        !q ||
+        log.action?.toLowerCase().includes(q) ||
+        log.user_email?.toLowerCase().includes(q) ||
+        log.user_id?.toLowerCase().includes(q) ||
+        log.resource_id?.toLowerCase().includes(q) ||
+        log.ip_address?.toLowerCase().includes(q);
+      const matchesResource = resourceFilter === "all" || log.resource_type === resourceFilter;
+      return matchesSearch && matchesResource;
+    });
+  }, [logs, search, resourceFilter]);
+
   const handleExportCsv = () => {
-    if (logs.length === 0) return;
-    const headers = "ID,Timestamp,Action,ResourceType,IPAddress,User\n";
-    const rows = logs.map(l => `"${l.id}","${l.created_at}","${l.action}","${l.resource_type}","${l.ip_address}","${l.user_email || l.user_id || 'System'}"`).join("\n");
-    const blob = new Blob([headers + rows], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Vivexa_Audit_Logs_${Date.now()}.csv`;
-    a.click();
-    toast.success("Audit logs exported to CSV successfully!");
+    if (filteredLogs.length === 0) {
+      toast.error("No matching audit logs to export.");
+      return;
+    }
+    downloadCsvFile(
+      `Vivexa_Audit_Logs_${Date.now()}.csv`,
+      ["ID", "Timestamp", "Action", "Resource Type", "Resource ID", "Actor", "IP Address"],
+      filteredLogs.map((l) => [
+        l.id,
+        l.created_at,
+        l.action,
+        l.resource_type || "system",
+        l.resource_id || "",
+        l.user_email || l.user_id || "System",
+        l.ip_address || "N/A",
+      ])
+    );
+    toast.success(`Exported ${filteredLogs.length} audit log records.`);
   };
 
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch = !search ||
-      log.action?.toLowerCase().includes(search.toLowerCase()) ||
-      log.user_email?.toLowerCase().includes(search.toLowerCase()) ||
-      log.ip_address?.includes(search);
-
-    const matchesResource = resourceFilter === "all" || log.resource_type === resourceFilter;
-
-    return matchesSearch && matchesResource;
-  });
-
   return (
-    <div className="space-y-6 pb-12 w-full max-w-7xl mx-auto font-sans">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6 pb-10">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-50 flex items-center gap-2">
-            <FileWarning className="h-6 w-6 text-zinc-200" />
-            Enterprise System Audit Logs V3.0
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1">Immutable security event trail and administrative operation activity stream.</p>
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">Audit Logs</h1>
+          <p className="text-xs text-zinc-400 mt-1">
+            Immutable security trail and administrative action history. Select any row to inspect payload details.
+          </p>
         </div>
-        <Button onClick={handleExportCsv} variant="outline" className="bg-[#111114] border-zinc-800 hover:bg-zinc-800 text-zinc-50 text-xs font-semibold">
-          <Download className="h-4 w-4 mr-1.5 text-zinc-200" />
-          Export Audit Log CSV
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            onClick={loadLogs}
+            disabled={isLoading}
+            variant="outline"
+            size="sm"
+            className="h-8 bg-[#111114] border-zinc-800 text-zinc-300 hover:text-zinc-50 text-xs whitespace-nowrap"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          <Button
+            onClick={handleExportCsv}
+            size="sm"
+            className="h-8 bg-zinc-100 text-zinc-950 hover:bg-zinc-200 font-medium text-xs whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5 mr-1.5" />
+            Export CSV
+          </Button>
+        </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row items-center gap-3">
-        <div className="relative flex-1 w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
-          <input 
-            type="text" 
-            placeholder="Search action, user email, or IP address..." 
+      {errorMsg && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-800/50 bg-rose-950/30 px-4 py-3 text-xs text-rose-300">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {errorMsg}
+          </span>
+          <Button variant="ghost" size="sm" onClick={loadLogs} className="h-7 text-xs text-rose-200">
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
+          <input
+            type="text"
+            placeholder="Search action, actor email, resource ID, or IP..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-[#09090b] border border-zinc-800 rounded-xl text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-700"
+            className="w-full h-9 pl-9 pr-3 bg-[#111114] border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-700"
           />
         </div>
 
         <select
           value={resourceFilter}
           onChange={(e) => setResourceFilter(e.target.value)}
-          className="bg-[#09090b] border border-zinc-800 text-xs text-zinc-300 rounded-xl px-3 py-2 focus:outline-none focus:border-zinc-700"
+          className="h-9 bg-[#111114] border border-zinc-800 text-xs text-zinc-200 rounded-lg px-3 focus:outline-none focus:border-zinc-700"
         >
-          <option value="all">All Resource Types</option>
-          <option value="users">Users & Roles</option>
-          <option value="api_keys">API Keys & Secrets</option>
-          <option value="workspace_invitations">Workspace Invitations</option>
-          <option value="datasets">Datasets</option>
-          <option value="projects">Projects</option>
+          <option value="all">All resource types</option>
+          {resourceTypes.map((type) => (
+            <option key={type} value={type}>
+              {type}
+            </option>
+          ))}
         </select>
+
+        <span className="text-xs text-zinc-500 tabular-nums sm:ml-auto">
+          {filteredLogs.length.toLocaleString()} of {logs.length.toLocaleString()} events
+        </span>
       </div>
 
-      <Card className="bg-[#111114] border-zinc-800 overflow-hidden shadow-2xl">
+      {/* Table */}
+      <div className="rounded-xl border border-zinc-800/80 bg-[#111114] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
-            <thead className="text-[11px] text-zinc-400 uppercase bg-[#09090b]/80 border-b border-zinc-800 tracking-wider">
+            <thead className="text-[11px] font-medium text-zinc-500 bg-[#09090b]/60 border-b border-zinc-800/80">
               <tr>
-                <th className="px-6 py-3.5 font-semibold">Timestamp</th>
-                <th className="px-6 py-3.5 font-semibold">Initiating User</th>
-                <th className="px-6 py-3.5 font-semibold">Action Performed</th>
-                <th className="px-6 py-3.5 font-semibold">Resource Type</th>
-                <th className="px-6 py-3.5 font-semibold text-right">IP Address</th>
+                <th className="px-5 py-2.5">Timestamp</th>
+                <th className="px-5 py-2.5">Actor</th>
+                <th className="px-5 py-2.5">Action</th>
+                <th className="px-5 py-2.5">Resource</th>
+                <th className="px-5 py-2.5 text-right">IP Address</th>
+                <th className="px-3 py-2.5 w-8" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+            <tbody className="divide-y divide-zinc-800/50 text-zinc-300">
               {isLoading ? (
-                Array.from({ length: 4 }).map((_, i) => (
+                Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-32 bg-zinc-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-40 bg-zinc-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-48 bg-zinc-800" /></td>
-                    <td className="px-6 py-4"><Skeleton className="h-5 w-24 bg-zinc-800" /></td>
-                    <td className="px-6 py-4 text-right"><Skeleton className="h-5 w-20 ml-auto bg-zinc-800" /></td>
+                    <td colSpan={6} className="px-5 py-3">
+                      <Skeleton className="h-6 w-full bg-zinc-800/40" />
+                    </td>
                   </tr>
                 ))
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-zinc-500">
+                  <td colSpan={6} className="px-6 py-12 text-center text-zinc-500">
                     No matching audit log records found.
                   </td>
                 </tr>
               ) : (
                 filteredLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-zinc-800/30 transition-colors">
-                    <td className="px-6 py-3.5 text-zinc-400 font-mono text-[11px] whitespace-nowrap">
+                  <tr
+                    key={log.id}
+                    onClick={() => setSelectedLog(log)}
+                    className="hover:bg-zinc-900/60 transition-colors cursor-pointer h-10"
+                  >
+                    <td className="px-5 py-2.5 text-zinc-400 font-mono tabular-nums text-[11px] whitespace-nowrap">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="px-6 py-3.5 font-semibold text-zinc-50">
-                      {log.user_email || log.user_id || 'System'}
+                    <td className="px-5 py-2.5 font-medium text-zinc-100 max-w-[200px] truncate">
+                      {log.user_email || log.user_id || "System"}
                     </td>
-                    <td className="px-6 py-3.5 font-medium text-zinc-200">
-                      <div className="flex items-center gap-2">
-                        <Activity className="h-3.5 w-3.5 text-zinc-200" />
-                        <span>{log.action}</span>
-                      </div>
+                    <td className="px-5 py-2.5 text-zinc-200 max-w-xs truncate">{log.action}</td>
+                    <td className="px-5 py-2.5 font-mono text-[11px] text-zinc-400 whitespace-nowrap">
+                      {log.resource_type || "system"}
                     </td>
-                    <td className="px-6 py-3.5">
-                      <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700 font-mono text-[10px]">
-                        {log.resource_type}
-                      </span>
+                    <td className="px-5 py-2.5 text-right font-mono tabular-nums text-zinc-500 text-[11px] whitespace-nowrap">
+                      {log.ip_address || "—"}
                     </td>
-                    <td className="px-6 py-3.5 text-right font-mono text-zinc-400 text-[11px]">
-                      {log.ip_address || 'N/A'}
+                    <td className="px-3 py-2.5 text-zinc-600">
+                      <ChevronRight className="h-3.5 w-3.5" />
                     </td>
                   </tr>
                 ))
@@ -151,7 +220,73 @@ export default function AdminAuditLogs() {
             </tbody>
           </table>
         </div>
-      </Card>
+      </div>
+
+      {/* Audit Event Payload Inspector Drawer */}
+      <AnimatePresence>
+        {selectedLog && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
+            onClick={() => setSelectedLog(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Audit event details"
+          >
+            <motion.div
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", damping: 28, stiffness: 260 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg h-full bg-[#111114] border-l border-zinc-800 flex flex-col shadow-2xl"
+            >
+              <div className="flex items-start justify-between px-5 py-4 border-b border-zinc-800">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-zinc-50 truncate">{selectedLog.action}</h2>
+                  <p className="text-[11px] font-mono tabular-nums text-zinc-500 mt-0.5">
+                    {new Date(selectedLog.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLog(null)}
+                  aria-label="Close inspector"
+                  className="p-1 rounded-md text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+                <dl className="divide-y divide-zinc-800/60 border border-zinc-800/80 rounded-lg overflow-hidden bg-[#09090b]">
+                  {[
+                    ["Event ID", selectedLog.id],
+                    ["Actor", selectedLog.user_email || selectedLog.user_id || "System"],
+                    ["Resource Type", selectedLog.resource_type || "system"],
+                    ["Resource ID", selectedLog.resource_id || "—"],
+                    ["IP Address", selectedLog.ip_address || "—"],
+                  ].map(([label, val]) => (
+                    <div key={label} className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                      <dt className="text-zinc-500 shrink-0">{label}</dt>
+                      <dd className="font-mono text-[11px] text-zinc-200 truncate">{val}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium text-zinc-400">Event Payload</div>
+                  <pre className="p-3.5 rounded-lg bg-[#09090b] border border-zinc-800/80 text-[11px] font-mono text-zinc-300 overflow-x-auto leading-relaxed">
+                    {JSON.stringify((selectedLog as any).payload ?? (selectedLog as any).metadata ?? {}, null, 2)}
+                  </pre>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

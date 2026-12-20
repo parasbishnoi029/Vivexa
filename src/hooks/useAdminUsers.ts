@@ -21,17 +21,19 @@ export function useAdminUsers() {
   const [workspaceMembers, setWorkspaceMembers] = useState<any[]>([]);
   const [invitations, setInvitations] = useState<PendingInvite[]>([]);
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
-  const [auditLogs] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
 
   const [search, setSearch] = useState("");
-  const [roleFilter] = useState("all");
-  const [planFilter] = useState("all");
-  const [statusFilter] = useState("all");
-  const [sortBy] = useState<string>("newest");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [planFilter, setPlanFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<string>("newest");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<UserRecord | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
 
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -205,10 +207,11 @@ export function useAdminUsers() {
       if (mergedById.size > 0) setUsers(Array.from(mergedById.values()));
       else await loadUsersFromClientSupabase();
 
-      const [wmRes, elRes, invRes] = await Promise.allSettled([
+      const [wmRes, elRes, invRes, auditRes] = await Promise.allSettled([
         fetch("/api/v1/admin/workspace-members", { headers: { Authorization: `Bearer ${token}` } }),
         fetch("/api/v1/admin/email-logs", { headers: { Authorization: `Bearer ${token}` } }),
         fetch("/api/v1/admin/invitations", { headers: { Authorization: `Bearer ${token}` } }),
+        fetch("/api/v1/admin/audit-logs?limit=100", { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (wmRes.status === "fulfilled" && wmRes.value.ok) {
         const j = await wmRes.value.json();
@@ -221,6 +224,10 @@ export function useAdminUsers() {
       if (invRes.status === "fulfilled" && invRes.value.ok) {
         const j = await invRes.value.json();
         if (j.success && j.data) setInvitations(j.data);
+      }
+      if (auditRes.status === "fulfilled" && auditRes.value.ok) {
+        const j = await auditRes.value.json();
+        if (j.success && Array.isArray(j.data)) setAuditLogs(j.data);
       }
     } catch {
       await loadUsersFromClientSupabase();
@@ -248,38 +255,50 @@ export function useAdminUsers() {
 
   const handleBulkRoleChange = async (newRole: UserRecord["role"]) => {
     const ids = [...selectedUserIds];
-    setUsers((prev) => prev.map((u) => (ids.includes(u.id) ? { ...u, role: newRole } : u)));
-    setSelectedUserIds([]);
-    if (token) {
-      await Promise.allSettled(
-        ids.map((id) =>
-          fetch(`/api/v1/admin/users/${id}/role`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ role: newRole }),
-          })
-        )
-      );
+    if (!ids.length || !token) return;
+    const results = await Promise.allSettled(
+      ids.map(async (id) => {
+        const res = await fetch(`/api/v1/admin/users/${id}/role`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ role: newRole }),
+        });
+        if (!res.ok) throw new Error("Failed");
+        return id;
+      })
+    );
+    const succeeded = results.filter((r): r is PromiseFulfilledResult<string> => r.status === "fulfilled").map((r) => r.value);
+    const failed = results.length - succeeded.length;
+    if (succeeded.length > 0) {
+      setUsers((prev) => prev.map((u) => (succeeded.includes(u.id) ? { ...u, role: newRole } : u)));
+      toast.success(`Role updated to ${newRole} for ${succeeded.length} user${succeeded.length === 1 ? "" : "s"}.`);
     }
-    toast.success(`Role updated to ${newRole} for ${ids.length} user${ids.length === 1 ? "" : "s"}.`);
+    if (failed > 0) toast.error(`Failed to update role for ${failed} user${failed === 1 ? "" : "s"}.`);
+    setSelectedUserIds([]);
   };
 
   const handleBulkStatusChange = async (newStatus: UserRecord["status"]) => {
     const ids = [...selectedUserIds];
-    setUsers((prev) => prev.map((u) => (ids.includes(u.id) ? { ...u, status: newStatus } : u)));
-    setSelectedUserIds([]);
-    if (token) {
-      await Promise.allSettled(
-        ids.map((id) =>
-          fetch(`/api/v1/admin/users/${id}/status`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ status: newStatus }),
-          })
-        )
-      );
+    if (!ids.length || !token) return;
+    const results = await Promise.allSettled(
+      ids.map(async (id) => {
+        const res = await fetch(`/api/v1/admin/users/${id}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (!res.ok) throw new Error("Failed");
+        return id;
+      })
+    );
+    const succeeded = results.filter((r): r is PromiseFulfilledResult<string> => r.status === "fulfilled").map((r) => r.value);
+    const failed = results.length - succeeded.length;
+    if (succeeded.length > 0) {
+      setUsers((prev) => prev.map((u) => (succeeded.includes(u.id) ? { ...u, status: newStatus } : u)));
+      toast.success(`Status updated to ${newStatus} for ${succeeded.length} user${succeeded.length === 1 ? "" : "s"}.`);
     }
-    toast.success(`Account status updated to ${newStatus} for ${ids.length} user${ids.length === 1 ? "" : "s"}.`);
+    if (failed > 0) toast.error(`Failed to update status for ${failed} user${failed === 1 ? "" : "s"}.`);
+    setSelectedUserIds([]);
   };
 
   const toggleUserSelection = (userId: string) => {
@@ -506,16 +525,50 @@ export function useAdminUsers() {
     }
   };
 
-  const handleDeleteUser = async (userRec: UserRecord) => {
+  const handleDeleteUser = (userRec: UserRecord) => {
+    setPendingDeleteUser(userRec);
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!pendingDeleteUser || !token) return;
+    setIsDeletingUser(true);
     try {
-      await fetch(`/api/v1/admin/users/${userRec.user_id}`, {
+      const res = await fetch(`/api/v1/admin/users/${pendingDeleteUser.user_id}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      toast.success(`User ${userRec.full_name} removed from enterprise system.`);
-      setUsers((prev) => prev.filter((u) => u.id !== userRec.id));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        toast.error(json?.meta?.error || json?.error || "Failed to delete user");
+        return;
+      }
+      toast.success(`User ${pendingDeleteUser.full_name} removed from the system.`);
+      setUsers((prev) => prev.filter((u) => u.id !== pendingDeleteUser.id));
+      setSelectedUserIds((prev) => prev.filter((id) => id !== pendingDeleteUser.id));
+      setPendingDeleteUser(null);
     } catch {
       toast.error("Failed to delete user");
+    } finally {
+      setIsDeletingUser(false);
+    }
+  };
+
+  const handleCancelInvitation = async (inviteId: string) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/v1/admin/invitations/${inviteId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        toast.error(json?.meta?.error || json?.error || "Failed to cancel invitation");
+        return;
+      }
+      setInvitations((prev) => prev.filter((inv) => inv.id !== inviteId));
+      toast.success("Invitation cancelled.");
+    } catch {
+      toast.error("Failed to cancel invitation");
     }
   };
 
@@ -560,15 +613,25 @@ export function useAdminUsers() {
     () => ({
       total: users.length,
       active: users.filter((u) => u.status === "active").length,
+      suspended: users.filter((u) => u.status === "suspended").length,
       pending: invitations.filter((i) => i.status === "Pending").length,
       admins: users.filter((u) => u.role === "Admin" || u.role === "Super Admin").length,
       superAdmins: users.filter((u) => u.role === "Super Admin").length,
-      mau: Math.floor(users.length * 0.85),
-      loginSuccess: 99.4,
+      verifiedCount: users.filter((u) => u.email_verified).length,
+      mfaCount: users.filter((u) => u.two_factor_enabled).length,
       storageUsed: users.reduce((acc, u) => acc + u.storage_mb, 0),
     }),
     [users, invitations]
   );
+
+  const resetFilters = () => {
+    setRoleFilter("all");
+    setPlanFilter("all");
+    setStatusFilter("all");
+    setSortBy("newest");
+    setSearch("");
+    setPage(1);
+  };
 
   return {
     activeTab,
@@ -582,7 +645,31 @@ export function useAdminUsers() {
     selectedUserIds,
     setSelectedUserIds,
     search,
-    setSearch,
+    setSearch: (val: string) => {
+      setSearch(val);
+      setPage(1);
+    },
+    roleFilter,
+    setRoleFilter: (val: string) => {
+      setRoleFilter(val);
+      setPage(1);
+    },
+    planFilter,
+    setPlanFilter: (val: string) => {
+      setPlanFilter(val);
+      setPage(1);
+    },
+    statusFilter,
+    setStatusFilter: (val: string) => {
+      setStatusFilter(val);
+      setPage(1);
+    },
+    sortBy,
+    setSortBy: (val: string) => {
+      setSortBy(val);
+      setPage(1);
+    },
+    resetFilters,
     page,
     setPage,
     pageSize,
@@ -639,6 +726,9 @@ export function useAdminUsers() {
     editPermissions,
     setEditPermissions,
     isSyncing,
+    pendingDeleteUser,
+    setPendingDeleteUser,
+    isDeletingUser,
     fetchUsers,
     handleBulkRoleChange,
     handleBulkStatusChange,
@@ -655,5 +745,7 @@ export function useAdminUsers() {
     handleToggleStatus,
     handleResetPassword,
     handleDeleteUser,
+    confirmDeleteUser,
+    handleCancelInvitation,
   };
 }

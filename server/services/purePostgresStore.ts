@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
+import { isStrictPostgresOnly } from "../db/strictMode";
+import { logger } from "../utils/logger";
 
 export interface PureProjectRecord {
   id: string;
@@ -522,31 +524,39 @@ export const PurePostgresStore = {
     };
     memDatasets.set(record.id, record);
     if (isPostgresConfigured()) {
-      await pgQuery(
-        `INSERT INTO vivexa_datasets
-         (id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count, file_size_bytes,
-          columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16::timestamptz, $17::timestamptz)`,
-        [
-          record.id,
-          record.user_id,
-          record.workspace_id,
-          record.project_id,
-          record.name,
-          record.file_name,
-          record.file_type,
-          record.row_count,
-          record.column_count,
-          record.file_size_bytes,
-          JSON.stringify(record.columns_json),
-          JSON.stringify(record.sample_rows_json),
-          record.parquet_uri,
-          record.dataset_hash,
-          record.status,
-          record.created_at,
-          record.updated_at,
-        ]
-      ).catch(() => {});
+      try {
+        await pgQuery(
+          `INSERT INTO vivexa_datasets
+           (id, user_id, workspace_id, project_id, name, file_name, file_type, row_count, column_count, file_size_bytes,
+            columns_json, sample_rows_json, parquet_uri, dataset_hash, status, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15, $16::timestamptz, $17::timestamptz)`,
+          [
+            record.id,
+            record.user_id,
+            record.workspace_id,
+            record.project_id,
+            record.name,
+            record.file_name,
+            record.file_type,
+            record.row_count,
+            record.column_count,
+            record.file_size_bytes,
+            JSON.stringify(record.columns_json),
+            JSON.stringify(record.sample_rows_json),
+            record.parquet_uri,
+            record.dataset_hash,
+            record.status,
+            record.created_at,
+            record.updated_at,
+          ]
+        );
+      } catch (err: any) {
+        logger.error({ err: err?.message || err, datasetId: record.id }, "Failed to persist dataset record to Postgres");
+        if (isStrictPostgresOnly()) {
+          memDatasets.delete(record.id);
+          throw new Error(`Failed to save dataset metadata: ${err?.message || "Database write error"}`);
+        }
+      }
     }
     return record;
   },

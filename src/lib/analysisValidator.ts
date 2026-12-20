@@ -823,21 +823,33 @@ export class AnalysisValidator {
     const medFlags = pass3Sanity.flags.filter((f) => f.severity === 'Medium').length;
 
     let grade: MultiPassValidationReport['qualityGrade'] = 'A+';
-    let confidenceRating = 98;
-
     if (criticalFlags > 0 || pass1.overallDistributionHealth === 'Degenerate') {
       grade = 'F';
-      confidenceRating = 55;
     } else if (highFlags > 0 || pass1.overallDistributionHealth === 'Outlier Heavy' || passNull.overallMissingnessRatio > 25) {
       grade = 'C';
-      confidenceRating = 78;
     } else if (medFlags > 1 || passNull.overallMissingnessRatio > 10) {
       grade = 'B';
-      confidenceRating = 88;
     } else if (medFlags === 1 || passNull.overallMissingnessRatio > 2) {
       grade = 'A';
-      confidenceRating = 94;
     }
+
+    // Continuous reliability score grounded in sample size, missingness, outlier health, and validation flags
+    const rowCount = Math.max(0, profile.totalRows || 0);
+    const samplePenalty =
+      rowCount < 30 ? 22 :
+      rowCount < 100 ? 12 :
+      rowCount < 250 ? 6 :
+      rowCount < 500 ? 2 : 0;
+    const outlierHealthPenalty =
+      pass1.overallDistributionHealth === 'Degenerate' ? 24 :
+      pass1.overallDistributionHealth === 'Outlier Heavy' ? 10 :
+      pass1.overallDistributionHealth === 'Skewed' ? 4 : 0;
+    const missingnessPenalty = Math.min(20, passNull.overallMissingnessRatio * 0.6);
+    const flagPenalty = criticalFlags * 18 + highFlags * 7 + medFlags * 3;
+    const confidenceRating = Math.max(
+      30,
+      Math.min(99, Math.round(99 - samplePenalty - outlierHealthPenalty - missingnessPenalty - flagPenalty))
+    );
 
     const overallPassed = pass1.passed && pass2.passed && passNull.passed && pass3Sanity.passed && grade !== 'F';
 
@@ -906,24 +918,49 @@ export class AnalysisValidator {
       }
     }
 
-    let confidenceStatus: DataEntryErrorCheckResult['confidenceStatus'] = 'high confidence';
-    let confidenceScore = 95;
+    // Continuous, sample-size & defect-grounded Data Entry Confidence score
+    const totalNumericObs = pass1.columnReports.reduce((acc, col) => acc + Math.max(0, col.totalValues || 0), 0);
+    const extremeRatio = totalNumericObs > 0 ? totalExtreme / totalNumericObs : 0;
+    const totalDomainInvalid = profile.columns.reduce(
+      (acc, c) => acc + (c.domainInvalidCount || c.numericStats?.domainInvalidCount || 0),
+      0
+    );
+    const typedNonNull = profile.columns.reduce((acc, c) => {
+      if (c.type === 'numeric' || c.type === 'datetime' || c.type === 'boolean') {
+        return acc + Math.max(0, profile.totalRows - c.nullCount);
+      }
+      return acc;
+    }, 0);
+    const domainInvalidRatio = typedNonNull > 0 ? Math.min(1, totalDomainInvalid / typedNonNull) : 0;
+    const samplePenalty =
+      profile.totalRows < 30 ? 18 :
+      profile.totalRows < 100 ? 10 :
+      profile.totalRows < 250 ? 5 : 0;
+    const extremePenalty = Math.min(35, extremeRatio * 220 + totalExtreme * 1.5);
+    const zSeverityPenalty = maxOverallZ >= 5 ? Math.min(20, (maxOverallZ - 3.5) * 3) : maxOverallZ >= 3.5 ? (maxOverallZ - 3.0) * 3 : 0;
+    const domainPenalty = Math.min(25, domainInvalidRatio * 150);
 
-    if (totalExtreme >= 5 || maxOverallZ >= 5.0 || flaggedColumns.length >= Math.max(1, profile.numericColumns.length * 0.4)) {
+    const confidenceScore = Math.max(
+      10,
+      Math.min(100, Math.round(100 - samplePenalty - extremePenalty - zSeverityPenalty - domainPenalty))
+    );
+
+    let confidenceStatus: DataEntryErrorCheckResult['confidenceStatus'] = 'high confidence';
+    if (confidenceScore < 65 || maxOverallZ >= 5.0 || totalExtreme >= 5) {
       confidenceStatus = 'low confidence';
-      confidenceScore = Math.max(45, 80 - totalExtreme * 4 - Math.round(maxOverallZ * 2));
-    } else if (totalExtreme > 0 || maxOverallZ >= 3.5 || flaggedColumns.length > 0) {
+    } else if (confidenceScore < 85 || totalExtreme > 0 || maxOverallZ >= 3.5 || flaggedColumns.length > 0) {
       confidenceStatus = 'moderate confidence';
-      confidenceScore = Math.max(70, 92 - totalExtreme * 3);
     }
 
-    const hasSignificantAnomalies = confidenceStatus === 'low confidence' || flaggedColumns.some((f) => f.anomalyType === 'POTENTIAL_DATA_ENTRY_ERROR');
+    const hasSignificantAnomalies =
+      confidenceStatus === 'low confidence' ||
+      flaggedColumns.some((f) => f.anomalyType === 'POTENTIAL_DATA_ENTRY_ERROR');
 
     const summary = hasSignificantAnomalies
-      ? `Low confidence warning: Detected ${totalExtreme} extreme outliers and potential data entry errors across ${flaggedColumns.length} numerical columns (max Z = ${maxOverallZ.toFixed(4)}).`
+      ? `Low confidence warning (${confidenceScore}/100): Detected ${totalExtreme} extreme outliers across ${flaggedColumns.length} numeric column(s) (max |Z| = ${maxOverallZ.toFixed(2)})${totalDomainInvalid > 0 ? ` and ${totalDomainInvalid} invalid domain value(s)` : ''}.`
       : confidenceStatus === 'moderate confidence'
-      ? `Moderate confidence: Identified ${flaggedColumns.length} numerical columns with mild statistical anomalies.`
-      : `High confidence: Z-score check passed cleanly across all numerical columns with no significant entry errors.`;
+      ? `Moderate confidence (${confidenceScore}/100): ${flaggedColumns.length} numeric column(s) show elevated skew or mild statistical anomalies.`
+      : `High confidence (${confidenceScore}/100): Parametric and robust Z-score checks passed with no severe entry anomalies.`;
 
     return {
       hasSignificantAnomalies,

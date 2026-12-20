@@ -1434,7 +1434,7 @@ print(df.describe())`,
 
               <EmbeddedDuckDBWorkbench
                 initialQuery={duckDBSql || undefined}
-                datasetName={attachedDatasetName || datasetName || "customer_churn_q3.parquet"}
+                datasetName={attachedDatasetName || datasetName || undefined}
               />
             </motion.div>
           </div>

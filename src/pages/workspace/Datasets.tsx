@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
@@ -15,9 +15,7 @@ import { toast } from "sonner";
 import { ShareDialog } from "@/components/ShareDialog";
 import { useAuthStore } from "@/stores/authStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { parseDatasetFile } from "@/lib/datasetParser";
 import { createNotification } from "@/lib/notifications";
-import { profileDataset } from "@/lib/dataEngine";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   fetchWorkspaceDatasets,
@@ -32,8 +30,24 @@ import { VisualDimensionRelationshipBuilder } from "@/components/workspace/Visua
 import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWorkbench";
 import { WedgeOnboardingModal } from "@/components/workspace/WedgeOnboardingModal";
 import { ReadOnlyConnectorsPanel } from "@/components/workspace/ReadOnlyConnectorsPanel";
-import { DatasetUploadModal, DatasetSpecsModal } from "@/components/workspace/datasets/DatasetModals";
+import { DatasetUploadModal, DatasetSpecsModal, type DatasetUploadPhase } from "@/components/workspace/datasets/DatasetModals";
 import { Boxes, Zap, Plug } from "lucide-react";
+
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTENSIONS = new Set([
+  "csv",
+  "tsv",
+  "txt",
+  "xlsx",
+  "xls",
+  "ods",
+  "json",
+  "jsonl",
+  "ndjson",
+  "parquet",
+  "zip",
+]);
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 // Dynamic metadata extractor to safely compute or default all 31 enterprise-grade fields
 export function getDatasetMetadata(dataset: any, user: any) {
@@ -125,8 +139,13 @@ export default function Datasets() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isWedgeOpen, setIsWedgeOpen] = useState(false);
-  const [uploadState, setUploadState] = useState<'idle' | 'uploading' | 'validating' | 'cleaning' | 'profiling' | 'complete'>('idle');
+  const [uploadState, setUploadState] = useState<DatasetUploadPhase>('idle');
   const [progress, setProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
+  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
+  const processingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeSpecsDataset, setActiveSpecsDataset] = useState<any | null>(null);
   const [filterStatus, setFilterStatus] = useState<'active' | 'archived'>('active');
   const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
@@ -257,20 +276,16 @@ export default function Datasets() {
     }
   };
 
-  const { data: datasets, isLoading, refetch: refetchDatasets } = useQuery({
+  const { data: datasets, isLoading, isError: isDatasetsError, error: datasetsError, refetch: refetchDatasets } = useQuery({
     queryKey: ['datasets', selectedWorkspaceId],
     queryFn: async () => {
       const activeUser = useAuthStore.getState().user;
       if (!activeUser) return [];
-      try {
-        const list = await fetchWorkspaceDatasets();
-        return list.map((ds: any) => ({
-          ...ds,
-          is_archived: ds.is_archived ?? ds.status === "archived",
-        }));
-      } catch {
-        return [];
-      }
+      const list = await fetchWorkspaceDatasets();
+      return list.map((ds: any) => ({
+        ...ds,
+        is_archived: ds.is_archived ?? ds.status === "archived",
+      }));
     }
   });
 
@@ -287,56 +302,184 @@ export default function Datasets() {
   });
   const [selectedProjectId, setSelectedProjectId] = useState<string | "">("");
 
-  const uploadMutation = useMutation({
-    mutationFn: async ({ file, projectId }: { file: File, projectId?: string }) => {
-      const activeUser = useAuthStore.getState().user;
-      if (!activeUser || !activeUser.id) throw new Error("Not authenticated");
+  const clearUploadTimers = () => {
+    if (processingTimerRef.current) {
+      clearTimeout(processingTimerRef.current);
+      processingTimerRef.current = null;
+    }
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+  };
 
-      // Validate file locally first so immediate parse errors surface clearly
-      try {
-        const parsed = await parseDatasetFile(file, file.name);
-        profileDataset(parsed.rows, file.name, { fileSize: file.size });
-      } catch (parseErr: any) {
-        throw new Error(`Dataset Parsing & Profiling Failed: ${parseErr.message || String(parseErr)}`);
+  useEffect(() => {
+    return () => {
+      clearUploadTimers();
+      if (activeXhrRef.current) {
+        activeXhrRef.current.abort();
+        activeXhrRef.current = null;
+      }
+    };
+  }, []);
+
+  const uploadMutation = useMutation({
+    mutationFn: async ({ file, projectId }: { file: File; projectId?: string }) => {
+      const activeUser = useAuthStore.getState().user;
+      if (!activeUser || !activeUser.id) {
+        throw new Error("Please sign in to upload datasets.");
       }
 
+      if (file.size <= 0) {
+        throw new Error(`The file "${file.name}" is empty (0 bytes).`);
+      }
+
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
+      if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+        throw new Error(
+          `Unsupported file format ".${ext || "unknown"}". Supported formats: CSV, TSV, TXT, XLSX, XLS, ODS, JSON, JSONL, NDJSON, Parquet, ZIP.`
+        );
+      }
+
+      if (file.size > MAX_UPLOAD_BYTES) {
+        throw new Error(
+          `File "${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the 100 MB server upload limit.`
+        );
+      }
+
+      clearUploadTimers();
       const formData = new FormData();
       formData.append("file", file);
       if (projectId) formData.append("project_id", projectId);
 
-      const res = await fetch("/api/v1/datasets/upload", {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: formData,
+      const authHeaders = getAuthHeaders();
+
+      return await new Promise<{ success: true; data: any; warning?: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        activeXhrRef.current = xhr;
+        xhr.open("POST", "/api/v1/datasets/upload", true);
+        xhr.timeout = UPLOAD_TIMEOUT_MS;
+
+        Object.entries(authHeaders).forEach(([key, value]) => {
+          if (value && key.toLowerCase() !== "content-type") {
+            xhr.setRequestHeader(key, value);
+          }
+        });
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            const pct = Math.min(80, Math.max(2, Math.round((event.loaded / event.total) * 80)));
+            setProgress(pct);
+            setUploadState("uploading");
+          }
+        };
+
+        xhr.upload.onload = () => {
+          setProgress(85);
+          setUploadState("validating");
+          processingTimerRef.current = setTimeout(() => {
+            setProgress(92);
+            setUploadState("profiling");
+          }, 1200);
+        };
+
+        const cleanup = () => {
+          if (processingTimerRef.current) {
+            clearTimeout(processingTimerRef.current);
+            processingTimerRef.current = null;
+          }
+          if (activeXhrRef.current === xhr) {
+            activeXhrRef.current = null;
+          }
+        };
+
+        xhr.onload = () => {
+          cleanup();
+          let json: any = null;
+          try {
+            json = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            json = null;
+          }
+
+          if (xhr.status >= 200 && xhr.status < 300 && json?.success && json?.data) {
+            resolve({
+              success: true,
+              data: json.data,
+              warning: json?.meta?.warning || undefined,
+            });
+            return;
+          }
+
+          const serverMsg =
+            json?.message ||
+            json?.error ||
+            json?.meta?.error ||
+            (xhr.status === 413
+              ? "File exceeds the maximum allowed upload size (100 MB)."
+              : xhr.status === 401
+                ? "Your session has expired. Please sign in again."
+                : xhr.status === 502 || xhr.status === 504
+                  ? "The server timed out or restarted while processing the upload. Please try again."
+                  : `Upload failed (HTTP ${xhr.status || "error"}).`);
+          reject(new Error(serverMsg));
+        };
+
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error("Network error while uploading the dataset. Check your connection and try again."));
+        };
+
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(new Error("Upload timed out after 2 minutes. Try a smaller file or check your connection."));
+        };
+
+        xhr.onabort = () => {
+          cleanup();
+          const abortErr = new Error("Upload cancelled.");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        };
+
+        xhr.send(formData);
       });
-
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success || !json?.data) {
-        throw new Error(json?.message || json?.error || json?.meta?.error || "Failed to upload dataset");
-      }
-
-      return { success: true, data: json.data };
     },
-    onSuccess: (data) => {
+    onSuccess: (result) => {
+      setProgress(100);
+      setUploadState("complete");
+      setUploadError(null);
       queryClient.invalidateQueries({ queryKey: ['datasets'] });
+      if (result.warning) {
+        toast.warning(result.warning);
+      }
       createNotification({
         title: "Dataset Uploaded",
-        message: `Dataset "${data.data.name}" (${data.data.rows || 0} rows, ${data.data.cols || 0} cols) was successfully processed.`,
+        message: `Dataset "${result.data.name}" (${result.data.rows || 0} rows, ${result.data.cols || 0} cols) was successfully processed.`,
         type: "dataset_uploaded",
         priority: "medium",
-        actionUrl: `/workspace/datasets/${data.data.id}`
+        actionUrl: `/workspace/datasets/${result.data.id}`
       });
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         setIsUploadOpen(false);
-        setUploadState('idle');
+        setUploadState("idle");
         setProgress(0);
-        navigate(`/workspace/datasets/${data.data.id}`);
-      }, 1500);
+        setSelectedUploadFile(null);
+        navigate(`/workspace/datasets/${result.data.id}`);
+      }, 900);
     },
     onError: (error: any) => {
-      toast.error(error.message || "Failed to upload dataset");
-      
-      setUploadState('idle');
+      clearUploadTimers();
+      if (error?.name === "AbortError") {
+        setUploadState("idle");
+        setProgress(0);
+        setUploadError(null);
+        return;
+      }
+      const message = error?.message || "Failed to upload dataset.";
+      toast.error(message);
+      setUploadError(message);
+      setUploadState("error");
       setProgress(0);
     }
   });
@@ -349,34 +492,49 @@ export default function Datasets() {
     });
   }, [datasets, searchQuery, filterStatus]);
 
+  const startUploadFile = (file: File) => {
+    if (!file) return;
+    clearUploadTimers();
+    setSelectedUploadFile(file);
+    setUploadError(null);
+    setUploadState("uploading");
+    setProgress(2);
+    uploadMutation.mutate({ file, projectId: selectedProjectId || undefined });
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset input value so the user can re-select the exact same file after a failure
+    e.target.value = "";
     if (!file) return;
+    startUploadFile(file);
+  };
 
-    setUploadState('uploading');
+  const handleCancelUpload = () => {
+    clearUploadTimers();
+    if (activeXhrRef.current) {
+      activeXhrRef.current.abort();
+      activeXhrRef.current = null;
+    }
+    setUploadState("idle");
     setProgress(0);
+    setUploadError(null);
+  };
 
-    // Simulate pipeline steps UI update while uploading
-    const interval = setInterval(() => {
-      setProgress(p => {
-        if (p >= 95) {
-          clearInterval(interval);
-          return 95;
-        }
-        if (p === 20) setUploadState('validating');
-        if (p === 50) setUploadState('cleaning');
-        if (p === 80) setUploadState('profiling');
-        return p + 5;
-      });
-    }, 200);
+  const handleResetUpload = () => {
+    clearUploadTimers();
+    setUploadState("idle");
+    setProgress(0);
+    setUploadError(null);
+    setSelectedUploadFile(null);
+  };
 
-    uploadMutation.mutate({ file, projectId: selectedProjectId || undefined }, {
-      onSuccess: () => {
-        clearInterval(interval);
-        setProgress(100);
-        setUploadState('complete');
-      }
-    });
+  const handleRetryUpload = () => {
+    if (selectedUploadFile) {
+      startUploadFile(selectedUploadFile);
+    } else {
+      handleResetUpload();
+    }
   };
 
   const handleSyncDatasets = () => {
@@ -595,7 +753,17 @@ export default function Datasets() {
       ) : activeTab === 'duckdb' ? (
         <motion.div variants={itemVariants} className="space-y-6">
           <EmbeddedDuckDBWorkbench
-            datasetName={(datasets || []).find((d: any) => d.id === selectedStudioDatasetId)?.name || "ecommerce_analytics_q3.parquet"}
+            datasetName={(datasets || []).find((d: any) => d.id === selectedStudioDatasetId)?.name}
+            datasetSource={
+              selectedStudioDatasetId && studioRows.length > 0
+                ? {
+                    name:
+                      (datasets || []).find((d: any) => d.id === selectedStudioDatasetId)?.name ||
+                      "workspace_dataset",
+                    rows: studioRows,
+                  }
+                : undefined
+            }
           />
         </motion.div>
       ) : activeTab === 'dimensions' ? (
@@ -662,6 +830,20 @@ export default function Datasets() {
               </div>
             </Card>
           ))}
+        </div>
+      ) : isDatasetsError ? (
+        <div className="text-center py-16 bg-[#111114] rounded-3xl border border-rose-500/30 backdrop-blur-xl px-6">
+          <h3 className="text-lg font-bold text-rose-200">Failed to load datasets</h3>
+          <p className="text-xs text-zinc-400 mt-2 max-w-md mx-auto">
+            {(datasetsError as any)?.message || "Could not connect to the dataset service."}
+          </p>
+          <Button
+            onClick={() => refetchDatasets()}
+            variant="outline"
+            className="mt-5 border-zinc-700 text-zinc-200 hover:bg-zinc-800 rounded-xl text-xs"
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Retry
+          </Button>
         </div>
       ) : filteredDatasets.length === 0 ? (
         <div className="text-center py-24 bg-[#111114] rounded-3xl border-2 border-dashed border-zinc-800/80 backdrop-blur-xl">
@@ -984,13 +1166,27 @@ export default function Datasets() {
       {/* Upload Modal */}
       <DatasetUploadModal
         isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
+        onClose={() => {
+          clearUploadTimers();
+          setIsUploadOpen(false);
+          if (uploadState !== "complete") {
+            setUploadState("idle");
+            setProgress(0);
+            setUploadError(null);
+          }
+        }}
         uploadState={uploadState}
         progress={progress}
+        uploadError={uploadError}
+        selectedFile={selectedUploadFile ? { name: selectedUploadFile.name, size: selectedUploadFile.size } : null}
         selectedProjectId={selectedProjectId}
         onSelectProjectId={setSelectedProjectId}
         projectsData={projectsData}
         onFileUpload={handleFileUpload}
+        onFileDrop={startUploadFile}
+        onCancelUpload={handleCancelUpload}
+        onRetryUpload={handleRetryUpload}
+        onResetUpload={handleResetUpload}
       />
 
       {/* Specs Inspection Modal */}

@@ -86,6 +86,7 @@ export const ChartQualityAndAnnotationBar: React.FC<ChartQualityAndAnnotationBar
   };
 
   const buildMetricRows = () => [
+    ["Chart Quality Score", `${quality.qualityScore}/100`],
     ["Rows Analyzed", quality.totalRows.toLocaleString()],
     ["Null Cells (%)", `${quality.nullCellsPct}%`],
     ["Duplicate Rows", quality.duplicateRows.toLocaleString()],
@@ -317,7 +318,7 @@ export const ChartQualityAndAnnotationBar: React.FC<ChartQualityAndAnnotationBar
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-800/80 pt-2 text-[11px] text-zinc-400 tabular-nums">
         <span className={`inline-flex items-center gap-1 font-medium ${statusColor}`}>
           <StatusIcon className="h-3 w-3" />
-          {quality.status === "verified" ? "Quality OK" : quality.status === "warning" ? "Quality Notice" : "Quality Risk"}
+          Quality {quality.qualityScore}/100 · {quality.status === "verified" ? "OK" : quality.status === "warning" ? "Notice" : "Risk"}
         </span>
         <span className="inline-flex items-center gap-1 text-zinc-300">
           <Clock className="h-3 w-3 text-zinc-500" />

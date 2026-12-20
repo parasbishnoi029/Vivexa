@@ -318,25 +318,43 @@ export function AdminUsersProfileDrawer({
               </div>
 
               <div className="space-y-4">
-                <h4 className="text-[10px] font-black text-zinc-500 uppercase tracking-widest flex items-center gap-2">
-                  <History className="h-3.5 w-3.5" /> Recent Forensic Activity
+                <h4 className="text-[11px] font-semibold text-zinc-400 flex items-center gap-2">
+                  <History className="h-3.5 w-3.5" /> Account Lifecycle
                 </h4>
-                <div className="space-y-4 relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[1px] before:bg-zinc-800">
+                <div className="space-y-3 relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-zinc-800">
                   {[
-                    { event: "Authorized Login Success", context: "Active Identity Verification", time: "Recent", icon: ShieldCheck, color: "text-emerald-400" },
-                    { event: "AI Analysis Execution", context: "Workspace: Enterprise Analytics", time: "Active session", icon: Sparkles, color: "text-zinc-300" },
-                    { event: "Permission Synchronization", context: `Role: ${selectedUser.role}`, time: "Synced", icon: Key, color: "text-sky-400" },
-                  ].map((act, i) => (
-                    <div key={i} className="flex gap-4 relative">
+                    {
+                      event: "Last Sign-In / Activity",
+                      context: selectedUser.status === "active" ? "Account active" : `Account ${selectedUser.status}`,
+                      time: selectedUser.last_login ? new Date(selectedUser.last_login).toLocaleString() : "Unknown",
+                      icon: ShieldCheck,
+                      color: selectedUser.status === "active" ? "text-emerald-400" : "text-amber-400",
+                    },
+                    {
+                      event: "Email Verification",
+                      context: selectedUser.email,
+                      time: selectedUser.email_verified ? "Verified" : "Unverified",
+                      icon: Key,
+                      color: selectedUser.email_verified ? "text-emerald-400" : "text-zinc-500",
+                    },
+                    {
+                      event: "Account Created",
+                      context: `Role: ${selectedUser.role} · Plan: ${selectedUser.plan}`,
+                      time: selectedUser.created_at ? new Date(selectedUser.created_at).toLocaleString() : "Unknown",
+                      icon: Sparkles,
+                      color: "text-zinc-300",
+                    },
+                  ].map((act) => (
+                    <div key={act.event} className="flex gap-3.5 relative">
                       <div
                         className={`h-6 w-6 rounded-full bg-[#111114] border border-zinc-800 flex items-center justify-center z-10 shrink-0 ${act.color}`}
                       >
                         <act.icon className="h-3 w-3" />
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-zinc-50">{act.event}</div>
-                        <div className="text-[10px] text-zinc-500">
-                          {act.context} • <span className="font-mono">{act.time}</span>
+                        <div className="text-xs font-medium text-zinc-100">{act.event}</div>
+                        <div className="text-[11px] text-zinc-500">
+                          {act.context} · <span className="font-mono tabular-nums">{act.time}</span>
                         </div>
                       </div>
                     </div>

@@ -1120,6 +1120,7 @@ export interface ChartDataQuality {
   nullCellsPct: number;
   duplicateRows: number;
   outlierPct: number;
+  qualityScore: number;
   status: "verified" | "warning" | "critical";
   warnings: string[];
 }
@@ -1131,11 +1132,11 @@ export function computeChartDataQuality(
 ): ChartDataQuality {
   const totalRows = rows.length;
   if (totalRows === 0) {
-    return { totalRows: 0, nullCellsPct: 0, duplicateRows: 0, outlierPct: 0, status: "warning", warnings: ["No rows available"] };
+    return { totalRows: 0, nullCellsPct: 0, duplicateRows: 0, outlierPct: 0, qualityScore: 0, status: "warning", warnings: ["No rows available"] };
   }
   const cols = activeCols.filter(Boolean);
   let nullCells = 0;
-  let totalCells = Math.max(1, totalRows * Math.max(1, cols.length));
+  const totalCells = Math.max(1, totalRows * Math.max(1, cols.length));
   const seen = new Set<string>();
   let duplicateRows = 0;
 
@@ -1143,7 +1144,10 @@ export function computeChartDataQuality(
     const sigParts: string[] = [];
     for (const c of cols) {
       const v = r[c];
-      if (v === null || v === undefined || v === "") nullCells++;
+      const norm = v === null || v === undefined ? "" : String(v).trim().toLowerCase();
+      if (norm === "" || norm === "null" || norm === "nan" || norm === "n/a" || norm === "na" || norm === "none") {
+        nullCells++;
+      }
       sigParts.push(String(v ?? ""));
     }
     const sig = sigParts.join("|");
@@ -1158,19 +1162,36 @@ export function computeChartDataQuality(
   }
 
   const nullCellsPct = Number(((nullCells / totalCells) * 100).toFixed(1));
+  const duplicatePct = totalRows > 0 ? (duplicateRows / totalRows) * 100 : 0;
   const warnings: string[] = [];
   if (nullCellsPct > 10) warnings.push(`${nullCellsPct}% missing values in active columns`);
   if (duplicateRows > totalRows * 0.05) warnings.push(`${duplicateRows} duplicate rows detected`);
   if (outlierPct > 8) warnings.push(`${outlierPct}% Tukey outliers in ${numericTarget}`);
+  if (totalRows < 30) warnings.push(`Small sample (n = ${totalRows}) limits statistical reliability`);
+
+  const samplePenalty = totalRows < 30 ? 12 : totalRows < 100 ? 5 : 0;
+  const qualityScore = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        100 -
+          Math.min(45, nullCellsPct * 1.1) -
+          Math.min(25, duplicatePct * 0.8) -
+          Math.min(20, outlierPct * 0.7) -
+          samplePenalty
+      )
+    )
+  );
 
   const status: "verified" | "warning" | "critical" =
-    nullCellsPct > 25 || duplicateRows > totalRows * 0.2
+    qualityScore < 60 || nullCellsPct > 25 || duplicateRows > totalRows * 0.2
       ? "critical"
-      : warnings.length > 0
+      : qualityScore < 85 || warnings.length > 0
         ? "warning"
         : "verified";
 
-  return { totalRows, nullCellsPct, duplicateRows, outlierPct, status, warnings };
+  return { totalRows, nullCellsPct, duplicateRows, outlierPct, qualityScore, status, warnings };
 }
 
 export function computeChartAnnotation(

@@ -64,6 +64,8 @@ export default function DatasetDetail() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [twoStepPipeline, setTwoStepPipeline] = useState<TwoStepPipelineData | null>(null);
   const [isRunningTwoStep, setIsRunningTwoStep] = useState(false);
+  const [cleanedAudit, setCleanedAudit] = useState<any>(null);
+  const [showPolicyDetails, setShowPolicyDetails] = useState(false);
 
   // Server-Side Virtualization State (50,000+ rows)
   const [isVirtualMode, setIsVirtualMode] = useState(false);
@@ -701,43 +703,56 @@ export default function DatasetDetail() {
           {activeTab === "profiling" && profile && (
             <div className="space-y-6">
               {/* Scores Grid with AnalysisValidator Cross-Verification */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <ConfidenceScoreMetricCard
-                  label="Data Quality"
-                  score={profile.scores.dataQualityScore}
-                  subtitle="Completeness & Integrity"
-                  gradient="bg-zinc-900"
-                  validationReport={profile.validationReport}
-                  metricKey="quality"
-                  explanation={profile.scoreExplanations?.qualityFormula}
-                />
-                <ConfidenceScoreMetricCard
-                  label="Completeness"
-                  score={profile.scores.completenessScore}
-                  subtitle="Null & Missing Ratios"
-                  gradient="from-emerald-400 to-teal-400"
-                  validationReport={profile.validationReport}
-                  metricKey="completeness"
-                  explanation={profile.scoreExplanations?.completenessFormula || profile.scoreExplanations?.healthFormula}
-                />
-                <ConfidenceScoreMetricCard
-                  label="Consistency"
-                  score={profile.scores.consistencyScore}
-                  subtitle="Outlier & Type Uniformity"
-                  gradient="from-sky-400 to-blue-400"
-                  validationReport={profile.validationReport}
-                  metricKey="consistency"
-                  explanation={profile.scoreExplanations?.consistencyFormula || profile.scoreExplanations?.riskAssessment}
-                />
-                <ConfidenceScoreMetricCard
-                  label="ML Readiness"
-                  score={profile.scores.mlReadinessScore}
-                  subtitle="Feature Engineering Fit"
-                  gradient="bg-zinc-900"
-                  validationReport={profile.validationReport}
-                  metricKey="mlReadiness"
-                  explanation={profile.scoreExplanations?.mlReadinessFormula}
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                {(() => {
+                  const baseConf = profile.validationReport?.confidenceRating ?? profile.scores.confidenceScore;
+                  const n = Math.max(1, profile.totalRows);
+                  const sampleFactor = n >= 500 ? 1 : n >= 200 ? 0.94 : n >= 100 ? 0.88 : n >= 50 ? 0.82 : 0.7;
+                  const compConf = Math.max(40, Math.min(99, Math.round(98 * (n >= 50 ? 1 : 0.92))));
+                  const consConf = Math.max(40, Math.min(99, Math.round(baseConf * (profile.scores.consistencyScore < 70 ? 0.95 : 1))));
+                  const dqConf = Math.max(40, Math.min(99, Math.round((compConf * 0.35 + consConf * 0.65) * sampleFactor + (1 - sampleFactor) * 55)));
+                  const mlConf = Math.max(35, Math.min(98, Math.round(Math.min(baseConf, profile.scores.mlReadinessScore + 15) * sampleFactor + (n < 100 ? -4 : 0))));
+                  return (
+                    <>
+                      <ConfidenceScoreMetricCard
+                        label="Data Quality"
+                        score={profile.scores.dataQualityScore}
+                        confidenceRating={dqConf}
+                        subtitle="Weighted Overall Health"
+                        validationReport={profile.validationReport}
+                        metricKey="quality"
+                        explanation={profile.scoreExplanations?.qualityFormula}
+                      />
+                      <ConfidenceScoreMetricCard
+                        label="Completeness"
+                        score={profile.scores.completenessScore}
+                        confidenceRating={compConf}
+                        subtitle="Exact Cell Fill Rate"
+                        validationReport={profile.validationReport}
+                        metricKey="completeness"
+                        explanation={profile.scoreExplanations?.completenessFormula || profile.scoreExplanations?.healthFormula}
+                      />
+                      <ConfidenceScoreMetricCard
+                        label="Consistency"
+                        score={profile.scores.consistencyScore}
+                        confidenceRating={consConf}
+                        subtitle="Types, Casing & Uniqueness"
+                        validationReport={profile.validationReport}
+                        metricKey="consistency"
+                        explanation={profile.scoreExplanations?.consistencyFormula || profile.scoreExplanations?.riskAssessment}
+                      />
+                      <ConfidenceScoreMetricCard
+                        label="ML Readiness"
+                        score={profile.scores.mlReadinessScore}
+                        confidenceRating={mlConf}
+                        subtitle="Sample Size & Feature Fit"
+                        validationReport={profile.validationReport}
+                        metricKey="mlReadiness"
+                        explanation={profile.scoreExplanations?.mlReadinessFormula}
+                      />
+                    </>
+                  );
+                })()}
               </div>
 
               {/* 2-Step Python -> AI Summary Verification */}
@@ -866,11 +881,13 @@ export default function DatasetDetail() {
               datasetId={dataset.id}
               rows={fullRows}
               datasetName={dataset.name}
+              profile={profile}
               datasetSize={dataset.size_bytes}
-              onDatasetCleaned={(res, profile) => {
+              onDatasetCleaned={(res, nextProfile) => {
                 setFullRows(res.cleanedRows);
                 setPreviewCols(res.columns);
-                setProfile(profile);
+                setProfile(nextProfile);
+                setCleanedAudit(res.auditLog);
                 setSortCol(null);
                 setCurrentPage(1);
                 setDataset((prev: any) => prev ? { ...prev, rows: res.cleanedRows.length, cols: res.columns.length, quality: res.auditLog.qualityScoreAfter } : prev);
@@ -878,198 +895,325 @@ export default function DatasetDetail() {
             />
           )}
 
-                    {activeTab === "lineage" && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="space-y-6"
-            >
-              <div className="flex flex-col md:flex-row gap-6">
-                
-                {/* Visual Lineage Graph */}
-                <div className="flex-1 bg-[#111114] border border-zinc-800 rounded-2xl p-6 relative overflow-hidden shadow-2xl">
-                  {/* Subtle Background Elements */}
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-zinc-900 rounded-full blur-[80px] pointer-events-none" />
-                  
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
-                        <GitMerge className="h-5 w-5 text-zinc-200" />
-                        Data Provenance & Lineage
-                      </h3>
-                      <p className="text-xs text-zinc-400 mt-1">
-                        End-to-end transparency of data flow and applied security models.
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-1 rounded-full flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3 w-3" /> Audit Ready
-                    </span>
-                  </div>
+          {activeTab === "lineage" && (() => {
+            const totalRowsCount = fullRows.length || dataset?.rows || 0;
+            const totalColsCount = previewCols.length || dataset?.cols || 0;
+            const totalNullCells = profile ? profile.columns.reduce((sum, c) => sum + c.nullCount, 0) : 0;
+            const totalDomainInvalid = profile
+              ? profile.columns.reduce((sum, c) => sum + (c.domainInvalidCount || c.numericStats?.domainInvalidCount || 0), 0)
+              : 0;
+            const dupCount = profile?.duplicateRowsCount ?? 0;
+            const dqScore = profile?.scores?.dataQualityScore ?? (typeof dataset?.quality === "number" ? dataset.quality : 0);
+            const hasCleaningRun = Boolean(cleanedAudit);
+            const schemaCaptured = Boolean(totalRowsCount > 0 && totalColsCount > 0);
+            const ownershipScoped = Boolean(dataset?.user_id || dataset?.project_id || session?.user?.id);
+            const provenanceScore = Math.max(
+              0,
+              Math.min(
+                100,
+                Math.round(
+                  dqScore * 0.65 +
+                  (schemaCaptured ? 15 : 0) +
+                  (ownershipScoped ? 10 : 0) +
+                  (hasCleaningRun ? 10 : totalNullCells === 0 && totalDomainInvalid === 0 && dupCount === 0 ? 10 : 0)
+                )
+              )
+            );
+            const readinessLabel =
+              dqScore >= 85 && totalDomainInvalid === 0
+                ? "Audit Ready"
+                : dqScore >= 60
+                ? "Review Required"
+                : "Defects Detected";
+            const readinessClass =
+              dqScore >= 85 && totalDomainInvalid === 0
+                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                : dqScore >= 60
+                ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                : "bg-rose-500/10 text-rose-400 border-rose-500/20";
+            const formatBytes = (bytes?: number) => {
+              if (!bytes || bytes <= 0) return "Size N/A";
+              if (bytes < 1024) return `${bytes} B`;
+              if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+              return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+            };
+            const sourceLabel = dataset?.source
+              ? String(dataset.source)
+              : `Uploaded ${String(dataset?.format || "file").toUpperCase()}`;
+            const createdLabel = dataset?.created_at ? new Date(dataset.created_at).toLocaleString() : "Timestamp unavailable";
+            const updatedLabel = dataset?.updated_at ? new Date(dataset.updated_at).toLocaleString() : "Not modified";
+            const shortId = dataset?.id ? String(dataset.id).slice(0, 12) : "local";
 
-                  {/* Node Flow (Vertical/Horizontal hybrid) */}
-                  <div className="relative py-8 px-4 flex flex-col items-center">
-                    
-                    {/* Source Node */}
-                    <div className="w-full max-w-md bg-[#09090b]/80 border border-zinc-700/50 rounded-xl p-4 flex items-center justify-between z-10 relative shadow-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-center justify-center">
-                          <Database className="h-5 w-5 text-blue-400" />
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-blue-400 font-bold uppercase tracking-wider mb-0.5">Source Connection</div>
-                          <div className="text-sm font-bold text-zinc-50">Production Snowflake (VPC)</div>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] font-mono text-zinc-500">Schema: RAW_SALES</div>
-                        <div className="text-[10px] font-mono text-zinc-500 mt-0.5">Zero-Copy Ingestion</div>
-                      </div>
-                    </div>
-
-                    {/* Edge */}
-                    <div className="w-0.5 h-12 bg-zinc-800/80 relative">
-                       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-3 h-3 rounded-full" />
-                    </div>
-
-                    {/* RLS Policy Enforcement Node */}
-                    <div className="w-full max-w-md bg-rose-950/20 border border-rose-500/30 rounded-xl p-4 flex items-center justify-between z-10 relative shadow-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-center justify-center">
-                          <ShieldCheck className="h-5 w-5 text-rose-400" />
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-rose-400 font-bold uppercase tracking-wider mb-0.5">Row-Level Security (RLS) Applied</div>
-                          <div className="text-[8px] bg-rose-500/20 text-rose-200 px-1.5 rounded inline-block mt-1 font-mono">AST-Parser Active</div>
-                          <div className="text-sm font-bold text-zinc-50">Department Cohort Filtering</div>
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="sm" className="h-8 text-[10px] text-rose-300 hover:text-zinc-50 bg-rose-500/10 hover:bg-rose-500/30 border border-rose-500/20">
-                        <Eye className="h-3 w-3 mr-1" /> View Policy
-                      </Button>
-                    </div>
-
-                    {/* Edge */}
-                    <div className="w-0.5 h-12 bg-zinc-800/80 relative">
-                       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-3 h-3 rounded-full" />
-                    </div>
-
-                    {/* Data Quality Transformation */}
-                    <div className="w-full max-w-md bg-amber-950/20 border border-amber-500/30 rounded-xl p-4 flex items-center justify-between z-10 relative shadow-lg">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
-                          <Settings2 className="h-5 w-5 text-amber-400" />
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-amber-400 font-bold uppercase tracking-wider mb-0.5">Transformation Node</div>
-                          <div className="text-sm font-bold text-zinc-50">Automated Cleaning & Profiling</div>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] font-mono text-emerald-400 flex items-center justify-end gap-1"><CheckCircle2 className="h-3 w-3" /> Imputed</div>
-                        <div className="text-[10px] font-mono text-emerald-400 flex items-center justify-end gap-1 mt-0.5"><CheckCircle2 className="h-3 w-3" /> Types Coerced</div>
-                      </div>
-                    </div>
-
-                    {/* Edge */}
-                    <div className="w-0.5 h-12 bg-zinc-800/80 relative">
-                       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-3 h-3 rounded-full" />
-                    </div>
-
-                    {/* Target Dataset Node */}
-                    <div className="w-full max-w-md bg-emerald-950/20 border border-emerald-500/40 rounded-xl p-4 flex items-center justify-between z-10 relative">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-                          <Layers className="h-5 w-5 text-emerald-400" />
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-0.5">Semantic Layer / Analysis Ready</div>
-                          <div className="text-sm font-bold text-zinc-50 truncate max-w-[200px]">{dataset?.name || "Dataset"}</div>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[10px] font-mono text-zinc-500">{fullRows.length.toLocaleString()} rows verified</div>
-                      </div>
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Right Side: Security & Lineage Logs */}
-                <div className="w-full md:w-80 lg:w-96 shrink-0 flex flex-col gap-6">
-                  {/* RLS Policy Viewer Card */}
-                  <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-                    <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
-                      <CardTitle className="text-sm font-bold flex items-center gap-2">
-                        <ShieldCheck className="h-4 w-4 text-rose-400" /> Active RLS Enforcement (True AST Validation)
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-4">
-                      <div className="space-y-3">
-                        <p className="text-xs text-zinc-400 leading-relaxed">
-                          This dataset enforces Row-Level Security automatically based on the authenticated user context.
+            return (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="space-y-6"
+              >
+                <div className="flex flex-col md:flex-row gap-6">
+                  {/* Visual Lineage Graph */}
+                  <div className="flex-1 bg-[#111114] border border-zinc-800 rounded-2xl p-6 relative overflow-hidden shadow-2xl">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                      <div>
+                        <h3 className="text-lg font-bold text-zinc-50 flex items-center gap-2">
+                          <GitMerge className="h-5 w-5 text-zinc-200" />
+                          Data Provenance & Lineage
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-1">
+                          Verified ingestion source, workspace isolation scope, quality checks, and transformation status for this dataset.
                         </p>
-                        <div className="bg-[#09090b] rounded-lg p-3 border border-zinc-800">
-                          <pre className="text-[10px] font-mono text-emerald-300 whitespace-pre-wrap">
-{"CREATE POLICY \"user_department_only\"\nON \"sales_data\"\nFOR SELECT\nTO authenticated\nUSING (\n  department_id = (\n    SELECT auth.jwt() ->> 'custom_department_id'\n  )\n);"}
-                          </pre>
-                        </div>
-                        <div className="flex items-center gap-2 mt-2 bg-rose-500/10 border border-rose-500/20 p-2 rounded text-[10px] text-rose-200">
-                          <ShieldCheck className="h-3 w-3 shrink-0 text-rose-400" />
-                          <span>Violations blocked: 0 in last 30 days</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 px-2.5 py-1 rounded-md tabular-nums">
+                          Provenance {provenanceScore}/100
+                        </span>
+                        <span className={`text-[10px] font-bold uppercase tracking-widest border px-2.5 py-1 rounded-md flex items-center gap-1.5 ${readinessClass}`}>
+                          {dqScore >= 85 && totalDomainInvalid === 0 ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                          {readinessLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Score breakdown bar */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+                      <div className="rounded-xl bg-[#09090b] border border-zinc-800 p-3">
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Data Quality</span>
+                        <div className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                          dqScore >= 85 ? "text-emerald-400" : dqScore >= 60 ? "text-amber-400" : "text-rose-400"
+                        }`}>{dqScore}/100</div>
+                      </div>
+                      <div className="rounded-xl bg-[#09090b] border border-zinc-800 p-3">
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Null Cells</span>
+                        <div className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${totalNullCells > 0 ? "text-amber-400" : "text-emerald-400"}`}>
+                          {totalNullCells.toLocaleString()}
                         </div>
                       </div>
-                    </CardContent>
-                  </Card>
-
-                  {/* Audit Log Card */}
-                  <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
-                    <CardHeader className="p-4 border-b border-zinc-800 bg-[#111114]">
-                      <CardTitle className="text-sm font-bold flex items-center gap-2">
-                        <Clock className="h-4 w-4 text-zinc-400" /> Provenance Ledger
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <div className="divide-y divide-zinc-800">
-                        <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
-                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap">Today 10:45</span>
-                          <div>
-                            <span className="text-zinc-300 font-bold block">Dataset Indexed</span>
-                            <span className="text-zinc-500 block">{fullRows.length.toLocaleString()} rows loaded for active analysis.</span>
-                          </div>
-                        </div>
-                        <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
-                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap tabular-nums">
-                            {dataset.updated_at ? new Date(dataset.updated_at).toLocaleDateString() : "Active"}
-                          </span>
-                          <div>
-                            <span className="text-zinc-300 font-bold block">Access Isolation Active</span>
-                            <span className="text-zinc-500 block">Tenant-scoped ownership enforcement enabled.</span>
-                          </div>
-                        </div>
-                        <div className="p-3 text-[10px] flex items-start gap-3 hover:bg-zinc-800/30 transition-colors">
-                          <span className="text-zinc-500 font-mono shrink-0 whitespace-nowrap tabular-nums">
-                            {dataset.created_at ? new Date(dataset.created_at).toLocaleDateString() : "Ingested"}
-                          </span>
-                          <div>
-                            <span className="text-zinc-300 font-bold block">Schema Validation</span>
-                            <span className="text-zinc-500 block">{previewCols.length || dataset.cols || 0} columns profiled from source file.</span>
-                          </div>
+                      <div className="rounded-xl bg-[#09090b] border border-zinc-800 p-3">
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Domain Errors</span>
+                        <div className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${totalDomainInvalid > 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                          {totalDomainInvalid.toLocaleString()}
                         </div>
                       </div>
-                    </CardContent>
-                  </Card>
+                      <div className="rounded-xl bg-[#09090b] border border-zinc-800 p-3">
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Duplicates</span>
+                        <div className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${dupCount > 0 ? "text-amber-400" : "text-emerald-400"}`}>
+                          {dupCount.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
 
+                    {/* Node Flow */}
+                    <div className="relative py-4 px-2 flex flex-col items-center">
+                      {/* Source Node */}
+                      <div className="w-full max-w-lg bg-[#09090b]/80 border border-zinc-700/60 rounded-xl p-4 flex items-center justify-between gap-4 z-10 relative shadow-lg">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center shrink-0">
+                            <Database className="h-5 w-5 text-sky-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-sky-400 font-bold uppercase tracking-wider mb-0.5">Ingestion Source</div>
+                            <div className="text-sm font-bold text-zinc-50 truncate">{dataset?.name || "Dataset"}</div>
+                            <div className="text-[11px] text-zinc-400">{sourceLabel} · ID {shortId}</div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[10px] font-mono text-zinc-300 uppercase">{String(dataset?.format || "CSV")}</div>
+                          <div className="text-[10px] font-mono text-zinc-500 mt-0.5 tabular-nums">{formatBytes(dataset?.size_bytes)}</div>
+                        </div>
+                      </div>
+
+                      <div className="w-0.5 h-10 bg-zinc-800 relative">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-2.5 h-2.5 rounded-full" />
+                      </div>
+
+                      {/* Access Isolation Node */}
+                      <div className="w-full max-w-lg bg-zinc-900/60 border border-zinc-700/60 rounded-xl p-4 flex items-center justify-between gap-4 z-10 relative shadow-lg">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                            <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mb-0.5">Workspace Access Control</div>
+                            <div className="text-sm font-bold text-zinc-50">
+                              {ownershipScoped ? "Tenant & Owner Scoped" : "Session Scoped"}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 truncate">
+                              {dataset?.project_id ? `Project ${String(dataset.project_id).slice(0, 12)}` : "Private workspace dataset"}
+                            </div>
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowPolicyDetails((v) => !v)}
+                          className="h-8 text-[10px] text-zinc-200 hover:text-zinc-50 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 shrink-0"
+                        >
+                          <Eye className="h-3 w-3 mr-1" /> {showPolicyDetails ? "Hide Scope" : "View Scope"}
+                        </Button>
+                      </div>
+
+                      <div className="w-0.5 h-10 bg-zinc-800 relative">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-2.5 h-2.5 rounded-full" />
+                      </div>
+
+                      {/* Data Quality & Transformation Node */}
+                      <div className={`w-full max-w-lg rounded-xl p-4 flex items-center justify-between gap-4 z-10 relative shadow-lg border ${
+                        hasCleaningRun
+                          ? "bg-emerald-950/20 border-emerald-500/30"
+                          : totalNullCells + totalDomainInvalid + dupCount > 0
+                          ? "bg-amber-950/20 border-amber-500/30"
+                          : "bg-zinc-900/50 border-zinc-700/60"
+                      }`}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                            hasCleaningRun
+                              ? "bg-emerald-500/10 border-emerald-500/30"
+                              : totalNullCells + totalDomainInvalid + dupCount > 0
+                              ? "bg-amber-500/10 border-amber-500/30"
+                              : "bg-sky-500/10 border-sky-500/30"
+                          }`}>
+                            <Settings2 className={`h-5 w-5 ${
+                              hasCleaningRun ? "text-emerald-400" : totalNullCells + totalDomainInvalid + dupCount > 0 ? "text-amber-400" : "text-sky-400"
+                            }`} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider mb-0.5">Profiling & Cleaning Stage</div>
+                            <div className="text-sm font-bold text-zinc-50">
+                              {hasCleaningRun ? "Cleaning Pipeline Applied" : "Initial Profile Completed"}
+                            </div>
+                            <div className="text-[11px] text-zinc-400">
+                              {hasCleaningRun
+                                ? `${cleanedAudit.cellsModified.toLocaleString()} cells updated · ${cleanedAudit.qualityScoreBefore} → ${cleanedAudit.qualityScoreAfter}/100`
+                                : `${totalNullCells} nulls · ${dupCount} duplicates · ${totalDomainInvalid} invalid domain values`}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {hasCleaningRun ? (
+                            <span className="text-[10px] font-mono text-emerald-400 flex items-center justify-end gap-1">
+                              <CheckCircle2 className="h-3 w-3" /> Cleaned
+                            </span>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setActiveTab("cleaning")}
+                              className="h-7 text-[10px] border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                            >
+                              Clean Now
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="w-0.5 h-10 bg-zinc-800 relative">
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 border-2 border-zinc-700 bg-[#111114] w-2.5 h-2.5 rounded-full" />
+                      </div>
+
+                      {/* Target Analysis Node */}
+                      <div className="w-full max-w-lg bg-[#09090b]/80 border border-zinc-700/60 rounded-xl p-4 flex items-center justify-between gap-4 z-10 relative">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
+                            <Layers className="h-5 w-5 text-zinc-200" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider mb-0.5">Active Analysis Snapshot</div>
+                            <div className="text-sm font-bold text-zinc-50 truncate">{dataset?.name || "Dataset"}</div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 font-mono text-[10px] text-zinc-300 tabular-nums">
+                          <div>{totalRowsCount.toLocaleString()} rows × {totalColsCount} cols</div>
+                          <div className="text-zinc-500 mt-0.5">{profile ? `${profile.numericColumns.length} num · ${profile.categoricalColumns.length} cat` : "Pending profile"}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Side: Scope Details & Real Provenance Ledger */}
+                  <div className="w-full md:w-80 lg:w-96 shrink-0 flex flex-col gap-6">
+                    <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+                      <CardHeader className="p-4 border-b border-zinc-800">
+                        <CardTitle className="text-sm font-bold flex items-center gap-2">
+                          <ShieldCheck className="h-4 w-4 text-emerald-400" /> Access & Isolation Scope
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-4 space-y-3 text-xs">
+                        <p className="text-zinc-400 leading-relaxed">
+                          API queries for this dataset enforce authenticated ownership checks before returning rows or metadata.
+                        </p>
+                        <div className="bg-[#09090b] rounded-lg p-3 border border-zinc-800 space-y-1.5 font-mono text-[11px]">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-zinc-500">Dataset ID</span>
+                            <span className="text-zinc-200 truncate">{shortId}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-zinc-500">Owner Scope</span>
+                            <span className="text-zinc-200 truncate">{session?.user?.email || (dataset?.user_id ? String(dataset.user_id).slice(0, 12) : "Active user")}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-zinc-500">Project Scope</span>
+                            <span className="text-zinc-200 truncate">{dataset?.project_id ? String(dataset.project_id).slice(0, 12) : "Workspace Default"}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-zinc-500">Status</span>
+                            <span className="text-emerald-400">{String(dataset?.status || "ready").toUpperCase()}</span>
+                          </div>
+                        </div>
+                        {showPolicyDetails && (
+                          <div className="bg-[#09090b] rounded-lg p-3 border border-zinc-800 text-[10px] font-mono text-zinc-300 leading-relaxed">
+                            Enforced rule: request user must match dataset owner (`user_id`) or hold an authorized workspace membership before read, update, export, or delete operations execute.
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl">
+                      <CardHeader className="p-4 border-b border-zinc-800">
+                        <CardTitle className="text-sm font-bold flex items-center gap-2">
+                          <Clock className="h-4 w-4 text-zinc-400" /> Provenance Ledger
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <div className="divide-y divide-zinc-800 text-[11px]">
+                          {hasCleaningRun && (
+                            <div className="p-3 flex flex-col gap-0.5 hover:bg-zinc-800/30 transition-colors">
+                              <span className="text-emerald-400 font-semibold">Cleaning Pipeline Executed</span>
+                              <span className="text-zinc-400">
+                                {cleanedAudit.transformationsApplied?.length || 0} steps · {cleanedAudit.cellsModified?.toLocaleString() || 0} cells changed ({cleanedAudit.qualityScoreBefore} → {cleanedAudit.qualityScoreAfter}/100)
+                              </span>
+                              <span className="text-[10px] text-zinc-500 font-mono tabular-nums">
+                                {cleanedAudit.timestamp ? new Date(cleanedAudit.timestamp).toLocaleString() : "Current session"}
+                              </span>
+                            </div>
+                          )}
+                          <div className="p-3 flex flex-col gap-0.5 hover:bg-zinc-800/30 transition-colors">
+                            <span className="text-zinc-200 font-semibold">Schema & Quality Profiled</span>
+                            <span className="text-zinc-400">
+                              {totalRowsCount.toLocaleString()} rows × {totalColsCount} columns · Quality {dqScore}/100
+                            </span>
+                            <span className="text-[10px] text-zinc-500 font-mono tabular-nums">{updatedLabel}</span>
+                          </div>
+                          <div className="p-3 flex flex-col gap-0.5 hover:bg-zinc-800/30 transition-colors">
+                            <span className="text-zinc-200 font-semibold">Dataset Ingested</span>
+                            <span className="text-zinc-400">{sourceLabel} · {formatBytes(dataset?.size_bytes)}</span>
+                            <span className="text-[10px] text-zinc-500 font-mono tabular-nums">{createdLabel}</span>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
                 </div>
-              </div>
-            </motion.div>
-          )}
+              </motion.div>
+            );
+          })()}
 
           {activeTab === "visualizer" && (
             <InteractiveVisualizationStudio
               rows={fullRows}
               columns={previewCols}
               datasetName={dataset.name}
+              profile={profile}
             />
           )}
         </motion.div>

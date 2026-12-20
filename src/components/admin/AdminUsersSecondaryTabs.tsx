@@ -7,13 +7,15 @@ import {
   UserCheck,
   Network,
   Download,
-  Filter,
   ShieldCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { UserRecord, PendingInvite } from "@/components/admin/AdminUserTypes";
+
+import { downloadCsvFile } from "@/lib/adminCsv";
+import { toast } from "sonner";
 
 interface AdminUsersSecondaryTabsProps {
   activeTab: "users" | "workspace_members" | "invitations" | "audit" | "org" | "email_logs";
@@ -25,6 +27,7 @@ interface AdminUsersSecondaryTabsProps {
   auditLogs: any[];
   onRefresh: () => void;
   onOpenInviteModal: () => void;
+  onCancelInvitation: (inviteId: string) => void;
 }
 
 export function AdminUsersSecondaryTabs({
@@ -37,6 +40,7 @@ export function AdminUsersSecondaryTabs({
   auditLogs,
   onRefresh,
   onOpenInviteModal,
+  onCancelInvitation,
 }: AdminUsersSecondaryTabsProps) {
   if (activeTab === "workspace_members") {
     return (
@@ -123,17 +127,10 @@ export function AdminUsersSecondaryTabs({
                       </td>
                       <td className="px-6 py-4">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border ${
-                            member.status === "active"
-                              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                              : "bg-slate-500/10 text-zinc-400 border-slate-500/20"
+                          className={`text-xs font-medium capitalize ${
+                            member.status === "active" ? "text-emerald-400" : "text-zinc-400"
                           }`}
                         >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              member.status === "active" ? "bg-emerald-400" : "bg-slate-400"
-                            } animate-pulse`}
-                          />
                           {member.status}
                         </span>
                       </td>
@@ -170,32 +167,31 @@ export function AdminUsersSecondaryTabs({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-xl border border-zinc-800/80 bg-zinc-800/80 overflow-hidden mx-4">
           {[
-            { label: "Total Dispatched", count: emailLogs.length, color: "text-zinc-200", border: "border-l-indigo-500" },
+            { label: "Total Dispatched", count: emailLogs.length, color: "text-zinc-100" },
             {
-              label: "Delivered Successfully",
+              label: "Delivered",
               count: emailLogs.filter((l) => l.status === "delivered" || l.status === "sent").length,
               color: "text-emerald-400",
-              border: "border-l-emerald-500",
             },
             {
-              label: "Queue Processing",
+              label: "Queued",
               count: emailLogs.filter((l) => l.status === "queued").length,
               color: "text-amber-400",
-              border: "border-l-amber-500",
             },
             {
-              label: "Bounces & Failures",
+              label: "Failed",
               count: emailLogs.filter((l) => l.status === "failed").length,
               color: "text-rose-400",
-              border: "border-l-rose-500",
             },
-          ].map((stat, i) => (
-            <Card key={i} className={`bg-[#111114] border-zinc-800 p-4 hover:bg-zinc-800/60 transition-all border-l-4 ${stat.border}`}>
-              <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block">{stat.label}</span>
-              <span className={`text-2xl font-black mt-1 block ${stat.color}`}>{stat.count.toLocaleString()}</span>
-            </Card>
+          ].map((stat) => (
+            <div key={stat.label} className="bg-[#111114] p-4">
+              <span className="text-[11px] text-zinc-400 block">{stat.label}</span>
+              <span className={`text-xl font-semibold tabular-nums mt-1 block ${stat.color}`}>
+                {stat.count.toLocaleString()}
+              </span>
+            </div>
           ))}
         </div>
 
@@ -248,23 +244,14 @@ export function AdminUsersSecondaryTabs({
                       <td className="px-6 py-4">
                         <div className="flex flex-col gap-1">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border w-fit ${
+                            className={`text-xs font-medium capitalize ${
                               log.status === "delivered" || log.status === "sent"
-                                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                                ? "text-emerald-400"
                                 : log.status === "failed"
-                                ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                                : "bg-amber-500/10 text-amber-400 border-amber-500/20"
+                                ? "text-rose-400"
+                                : "text-amber-400"
                             }`}
                           >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                log.status === "delivered" || log.status === "sent"
-                                  ? "bg-emerald-400"
-                                  : log.status === "failed"
-                                  ? "bg-rose-400"
-                                  : "bg-amber-400"
-                              } ${log.status === "queued" ? "animate-pulse" : ""}`}
-                            />
                             {log.status}
                           </span>
                           {log.failed_reason && (
@@ -342,14 +329,14 @@ export function AdminUsersSecondaryTabs({
                       {inv.expires_at ? new Date(inv.expires_at).toLocaleDateString() : "N/A"}
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button variant="ghost" className="h-8 px-3 text-[10px] font-bold text-zinc-200">
-                          Resend
-                        </Button>
-                        <Button variant="ghost" className="h-8 px-3 text-[10px] font-bold text-rose-400">
-                          Cancel
-                        </Button>
-                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onCancelInvitation(inv.id)}
+                        className="h-7 px-2.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                      >
+                        Cancel
+                      </Button>
                     </td>
                   </tr>
                 ))
@@ -429,11 +416,39 @@ export function AdminUsersSecondaryTabs({
             <p className="text-sm text-zinc-400">Immutable record of all administrative identity and access operations.</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" className="bg-[#09090b] border-zinc-800 text-xs">
-              <Download className="h-4 w-4 mr-2" /> Export Logs
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onRefresh}
+              className="bg-[#09090b] border-zinc-800 text-xs h-8"
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Refresh
             </Button>
-            <Button variant="outline" className="bg-[#09090b] border-zinc-800 text-xs">
-              <Filter className="h-4 w-4 mr-2" /> Advanced Filter
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (auditLogs.length === 0) {
+                  toast.error("No audit events to export.");
+                  return;
+                }
+                downloadCsvFile(
+                  `Vivexa_IAM_Audit_${Date.now()}.csv`,
+                  ["Timestamp", "Actor", "Action", "Resource Type", "Resource ID", "IP Address"],
+                  auditLogs.map((l) => [
+                    l.created_at,
+                    l.user_email || l.user_id || "System",
+                    l.action || "",
+                    l.resource_type || "system",
+                    l.resource_id || "",
+                    l.ip_address || "N/A",
+                  ])
+                );
+                toast.success(`Exported ${auditLogs.length} audit events.`);
+              }}
+              className="bg-[#09090b] border-zinc-800 text-xs h-8"
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5" /> Export CSV
             </Button>
           </div>
         </div>

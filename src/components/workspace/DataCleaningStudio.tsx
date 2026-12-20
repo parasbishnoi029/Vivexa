@@ -1,5 +1,5 @@
 import DataProcessorWorker from "@/workers/dataProcessor?worker";
-import { DatasetProfile } from "@/lib/dataEngine";
+import { DatasetProfile, isNullLike, parseNumericCell, profileDataset } from "@/lib/dataEngine";
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -29,6 +29,7 @@ interface Props {
   datasetId?: string;
   rows: Record<string, any>[];
   datasetName?: string;
+  profile?: DatasetProfile | null;
   onDatasetCleaned?: (result: CleanedDatasetResult, profile: DatasetProfile) => void;
   datasetSize?: number;
 }
@@ -37,6 +38,7 @@ export default function DataCleaningStudio({
   datasetId,
   rows,
   datasetName = "Dataset",
+  profile = null,
   onDatasetCleaned,
   datasetSize = 0
 }: Props) {
@@ -73,10 +75,14 @@ export default function DataCleaningStudio({
   const [cleaningProgress, setCleaningProgress] = useState(0);
   const [isSavingToDb, setIsSavingToDb] = useState(false);
 
-  // Initial column metadata
+  // Initial column metadata (union of keys across all rows)
   const columnsList = useMemo(() => {
     if (!rows || rows.length === 0) return [];
-    return Object.keys(rows[0] || {});
+    const keySet = new Set<string>();
+    for (const r of rows) {
+      if (r && typeof r === 'object') Object.keys(r).forEach((k) => keySet.add(k));
+    }
+    return Array.from(keySet);
   }, [rows]);
 
   // Initial issues scan
@@ -84,18 +90,30 @@ export default function DataCleaningStudio({
     return detectCleaningIssues(rows);
   }, [rows]);
 
+  // Baseline quality score unified with Automated Profiling & Quality tab
+  const baselineQualityScore = useMemo(() => {
+    if (profile && typeof profile.scores?.dataQualityScore === 'number') {
+      return profile.scores.dataQualityScore;
+    }
+    if (!rows || rows.length === 0) return 0;
+    return profileDataset(rows, datasetName, { fileSize: datasetSize }).scores.dataQualityScore;
+  }, [profile, rows, datasetName, datasetSize]);
+
   // Column health stats
   const columnHealthMap = useMemo(() => {
-    const health: Record<string, { nullCount: number; nullPct: number; isNumeric: boolean; outlierCount: number }> = {};
+    const health: Record<string, { nullCount: number; nullPct: number; isNumeric: boolean; detectedType: string; outlierCount: number }> = {};
     if (!rows || rows.length === 0) return health;
     const total = rows.length;
 
     for (const c of columnsList) {
       const vals = rows.map(r => r[c]);
-      const nulls = vals.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan").length;
-      const nonNullNums = vals.map(Number).filter(n => !isNaN(n));
-      const isNumeric = nonNullNums.length > 0 && nonNullNums.length >= (vals.length - nulls) * 0.8;
-      
+      const nulls = vals.filter(v => isNullLike(v)).length;
+      const nonNullNums = vals.map(v => parseNumericCell(v)).filter((n): n is number => n !== null);
+      const nonNullCount = vals.length - nulls;
+      const profCol = profile?.columns?.find((pc) => pc.name === c);
+      const isNumeric = profCol ? profCol.type === 'numeric' : (nonNullCount > 0 && nonNullNums.length >= nonNullCount * 0.7);
+      const detectedType = profCol?.type || (isNumeric ? 'numeric' : 'categorical');
+
       const issueForCol = initialIssues.filter(i => i.column === c);
       const outlierIssue = issueForCol.find(i => i.type === 'outlier');
 
@@ -103,11 +121,12 @@ export default function DataCleaningStudio({
         nullCount: nulls,
         nullPct: parseFloat(((nulls / total) * 100).toFixed(1)),
         isNumeric,
+        detectedType,
         outlierCount: outlierIssue ? outlierIssue.count : 0
       };
     }
     return health;
-  }, [rows, columnsList, initialIssues]);
+  }, [rows, columnsList, initialIssues, profile]);
 
   const handleApplyPreset = (preset: 'institutional' | 'conservative' | 'aggressive_ml') => {
     if (preset === 'institutional') {
@@ -209,10 +228,11 @@ export default function DataCleaningStudio({
         }
         if (onDatasetCleaned) onDatasetCleaned(cleanResult, profileResult);
         
-        toast.success(`Data cleaning complete! Quality score raised from ${cleanResult.auditLog.qualityScoreBefore}% to ${cleanResult.auditLog.qualityScoreAfter}% (+${cleanResult.auditLog.qualityScoreGain}%).`);
+        const gainSign = cleanResult.auditLog.qualityScoreGain >= 0 ? '+' : '';
+        toast.success(`Data cleaning complete! Quality score moved from ${cleanResult.auditLog.qualityScoreBefore}/100 to ${cleanResult.auditLog.qualityScoreAfter}/100 (${gainSign}${cleanResult.auditLog.qualityScoreGain}).`);
         createNotification({
           title: "Dataset Cleaned & Certified",
-          message: `Cleaned pipeline executed for "${datasetName}". DQI lifted to ${cleanResult.auditLog.qualityScoreAfter}%.`,
+          message: `Cleaned pipeline executed for "${datasetName}". DQI updated to ${cleanResult.auditLog.qualityScoreAfter}/100.`,
           type: "dataset_cleaned",
           priority: "medium"
         });
@@ -344,14 +364,8 @@ export default function DataCleaningStudio({
         });
 
         if (onDatasetCleaned) {
-          onDatasetCleaned(cleanedResult, {
-            name: datasetName,
-            fileSize: datasetSize,
-            rowCount: cleanedResult.cleanedRows.length,
-            columnCount: cleanedResult.columns.length,
-            qualityScore: cleanedResult.auditLog.qualityScoreAfter,
-            columns: []
-          } as any);
+          const freshProfile = profileDataset(cleanedResult.cleanedRows, datasetName, { fileSize: datasetSize });
+          onDatasetCleaned(cleanedResult, freshProfile);
         }
       } else {
         toast.error("Failed to commit cleaned dataset via stored procedure", { id: toastId });
@@ -524,22 +538,32 @@ export default function DataCleaningStudio({
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
           <span className="text-xs text-zinc-400 font-medium">Quality Score Pre</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-zinc-300 tabular-nums">
-              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}%` : `${Math.max(40, Math.round(100 - (initialIssues.length * 3)))}%`}
+            <span className="text-2xl font-bold font-mono text-zinc-200 tabular-nums">
+              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreBefore}` : `${baselineQualityScore}`}
+              <span className="text-xs font-normal text-zinc-500">/100</span>
             </span>
-            <span className="text-[11px] text-zinc-500">baseline</span>
+            <span className="text-[11px] text-zinc-500">profiled</span>
           </div>
         </div>
 
         <div className="p-4 bg-[#111114] border border-zinc-800 rounded-xl space-y-1">
           <span className="text-xs text-zinc-400 font-medium">Quality Score Post</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold font-mono text-emerald-400 tabular-nums">
-              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreAfter}%` : 'Pending'}
+            <span className={`text-2xl font-bold font-mono tabular-nums ${
+              !cleanedResult ? 'text-zinc-400' :
+              cleanedResult.auditLog.qualityScoreAfter >= 85 ? 'text-emerald-400' :
+              cleanedResult.auditLog.qualityScoreAfter >= 70 ? 'text-sky-400' :
+              cleanedResult.auditLog.qualityScoreAfter >= 50 ? 'text-amber-400' : 'text-rose-400'
+            }`}>
+              {cleanedResult ? `${cleanedResult.auditLog.qualityScoreAfter}` : 'Pending'}
+              {cleanedResult && <span className="text-xs font-normal text-zinc-500">/100</span>}
             </span>
-            {cleanedResult && cleanedResult.auditLog.qualityScoreGain > 0 && (
-              <span className="text-xs font-mono text-emerald-400 tabular-nums">
-                +{cleanedResult.auditLog.qualityScoreGain}% lift
+            {cleanedResult && (
+              <span className={`text-xs font-mono tabular-nums ${
+                cleanedResult.auditLog.qualityScoreGain > 0 ? 'text-emerald-400' :
+                cleanedResult.auditLog.qualityScoreGain < 0 ? 'text-rose-400' : 'text-zinc-400'
+              }`}>
+                {cleanedResult.auditLog.qualityScoreGain > 0 ? `+${cleanedResult.auditLog.qualityScoreGain}` : cleanedResult.auditLog.qualityScoreGain} pts
               </span>
             )}
           </div>
@@ -894,7 +918,7 @@ export default function DataCleaningStudio({
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60">
                   {columnsList.map((col) => {
-                    const health = columnHealthMap[col] || { nullCount: 0, nullPct: 0, isNumeric: false, outlierCount: 0 };
+                    const health = columnHealthMap[col] || { nullCount: 0, nullPct: 0, isNumeric: false, detectedType: 'categorical', outlierCount: 0 };
                     const override = columnOverrides[col] || {};
                     const isDropped = override.drop;
 
@@ -905,7 +929,7 @@ export default function DataCleaningStudio({
                           {isDropped && <span className="ml-2 text-[10px] text-rose-400 font-sans">(marked for drop)</span>}
                         </td>
                         <td className="px-4 py-2.5 text-zinc-400 font-mono text-[11px]">
-                          {health.isNumeric ? 'numeric' : 'categorical'}
+                          {health.detectedType}
                         </td>
                         <td className="px-4 py-2.5">
                           <select

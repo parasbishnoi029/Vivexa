@@ -5,6 +5,7 @@
  */
 
 import { PythonCalculationClient } from "./pythonCalculationEngine";
+import { isNullLike, parseNumericCell, profileDataset } from "./dataEngine";
 
 export interface ColumnCleaningOverride {
   missingStrategy?: 'auto' | 'mean' | 'median' | 'mode' | 'knn_median' | 'ffill' | 'bfill' | 'interpolate' | 'drop_rows' | 'constant';
@@ -35,7 +36,7 @@ export interface CleaningOptions {
 }
 
 export interface CleaningIssue {
-  type: 'missing' | 'duplicate' | 'outlier' | 'constant' | 'high_cardinality' | 'multicollinearity' | 'class_imbalance' | 'type_mismatch';
+  type: 'missing' | 'duplicate' | 'outlier' | 'constant' | 'high_cardinality' | 'multicollinearity' | 'class_imbalance' | 'type_mismatch' | 'inconsistent_casing' | 'domain_invalid';
   column?: string;
   count: number;
   percentage: number;
@@ -209,13 +210,19 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
 
   const issues: CleaningIssue[] = [];
   const totalRows = rows.length;
-  const cols = Object.keys(rows[0] || {});
+  const colSet = new Set<string>();
+  for (const r of rows) {
+    if (r && typeof r === 'object') {
+      Object.keys(r).forEach((k) => colSet.add(k));
+    }
+  }
+  const cols = Array.from(colSet);
 
-  // 1. Duplicate rows
+  // 1. Duplicate rows (canonical key order so object insertion order doesn't hide duplicates)
   const rowStrings = new Set<string>();
   let duplicateCount = 0;
   for (const r of rows) {
-    const s = JSON.stringify(r);
+    const s = JSON.stringify(cols.map((c) => r[c] ?? null));
     if (rowStrings.has(s)) duplicateCount++;
     else rowStrings.add(s);
   }
@@ -235,8 +242,7 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
   // Column level checks
   for (const col of cols) {
     const rawValues = rows.map(r => r[col]);
-    const nulls = rawValues.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan");
-    const nullCount = nulls.length;
+    const nullCount = rawValues.filter(v => isNullLike(v)).length;
     const nullPct = parseFloat(((nullCount / totalRows) * 100).toFixed(2));
 
     if (nullCount > 0) {
@@ -247,11 +253,11 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
         percentage: nullPct,
         description: `Column '${col}' has ${nullCount} missing value(s) (${nullPct}%).`,
         severity: nullPct > 30 ? 'high' : nullPct > 5 ? 'medium' : 'low',
-        suggestedAction: nullPct > 50 ? 'Drop column or use mean/median imputation.' : 'Apply mean/median or mode imputation.'
+        suggestedAction: nullPct > 50 ? 'Drop column or use median/mode imputation.' : 'Apply KNN median, median, or mode imputation.'
       });
     }
 
-    const nonNulls = rawValues.filter(v => v !== null && v !== undefined && v !== "" && String(v).trim().toLowerCase() !== "null" && String(v).trim().toLowerCase() !== "nan");
+    const nonNulls = rawValues.filter(v => !isNullLike(v));
     const uniqueCount = new Set(nonNulls.map(v => String(v).trim())).size;
 
     // Constant column
@@ -268,7 +274,7 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
     }
 
     // High cardinality
-    if (uniqueCount > 100 && uniqueCount / nonNulls.length > 0.8 && typeof nonNulls[0] === 'string' && !col.toLowerCase().includes('id')) {
+    if (nonNulls.length > 0 && uniqueCount > 100 && uniqueCount / nonNulls.length > 0.8 && typeof nonNulls[0] === 'string' && !col.toLowerCase().includes('id')) {
       issues.push({
         type: 'high_cardinality',
         column: col,
@@ -280,25 +286,118 @@ export function detectCleaningIssues(rows: Record<string, any>[]): CleaningIssue
       });
     }
 
-    // Outlier check for numeric using Python stats engine
-    const numericVals = nonNulls.map(v => Number(v)).filter(n => !isNaN(n));
-    if (numericVals.length > 10 && numericVals.length / nonNulls.length > 0.8) {
-      const stats = PythonCalculationClient.solveNumericStatsLocal(numericVals);
-      const lowerFence = stats.q25 - 1.5 * stats.iqr;
-      const upperFence = stats.q75 + 1.5 * stats.iqr;
-      const outliers = numericVals.filter(n => n < lowerFence || n > upperFence);
+    // Numeric / type / domain checks using strict currency-aware parser
+    const numericVals = nonNulls
+      .map(v => parseNumericCell(v))
+      .filter((n): n is number => n !== null);
+    const isNumericCol = nonNulls.length > 0 && numericVals.length / nonNulls.length >= 0.7;
 
-      if (outliers.length > 0) {
-        const outPct = parseFloat(((outliers.length / numericVals.length) * 100).toFixed(2));
+    if (isNumericCol) {
+      const mixedNonNumeric = nonNulls.length - numericVals.length;
+      if (mixedNonNumeric > 0) {
         issues.push({
-          type: 'outlier',
+          type: 'type_mismatch',
           column: col,
-          count: outliers.length,
-          percentage: outPct,
-          description: `Column '${col}' contains ${outliers.length} statistical outlier(s) (${outPct}%).`,
-          severity: outPct > 5 ? 'medium' : 'low',
-          suggestedAction: 'Winsorize or cap outliers to IQR bounds.'
+          count: mixedNonNumeric,
+          percentage: parseFloat(((mixedNonNumeric / nonNulls.length) * 100).toFixed(2)),
+          description: `Column '${col}' is predominantly numeric but contains ${mixedNonNumeric} non-numeric string value(s).`,
+          severity: mixedNonNumeric / nonNulls.length > 0.1 ? 'high' : 'medium',
+          suggestedAction: 'Coerce column to numeric and impute invalid strings.'
         });
+      }
+
+      const lowerCol = col.toLowerCase();
+      let domainInvalid = 0;
+      let domainReason = '';
+      if (/\bage\b|_age$|^age_/.test(lowerCol)) {
+        domainInvalid = numericVals.filter(n => n < 0 || n > 120).length;
+        domainReason = 'outside valid age range [0, 120]';
+      } else if (/(?:^|_)(qty|quantity|stock|inventory|views|clicks|sessions|units|item_count|count|price|revenue|sales|cost|income)(?:$|_)/.test(lowerCol)) {
+        domainInvalid = numericVals.filter(n => n < 0).length;
+        domainReason = 'negative value in non-negative metric';
+      }
+      if (domainInvalid > 0) {
+        issues.push({
+          type: 'domain_invalid',
+          column: col,
+          count: domainInvalid,
+          percentage: parseFloat(((domainInvalid / numericVals.length) * 100).toFixed(2)),
+          description: `Column '${col}' has ${domainInvalid} value(s) ${domainReason}.`,
+          severity: domainInvalid / numericVals.length > 0.05 ? 'high' : 'medium',
+          suggestedAction: 'Nullify and impute invalid domain records.'
+        });
+      }
+
+      // Outlier check using Python stats engine
+      if (numericVals.length >= 8) {
+        const stats = PythonCalculationClient.solveNumericStatsLocal(numericVals);
+        const lowerFence = stats.q25 - 1.5 * stats.iqr;
+        const upperFence = stats.q75 + 1.5 * stats.iqr;
+        const outliers = numericVals.filter(n => n < lowerFence || n > upperFence);
+
+        if (outliers.length > 0) {
+          const outPct = parseFloat(((outliers.length / numericVals.length) * 100).toFixed(2));
+          issues.push({
+            type: 'outlier',
+            column: col,
+            count: outliers.length,
+            percentage: outPct,
+            description: `Column '${col}' contains ${outliers.length} Tukey IQR outlier(s) (${outPct}%).`,
+            severity: outPct > 8 ? 'medium' : 'low',
+            suggestedAction: 'Winsorize or cap outliers to robust bounds.'
+          });
+        }
+      }
+    } else if (nonNulls.length > 0) {
+      // Check date column validity if name looks temporal or values mostly parse as dates
+      const isDateName = /(date|time|timestamp|created_at|updated_at|_at$)/i.test(col);
+      const parsedDates = nonNulls.filter(v => {
+        const s = String(v).trim();
+        return s.length >= 6 && (s.includes('-') || s.includes('/')) && !isNaN(Date.parse(s));
+      });
+      if (isDateName && parsedDates.length >= nonNulls.length * 0.5 && parsedDates.length < nonNulls.length) {
+        const badDates = nonNulls.length - parsedDates.length;
+        issues.push({
+          type: 'type_mismatch',
+          column: col,
+          count: badDates,
+          percentage: parseFloat(((badDates / nonNulls.length) * 100).toFixed(2)),
+          description: `Date column '${col}' has ${badDates} unparseable or invalid date value(s).`,
+          severity: badDates / nonNulls.length > 0.1 ? 'high' : 'medium',
+          suggestedAction: 'Standardize dates to ISO-8601 and clear invalid strings.'
+        });
+      } else {
+        // Detect categorical casing / whitespace variants
+        const groups = new Map<string, Map<string, number>>();
+        for (const v of nonNulls) {
+          const rawStr = String(v);
+          const trimmed = rawStr.trim();
+          const lower = trimmed.toLowerCase();
+          if (!groups.has(lower)) groups.set(lower, new Map());
+          const surface = groups.get(lower)!;
+          const key = rawStr !== trimmed ? rawStr : trimmed;
+          surface.set(key, (surface.get(key) || 0) + 1);
+        }
+        let variantCells = 0;
+        let variantGroups = 0;
+        for (const surface of groups.values()) {
+          if (surface.size > 1) {
+            variantGroups++;
+            const counts = Array.from(surface.values()).sort((a, b) => b - a);
+            for (let i = 1; i < counts.length; i++) variantCells += counts[i];
+          }
+        }
+        if (variantCells > 0) {
+          issues.push({
+            type: 'inconsistent_casing',
+            column: col,
+            count: variantCells,
+            percentage: parseFloat(((variantCells / nonNulls.length) * 100).toFixed(2)),
+            description: `Column '${col}' has ${variantGroups} category label(s) with mixed casing or extra whitespace (${variantCells} affected cells).`,
+            severity: variantCells / nonNulls.length > 0.1 ? 'medium' : 'low',
+            suggestedAction: 'Trim whitespace and canonicalize category casing.'
+          });
+        }
       }
     }
   }
@@ -330,7 +429,7 @@ function knnMedianImpute(
         !isNaN(Number(item.row[targetCol]))
     );
 
-  if (candidateRowsWithTarget.length === 0) return 0;
+  if (candidateRowsWithTarget.length === 0) return null as unknown as number;
   if (candidateRowsWithTarget.length <= k) {
     const vals = candidateRowsWithTarget.map(item => Number(item.row[targetCol]));
     return parseFloat(median(vals).toFixed(4));
@@ -401,20 +500,28 @@ export function cleanDataset(
   }
 
   let rows = JSON.parse(JSON.stringify(rawRows)) as Record<string, any>[];
-  let cols = Object.keys(rows[0] || {});
+  let rowOrigin: number[] = rows.map((_, i) => i);
+  const colSet = new Set<string>();
+  for (const r of rows) {
+    if (r && typeof r === 'object') Object.keys(r).forEach((k) => colSet.add(k));
+  }
+  let cols = Array.from(colSet);
   const initialColCount = cols.length;
 
   const transformationsApplied: string[] = [];
   const columnsDropped: string[] = [];
   const columnsAdded: string[] = [];
 
-  // Track initial per-column statistical profile
+  // Track initial per-column statistical profile using strict parsing
   const initialStats: Record<string, { nulls: number; mean?: number; std?: number; isNumeric: boolean }> = {};
   for (const c of cols) {
     const rawVals = rows.map(r => r[c]);
-    const nulls = rawVals.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan").length;
-    const nonNullNums = rawVals.map(Number).filter(n => !isNaN(n));
-    const isNum = nonNullNums.length > 0 && nonNullNums.length >= (rawVals.length - nulls) * 0.8;
+    const nulls = rawVals.filter(v => isNullLike(v)).length;
+    const nonNullNums = rawVals
+      .map(v => parseNumericCell(v))
+      .filter((n): n is number => n !== null);
+    const nonNullTotal = rawVals.length - nulls;
+    const isNum = nonNullTotal > 0 && nonNullNums.length >= nonNullTotal * 0.7;
     initialStats[c] = {
       nulls,
       isNumeric: isNum,
@@ -492,8 +599,8 @@ export function cleanDataset(
     for (const c of cols) {
       let val = updated[c];
 
-      // Convert empty strings or null strings to null
-      if (val === null || val === undefined || val === "" || String(val).trim().toLowerCase() === "null" || String(val).trim().toLowerCase() === "nan") {
+      // Convert empty strings or null-like sentinels to null
+      if (isNullLike(val)) {
         updated[c] = null;
         continue;
       }
@@ -552,13 +659,28 @@ export function cleanDataset(
         if (!isNaN(num)) val = num;
       }
 
-      // Standardize Dates
-      if (typeof val === 'string' && opts.standardizeDates && val.length >= 8) {
-        const parsedTime = Date.parse(val);
-        if (!isNaN(parsedTime) && (val.includes('-') || val.includes('/'))) {
-          const dateStr = new Date(parsedTime).toISOString().split('T')[0];
-          if ((val.includes('-13-') || val.includes('/13/')) || val.toLowerCase() === 'not-a-date') val = null;
-          else val = dateStr;
+      // Standardize Dates (strictly validate month/day so valid dates on the 13th are NEVER rejected)
+      if (typeof val === 'string' && opts.standardizeDates && val.length >= 6) {
+        const ymdMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(val);
+        if (ymdMatch) {
+          const year = Number(ymdMatch[1]);
+          const month = Number(ymdMatch[2]);
+          const day = Number(ymdMatch[3]);
+          if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2100) {
+            val = null;
+          } else {
+            const parsedTime = Date.parse(val);
+            if (!isNaN(parsedTime)) {
+              val = new Date(parsedTime).toISOString().split('T')[0];
+            } else {
+              val = null;
+            }
+          }
+        } else if (val.includes('-') || val.includes('/')) {
+          const parsedTime = Date.parse(val);
+          if (!isNaN(parsedTime)) {
+            val = new Date(parsedTime).toISOString().split('T')[0];
+          }
         }
       }
 
@@ -572,18 +694,22 @@ export function cleanDataset(
   let duplicateRowsRemoved = 0;
   if (opts.removeDuplicates) {
     const uniqueRows: Record<string, any>[] = [];
+    const uniqueOrigins: number[] = [];
     const seen = new Set<string>();
 
-    for (const r of rows) {
-      const str = JSON.stringify(r);
+    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+      const r = rows[rIdx];
+      const str = JSON.stringify(cols.map((c) => r[c] ?? null));
       if (seen.has(str)) {
         duplicateRowsRemoved++;
       } else {
         seen.add(str);
         uniqueRows.push(r);
+        uniqueOrigins.push(rowOrigin[rIdx]);
       }
     }
     rows = uniqueRows;
+    rowOrigin = uniqueOrigins;
     if (duplicateRowsRemoved > 0) {
       transformationsApplied.push(`Removed ${duplicateRowsRemoved} exact duplicate row(s)`);
     }
@@ -595,9 +721,11 @@ export function cleanDataset(
       
       if (textCols.length > 0) {
         const keptRows: Record<string, any>[] = [];
+        const keptOrigins: number[] = [];
         let fuzzyRemoved = 0;
 
-        for (const candidate of rows) {
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const candidate = rows[rIdx];
           let isFuzzyDuplicate = false;
           for (const kept of keptRows) {
             let matches = 0;
@@ -618,12 +746,14 @@ export function cleanDataset(
             fuzzyRemoved++;
           } else {
             keptRows.push(candidate);
+            keptOrigins.push(rowOrigin[rIdx]);
           }
         }
 
         if (fuzzyRemoved > 0) {
           duplicateRowsRemoved += fuzzyRemoved;
           rows = keptRows;
+          rowOrigin = keptOrigins;
           transformationsApplied.push(`Removed ${fuzzyRemoved} fuzzy near-duplicate row(s) (similarity >= ${Math.round(threshold * 100)}%)`);
         }
       }
@@ -743,16 +873,32 @@ export function cleanDataset(
     }
 
     if (colMissingStrategy === 'drop_rows') {
-      rows = rows.filter(r => r[c] !== null && r[c] !== undefined && r[c] !== "");
+      const nextRows: Record<string, any>[] = [];
+      const nextOrigins: number[] = [];
+      rows.forEach((r, idx) => {
+        if (!isNullLike(r[c])) {
+          nextRows.push(r);
+          nextOrigins.push(rowOrigin[idx]);
+        }
+      });
+      rows = nextRows;
+      rowOrigin = nextOrigins;
       transformationsApplied.push(`Dropped rows with missing values in column '${c}'`);
       continue;
     }
 
     if (colMissingStrategy === 'knn_median' && isNumericCol) {
+      let imputedKnn = 0;
       for (const idx of nullIndices) {
-        rows[idx][c] = knnMedianImpute(c, idx, rows, activeNumericCols, 3);
+        const knnVal = knnMedianImpute(c, idx, rows, activeNumericCols, 3);
+        if (knnVal !== null && Number.isFinite(knnVal)) {
+          rows[idx][c] = knnVal;
+          imputedKnn++;
+        }
       }
-      transformationsApplied.push(`Applied K-Nearest Neighbors (KNN k=3) median imputation on column '${c}'`);
+      if (imputedKnn > 0) {
+        transformationsApplied.push(`Applied K-Nearest Neighbors (KNN k=3) median imputation on column '${c}' (${imputedKnn} cell(s))`);
+      }
       continue;
     }
 
@@ -917,7 +1063,17 @@ export function cleanDataset(
       }
       transformationsApplied.push(`Winsorized (99th percentile) ${outlierIndices.length} outlier(s) in column '${c}' to [${p1}, ${p99}]`);
     } else if (outlierIndices.length > 0 && colTreatment === 'remove') {
-      rows = rows.filter((_, idx) => !outlierIndices.includes(idx));
+      const removeSet = new Set(outlierIndices);
+      const nextRows: Record<string, any>[] = [];
+      const nextOrigins: number[] = [];
+      rows.forEach((r, idx) => {
+        if (!removeSet.has(idx)) {
+          nextRows.push(r);
+          nextOrigins.push(rowOrigin[idx]);
+        }
+      });
+      rows = nextRows;
+      rowOrigin = nextOrigins;
       transformationsApplied.push(`Removed ${outlierIndices.length} outlier row(s) based on column '${c}'`);
     } else if (outlierIndices.length > 0 && colTreatment === 'flag') {
       const flagCol = `${c}_is_outlier`;
@@ -1029,11 +1185,14 @@ export function cleanDataset(
 
   for (const c of cols) {
     const rawVals = rows.map(r => r[c]);
-    const nullsAfter = rawVals.filter(v => v === null || v === undefined || v === "").length;
+    const nullsAfter = rawVals.filter(v => isNullLike(v)).length;
     finalNullCount += nullsAfter;
 
-    const numsAfter = rawVals.map(Number).filter(n => !isNaN(n));
-    const isNum = numsAfter.length > 0 && numsAfter.length >= (rawVals.length - nullsAfter) * 0.8;
+    const numsAfter = rawVals
+      .map(v => parseNumericCell(v))
+      .filter((n): n is number => n !== null);
+    const nonNullAfter = rawVals.length - nullsAfter;
+    const isNum = nonNullAfter > 0 && numsAfter.length >= nonNullAfter * 0.7;
     const meanAfter = isNum && numsAfter.length > 0 ? parseFloat(mean(numsAfter).toFixed(4)) : undefined;
     const stdAfter = isNum && numsAfter.length > 1 ? parseFloat(stdDev(numsAfter).toFixed(4)) : undefined;
 
@@ -1062,14 +1221,20 @@ export function cleanDataset(
     });
   }
 
-  // Count cell modifications compared against original rows (up to overlapping row count)
+  // Count exact cell modifications aligned by original row index (survives dedupe/row drops accurately)
   let cellsModified = 0;
-  const compareLen = Math.min(rawRows.length, rows.length);
-  for (let i = 0; i < compareLen; i++) {
+  const reverseColMap: Record<string, string> = {};
+  Object.entries(colNameMap).forEach(([orig, mapped]) => {
+    reverseColMap[mapped] = orig;
+  });
+  for (let i = 0; i < rows.length; i++) {
+    const origIdx = rowOrigin[i];
+    const origRow = rawRows[origIdx];
+    if (!origRow) continue;
     for (const c of cols) {
-      const origKey = Object.keys(colNameMap).find(k => colNameMap[k] === c) || c;
-      if (rawRows[i] && origKey in rawRows[i]) {
-        const oldVal = rawRows[i][origKey];
+      const origKey = reverseColMap[c] || c;
+      if (origKey in origRow) {
+        const oldVal = origRow[origKey];
         const newVal = rows[i][c];
         if (String(oldVal ?? "") !== String(newVal ?? "")) {
           cellsModified++;
@@ -1078,31 +1243,12 @@ export function cleanDataset(
     }
   }
 
-  // Quality scores and gain factoring in nulls, duplicates, and outliers
-  const qualityScoreBefore = Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(
-        100 -
-          (initialNullCount / (initialRowCount * initialColCount || 1)) * 55 -
-          (duplicateRowsRemoved / initialRowCount) * 25 -
-          (initialOutlierCount / (initialRowCount * initialColCount || 1)) * 20
-      )
-    )
-  );
-  const qualityScoreAfter = Math.max(
-    0,
-    Math.min(
-      100,
-      Math.round(
-        100 -
-          (finalNullCount / (rows.length * cols.length || 1)) * 55 -
-          (finalOutlierCount / (rows.length * cols.length || 1)) * 10
-      )
-    )
-  );
-  const qualityScoreGain = Math.max(0, qualityScoreAfter - qualityScoreBefore);
+  // Unify qualityScoreBefore / qualityScoreAfter with profileDataset's exact Data Quality formula
+  const beforeProfile = profileDataset(rawRows, "before", { fileSize: 0 });
+  const afterProfile = rows.length > 0 ? profileDataset(rows, "after", { fileSize: 0 }) : null;
+  const qualityScoreBefore = beforeProfile.scores.dataQualityScore;
+  const qualityScoreAfter = afterProfile ? afterProfile.scores.dataQualityScore : 0;
+  const qualityScoreGain = qualityScoreAfter - qualityScoreBefore;
 
   const detectedIssues = detectCleaningIssues(rawRows);
 

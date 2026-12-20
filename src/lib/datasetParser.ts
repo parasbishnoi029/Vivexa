@@ -118,24 +118,24 @@ function decodeTextBuffer(buffer: ArrayBuffer): { text: string; encoding: string
   // Check UTF-16 LE BOM (FF FE) or BE BOM (FE FF)
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
     return {
-      text: new TextDecoder("utf-16le").decode(buffer),
+      text: new TextDecoder("utf-16le").decode(buffer).replace(/^\uFEFF/, ""),
       encoding: "UTF-16LE"
     };
   }
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
     return {
-      text: new TextDecoder("utf-16be").decode(buffer),
+      text: new TextDecoder("utf-16be").decode(buffer).replace(/^\uFEFF/, ""),
       encoding: "UTF-16BE"
     };
   }
 
   // Default to UTF-8
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/^\uFEFF/, "");
     return { text, encoding: "UTF-8" };
   } catch (e) {
     // Fallback to ISO-8859-1
-    const text = new TextDecoder("iso-8859-1").decode(buffer);
+    const text = new TextDecoder("iso-8859-1").decode(buffer).replace(/^\uFEFF/, "");
     return { text, encoding: "ISO-8859-1" };
   }
 }
@@ -309,28 +309,29 @@ function parseJsonContent(text: string, fileName: string, fileType: string): Par
     throw new Error(`JSON file '${fileName}' does not contain a non-empty array of objects.`);
   }
 
-  // Aggregate columns
-  const keySet = new Set<string>();
+  // Aggregate columns while keeping raw object keys so trimmed/deduped headers never drop values
+  const rawKeySet = new Set<string>();
   parsed.forEach(item => {
-    if (item && typeof item === "object") {
-      Object.keys(item).forEach(k => keySet.add(k));
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      Object.keys(item).forEach(k => rawKeySet.add(k));
     }
   });
 
-  const columns = makeUniqueColumns(Array.from(keySet));
+  const rawKeys = Array.from(rawKeySet);
+  const columns = makeUniqueColumns(rawKeys);
   const rows: Record<string, any>[] = [];
 
   for (const item of parsed) {
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const rowObj: Record<string, any> = {};
-    columns.forEach(col => {
-      let val = item[col];
+    rawKeys.forEach((rawKey, idx) => {
+      let val = item[rawKey];
       if (val !== null && typeof val === "object") {
         val = JSON.stringify(val);
       }
       val = cleanParsedValue(val);
 
-      rowObj[col] = val;
+      rowObj[columns[idx]] = val;
     });
     rows.push(rowObj);
   }
@@ -346,18 +347,31 @@ function parseJsonContent(text: string, fileName: string, fileType: string): Par
  * Parse Parquet buffer (or binary data fallback)
  */
 async function parseParquetBuffer(buffer: ArrayBuffer, fileName: string): Promise<ParsedDatasetResult> {
-  // If text or JSON/CSV content encoded inside parquet buffer, or fallback
+  const bytes = new Uint8Array(buffer);
+  const isBinaryParquet =
+    bytes.length >= 4 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x41 &&
+    bytes[2] === 0x52 &&
+    bytes[3] === 0x31;
+  if (isBinaryParquet) {
+    throw new Error(
+      `Binary Parquet file '${fileName}' cannot be parsed directly in the preview parser. Upload it directly to store it or convert to CSV/JSON for browser preview.`
+    );
+  }
+
+  // If text or JSON/CSV content encoded inside mislabelled parquet buffer
   const { text, encoding } = decodeTextBuffer(buffer);
-  if (text && text.trim().startsWith("[")) {
+  if (text && (text.trim().startsWith("[") || text.trim().startsWith("{"))) {
     return parseJsonContent(text, fileName, "parquet");
   }
-  if (text && text.includes(",")) {
+  if (text && (text.includes(",") || text.includes("\t"))) {
     return parseCsvContent(text, fileName, encoding);
   }
   // Try Excel fallback in case extension is mislabelled
   try {
     return await parseExcelBuffer(buffer, fileName, "parquet");
-  } catch (err) {
+  } catch {
     throw new Error(`Parquet parser requires valid columnar binary stream or structured tabular buffer for '${fileName}'.`);
   }
 }
@@ -566,6 +580,9 @@ export async function parseDatasetFile(
 
   if (!arrayBuffer && !fileText) {
     throw new Error(`Unable to read file input for '${fileName}'.`);
+  }
+  if ((arrayBuffer && arrayBuffer.byteLength === 0) || (fileText !== null && fileText.trim().length === 0)) {
+    throw new Error(`The file '${fileName}' is empty (0 bytes).`);
   }
 
   // 1. Excel parsing (.xlsx, .xls, .ods)

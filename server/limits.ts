@@ -4,6 +4,7 @@ import { ServerStateStore } from "./services/ServerStateStore";
 import { distributedRateLimiter } from "./services/distributedRateLimiter";
 import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
 import { logger } from "./utils/logger";
+import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
 
 const supabase = createConfiguredSupabaseClient({ preferServiceRole: true });
 
@@ -362,6 +363,19 @@ export async function checkDatasetUploadLimit(
   }
 
   try {
+    if (shouldUsePurePostgresMode(user.id)) {
+      const existingDatasets = await PurePostgresStore.listDatasets(user.id);
+      const count = existingDatasets.length;
+      if (count >= limits.maxDatasets) {
+        return {
+          allowed: false,
+          code: "DATASET_LIMIT_EXCEEDED",
+          error: `Dataset allocation reached: You already have ${count}/${limits.maxDatasets} datasets on your ${limits.name} plan. Delete existing datasets or upgrade for more capacity.`,
+        };
+      }
+      return { allowed: true };
+    }
+
     const { count, error } = await supabase
       .from("datasets")
       .select("id", { count: "exact", head: true })
@@ -371,7 +385,7 @@ export async function checkDatasetUploadLimit(
       return {
         allowed: false,
         code: "DATASET_LIMIT_EXCEEDED",
-        error: `Dataset allocation reached: You already have ${count}/${limits.maxDatasets} datasets on your ${limits.name} plan. Delete existing datasets or upgrade to Pro for up to 50 datasets.`,
+        error: `Dataset allocation reached: You already have ${count}/${limits.maxDatasets} datasets on your ${limits.name} plan. Delete existing datasets or upgrade for more capacity.`,
       };
     }
   } catch (err) {

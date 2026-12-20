@@ -11,7 +11,7 @@ import {
   ComposedChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine, Cell
 } from "recharts";
-import { DatasetProfile, ColumnProfile } from "@/lib/dataEngine";
+import { DatasetProfile, parseNumericCell } from "@/lib/dataEngine";
 import { AnalysisValidator, DataEntryErrorCheckResult } from "@/lib/analysisValidator";
 import { toast } from "sonner";
 
@@ -30,8 +30,11 @@ export interface DetailedZScoreAnomaly {
   numericValue: number;
   zScore: number;
   absZScore: number;
+  modifiedZScore: number;
   mean: number;
   stdDev: number;
+  median: number;
+  mad: number;
   deviationFromMean: number;
   percentDeviation: number;
   isExtreme: boolean;
@@ -39,6 +42,7 @@ export interface DetailedZScoreAnomaly {
   lowerBound: number;
   upperBound: number;
   violationType: 'HIGH_OUTLIER' | 'LOW_OUTLIER';
+  flaggedBy: 'Z & MAD' | 'Parametric Z' | 'Robust MAD';
   justification: string;
 }
 
@@ -52,6 +56,7 @@ export default function StatisticalDiagnosticsView({
   // State
   const [selectedCol, setSelectedCol] = useState<string>("ALL");
   const [zThreshold, setZThreshold] = useState<number>(3.0);
+  const [detectionMethod, setDetectionMethod] = useState<'combined' | 'zscore' | 'mad'>('combined');
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [severityFilter, setSeverityFilter] = useState<'ALL' | 'EXTREME' | 'MODERATE'>('ALL');
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -77,7 +82,7 @@ export default function StatisticalDiagnosticsView({
     return AnalysisValidator.checkDataEntryErrorsAndOutliers(profile, rows, zThreshold);
   }, [profile, rows, zThreshold]);
 
-  // Compute Z-Score anomalies for each numerical column
+  // Compute both Parametric Z-Score and Robust MAD Modified Z-Score anomalies
   const allAnomalies: DetailedZScoreAnomaly[] = useMemo(() => {
     if (!profile || !rows || rows.length === 0 || numericCols.length === 0) return [];
 
@@ -88,56 +93,95 @@ export default function StatisticalDiagnosticsView({
       if (!colProfile || !colProfile.numericStats) continue;
 
       const { mean, std } = colProfile.numericStats;
-      if (std === 0 || isNaN(std)) continue;
+      if (!Number.isFinite(std) || std === 0) continue;
+
+      // Gather strictly parsed numeric cells to compute exact Median & MAD
+      const parsedEntries: Array<{ idx: number; rawVal: any; numVal: number }> = [];
+      rows.forEach((row, idx) => {
+        const rawVal = row[colName];
+        const numVal = parseNumericCell(rawVal);
+        if (numVal !== null) {
+          parsedEntries.push({ idx, rawVal, numVal });
+        }
+      });
+      if (parsedEntries.length < 3) continue;
+
+      const sortedVals = parsedEntries.map((e) => e.numVal).sort((a, b) => a - b);
+      const mid = Math.floor(sortedVals.length / 2);
+      const colMedian =
+        sortedVals.length % 2 !== 0
+          ? sortedVals[mid]
+          : (sortedVals[mid - 1] + sortedVals[mid]) / 2;
+      const absDevs = sortedVals.map((v) => Math.abs(v - colMedian)).sort((a, b) => a - b);
+      const madMid = Math.floor(absDevs.length / 2);
+      const colMAD =
+        absDevs.length % 2 !== 0
+          ? absDevs[madMid]
+          : (absDevs[madMid - 1] + absDevs[madMid]) / 2;
 
       const lowerBound = mean - zThreshold * std;
       const upperBound = mean + zThreshold * std;
 
-      rows.forEach((row, idx) => {
-        const rawVal = row[colName];
-        if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
-          const numVal = Number(String(rawVal).replace(/[\$,€,£,₹,¥\s,]/g, ''));
-          if (!isNaN(numVal)) {
-            const z = (numVal - mean) / std;
-            const absZ = Math.abs(z);
+      for (const { idx, rawVal, numVal } of parsedEntries) {
+        const z = (numVal - mean) / std;
+        const absZ = Math.abs(z);
+        const modZ = colMAD > 0 ? (0.6745 * (numVal - colMedian)) / colMAD : z;
+        const absModZ = Math.abs(modZ);
 
-            if (absZ >= zThreshold) {
-              const isExtreme = absZ >= 3.5;
-              const deviation = numVal - mean;
-              const pctDev = (deviation / (Math.abs(mean) || 1)) * 100;
-              const isHigh = numVal > upperBound;
+        const hitZ = absZ >= zThreshold;
+        const hitMad = absModZ >= zThreshold;
+        const isFlagged =
+          detectionMethod === 'zscore' ? hitZ :
+          detectionMethod === 'mad' ? hitMad :
+          hitZ || hitMad;
 
-              const justification = isHigh
-                ? `Value (${numVal.toLocaleString()}) is +${z.toFixed(4)} SDs above mean (${mean.toFixed(4)}). Exceeds upper limit (${upperBound.toFixed(4)}).`
-                : `Value (${numVal.toLocaleString()}) is ${z.toFixed(4)} SDs below mean (${mean.toFixed(4)}). Drops below lower limit (${lowerBound.toFixed(4)}).`;
+        if (!isFlagged) continue;
 
-              anomaliesList.push({
-                rowIndex: idx + 1,
-                columnName: colName,
-                rawValue: rawVal,
-                numericValue: numVal,
-                zScore: parseFloat(z.toFixed(4)),
-                absZScore: parseFloat(absZ.toFixed(4)),
-                mean: parseFloat(mean.toFixed(4)),
-                stdDev: parseFloat(std.toFixed(4)),
-                deviationFromMean: parseFloat(deviation.toFixed(4)),
-                percentDeviation: parseFloat(pctDev.toFixed(4)),
-                isExtreme,
-                thresholdUsed: zThreshold,
-                lowerBound: parseFloat(lowerBound.toFixed(4)),
-                upperBound: parseFloat(upperBound.toFixed(4)),
-                violationType: isHigh ? 'HIGH_OUTLIER' : 'LOW_OUTLIER',
-                justification
-              });
-            }
-          }
-        }
-      });
+        const effectiveScore =
+          detectionMethod === 'zscore' ? absZ :
+          detectionMethod === 'mad' ? absModZ :
+          Math.max(absZ, absModZ);
+        const isExtreme = effectiveScore >= 3.5;
+        const deviation = numVal - mean;
+        const pctDev = Math.abs(mean) > 1e-9 ? (deviation / Math.abs(mean)) * 100 : 0;
+        const isHigh = numVal >= (detectionMethod === 'mad' ? colMedian : mean);
+        const flaggedBy: DetailedZScoreAnomaly['flaggedBy'] =
+          hitZ && hitMad ? 'Z & MAD' : hitZ ? 'Parametric Z' : 'Robust MAD';
+
+        const justification =
+          flaggedBy === 'Robust MAD'
+            ? `Value (${numVal.toLocaleString()}) has Modified Z = ${modZ >= 0 ? '+' : ''}${modZ.toFixed(2)} (median ${colMedian.toFixed(2)}, MAD ${colMAD.toFixed(2)}), exceeding ±${zThreshold.toFixed(1)} even when parametric mean/SD are skewed.`
+            : isHigh
+            ? `Value (${numVal.toLocaleString()}) is +${z.toFixed(2)} SDs above mean (${mean.toFixed(2)}). Exceeds upper limit (${upperBound.toFixed(2)}).`
+            : `Value (${numVal.toLocaleString()}) is ${z.toFixed(2)} SDs below mean (${mean.toFixed(2)}). Drops below lower limit (${lowerBound.toFixed(2)}).`;
+
+        anomaliesList.push({
+          rowIndex: idx + 1,
+          columnName: colName,
+          rawValue: rawVal,
+          numericValue: numVal,
+          zScore: parseFloat(z.toFixed(4)),
+          absZScore: parseFloat(effectiveScore.toFixed(4)),
+          modifiedZScore: parseFloat(modZ.toFixed(4)),
+          mean: parseFloat(mean.toFixed(4)),
+          stdDev: parseFloat(std.toFixed(4)),
+          median: parseFloat(colMedian.toFixed(4)),
+          mad: parseFloat(colMAD.toFixed(4)),
+          deviationFromMean: parseFloat(deviation.toFixed(4)),
+          percentDeviation: parseFloat(pctDev.toFixed(2)),
+          isExtreme,
+          thresholdUsed: zThreshold,
+          lowerBound: parseFloat(lowerBound.toFixed(4)),
+          upperBound: parseFloat(upperBound.toFixed(4)),
+          violationType: isHigh ? 'HIGH_OUTLIER' : 'LOW_OUTLIER',
+          flaggedBy,
+          justification
+        });
+      }
     }
 
-    // Sort anomalies by highest absolute Z-score
     return anomaliesList.sort((a, b) => b.absZScore - a.absZScore);
-  }, [profile, rows, numericCols, zThreshold]);
+  }, [profile, rows, numericCols, zThreshold, detectionMethod]);
 
   // Filtered anomalies
   const filteredAnomalies = useMemo(() => {
@@ -174,7 +218,7 @@ export default function StatisticalDiagnosticsView({
     return filteredAnomalies.slice(start, start + pageSize);
   }, [filteredAnomalies, currentPage, pageSize]);
 
-  // Chart Data for Active Chart Column
+  // Chart Data for Active Chart Column (preserves ALL flagged outliers + evenly sampled normal points)
   const chartData = useMemo(() => {
     if (!rows || rows.length === 0 || !activeChartCol || !profile) return [];
 
@@ -182,33 +226,36 @@ export default function StatisticalDiagnosticsView({
     if (!colProfile || !colProfile.numericStats) return [];
 
     const { mean, std } = colProfile.numericStats;
-    if (std === 0 || isNaN(std)) return [];
+    if (!Number.isFinite(std) || std === 0) return [];
 
-    // Take a sample of up to 200 rows evenly distributed across dataset
+    const flaggedRowSet = new Set(
+      allAnomalies.filter((a) => a.columnName === activeChartCol).map((a) => a.rowIndex)
+    );
     const step = Math.max(1, Math.floor(rows.length / 200));
     const sample: any[] = [];
 
-    for (let i = 0; i < rows.length; i += step) {
+    for (let i = 0; i < rows.length; i++) {
+      const rowIdx = i + 1;
+      const isFlagged = flaggedRowSet.has(rowIdx);
+      if (!isFlagged && i % step !== 0) continue;
+
       const rawVal = rows[i][activeChartCol];
-      if (rawVal !== null && rawVal !== undefined && rawVal !== '') {
-        const numVal = Number(String(rawVal).replace(/[\$,€,£,₹,¥\s,]/g, ''));
-        if (!isNaN(numVal)) {
-          const z = (numVal - mean) / std;
-          const isOutlier = Math.abs(z) >= zThreshold;
-          sample.push({
-            rowIdx: i + 1,
-            value: numVal,
-            zScore: parseFloat(z.toFixed(4)),
-            isOutlier,
-            isExtreme: Math.abs(z) >= 3.5,
-            rawValue: rawVal
-          });
-        }
-      }
+      const numVal = parseNumericCell(rawVal);
+      if (numVal === null) continue;
+
+      const z = (numVal - mean) / std;
+      sample.push({
+        rowIdx,
+        value: numVal,
+        zScore: parseFloat(z.toFixed(4)),
+        isOutlier: isFlagged,
+        isExtreme: isFlagged && Math.abs(z) >= 3.5,
+        rawValue: rawVal
+      });
     }
 
     return sample;
-  }, [rows, activeChartCol, profile, zThreshold]);
+  }, [rows, activeChartCol, profile, allAnomalies]);
 
   // Chart Active Column Stats
   const activeColStats = useMemo(() => {
@@ -330,29 +377,35 @@ export default function StatisticalDiagnosticsView({
 
           <div className="p-3 rounded-xl bg-[#111114] border border-zinc-800 space-y-1">
             <span className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">Flagged Outliers</span>
-            <div className="text-lg font-bold font-mono text-amber-400 flex items-center justify-between">
-              <span>{allAnomalies.length} rows</span>
+            <div className="text-lg font-bold font-mono text-amber-400 flex items-center justify-between tabular-nums">
+              <span>{allAnomalies.length} obs</span>
               <AlertTriangle className="h-4 w-4 text-amber-400" />
             </div>
-            <p className="text-[10px] text-zinc-400">At |Z| ≥ {zThreshold} SDs threshold</p>
+            <p className="text-[10px] text-zinc-400">
+              {detectionMethod === 'combined' ? 'Parametric Z or MAD' : detectionMethod === 'mad' ? 'Robust MAD Z' : 'Parametric Z'} ≥ {zThreshold.toFixed(1)}
+            </p>
           </div>
 
           <div className="p-3 rounded-xl bg-[#111114] border border-zinc-800 space-y-1">
             <span className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">Extreme Anomalies</span>
-            <div className="text-lg font-bold font-mono text-rose-400 flex items-center justify-between">
-              <span>{allAnomalies.filter(a => a.isExtreme).length} rows</span>
+            <div className="text-lg font-bold font-mono text-rose-400 flex items-center justify-between tabular-nums">
+              <span>{allAnomalies.filter(a => a.isExtreme).length} obs</span>
               <XCircle className="h-4 w-4 text-rose-400" />
             </div>
-            <p className="text-[10px] text-zinc-400">At |Z| ≥ 3.5 SDs threshold</p>
+            <p className="text-[10px] text-zinc-400">At effective |Z| ≥ 3.5</p>
           </div>
 
           <div className="p-3 rounded-xl bg-[#111114] border border-zinc-800 space-y-1">
             <span className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">Data Entry Confidence</span>
-            <div className="text-lg font-bold font-mono text-zinc-200 flex items-center justify-between">
-              <span className="capitalize">{dataEntryCheck?.confidenceStatus || 'High'}</span>
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <div className={`text-lg font-bold font-mono flex items-center justify-between tabular-nums ${
+              !dataEntryCheck ? 'text-zinc-400' :
+              dataEntryCheck.confidenceScore >= 85 ? 'text-emerald-400' :
+              dataEntryCheck.confidenceScore >= 65 ? 'text-amber-400' : 'text-rose-400'
+            }`}>
+              <span className="capitalize">{dataEntryCheck ? `${dataEntryCheck.confidenceScore}/100` : '—'}</span>
+              <ShieldCheck className="h-4 w-4 opacity-80" />
             </div>
-            <p className="text-[10px] text-zinc-400">Confidence score: {dataEntryCheck?.confidenceScore ?? 95}%</p>
+            <p className="text-[10px] text-zinc-400 capitalize">{dataEntryCheck?.confidenceStatus || 'Evaluating...'}</p>
           </div>
         </div>
 
@@ -386,20 +439,42 @@ export default function StatisticalDiagnosticsView({
             </div>
           </div>
 
-          <div className="flex items-center gap-4 bg-[#09090b]/80 p-3 rounded-xl border border-zinc-800">
-            <span className="text-xs font-mono text-zinc-400 shrink-0">Fine-tune Cutoff:</span>
-            <input
-              type="range"
-              min="1.5"
-              max="5.0"
-              step="0.1"
-              value={zThreshold}
-              onChange={(e) => { setZThreshold(parseFloat(e.target.value)); setCurrentPage(1); }}
-              className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-            />
-            <span className="text-xs font-mono font-bold text-zinc-200 shrink-0 w-12 text-right">
-              ±{zThreshold.toFixed(1)} σ
-            </span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 bg-[#09090b]/80 p-3 rounded-xl border border-zinc-800">
+            <div className="flex items-center gap-3 flex-1">
+              <span className="text-xs font-mono text-zinc-400 shrink-0">Fine-tune Cutoff:</span>
+              <input
+                type="range"
+                min="1.5"
+                max="5.0"
+                step="0.1"
+                value={zThreshold}
+                onChange={(e) => { setZThreshold(parseFloat(e.target.value)); setCurrentPage(1); }}
+                className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+              />
+              <span className="text-xs font-mono font-bold text-zinc-200 shrink-0 w-12 text-right tabular-nums">
+                ±{zThreshold.toFixed(1)} σ
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
+              <span className="text-zinc-500">Method:</span>
+              {([
+                { id: 'combined', label: 'Z + MAD' },
+                { id: 'zscore', label: 'Parametric Z' },
+                { id: 'mad', label: 'Robust MAD' },
+              ] as const).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => { setDetectionMethod(m.id); setCurrentPage(1); }}
+                  className={`px-2 py-1 rounded-md font-medium border transition-colors ${
+                    detectionMethod === m.id
+                      ? 'bg-zinc-100 text-zinc-950 border-zinc-200'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </Card>
@@ -676,14 +751,19 @@ export default function StatisticalDiagnosticsView({
                           {item.numericValue.toLocaleString()}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${
-                            item.isExtreme
-                              ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                              : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                          }`}>
-                            {item.zScore > 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-                            Z = {item.zScore > 0 ? `+${item.zScore}` : item.zScore}
-                          </span>
+                          <div className="flex flex-col gap-1">
+                            <span className={`inline-flex items-center gap-1 w-fit px-2.5 py-0.5 rounded-lg text-xs font-bold border ${
+                              item.isExtreme
+                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                            }`}>
+                              {item.zScore > 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+                              Z = {item.zScore > 0 ? `+${item.zScore}` : item.zScore}
+                            </span>
+                            <span className="text-[10px] text-zinc-400 font-mono">
+                              MAD {item.modifiedZScore > 0 ? `+${item.modifiedZScore}` : item.modifiedZScore} · {item.flaggedBy}
+                            </span>
+                          </div>
                         </td>
                         <td className="px-4 py-2.5 text-zinc-300">
                           <span className={item.deviationFromMean > 0 ? 'text-rose-400' : 'text-cyan-400'}>

@@ -11,6 +11,7 @@ import { AdaptiveQueryRouter, QueryCostForecast } from "@/lib/adaptiveQueryRoute
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import Papa from "papaparse";
 
 interface WedgeOnboardingModalProps {
   isOpen: boolean;
@@ -61,25 +62,28 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
       // 1. Instant Ingest into DuckDB WASM / Edge Engine
       const tableInfo = await duckdbEngine.registerTableFromCsv(cleanName, content);
       
-      // 2. Sample parse for UI immediate display
-      const lines = content.trim().split("\n");
-      const headers = lines[0].split(",").map(h => h.trim().replace(/^["']|["']$/g, ""));
-      const rows: Record<string, any>[] = [];
-      for (let i = 1; i < Math.min(6, lines.length); i++) {
-        if (!lines[i].trim()) continue;
-        const vals = lines[i].split(",");
-        const row: Record<string, any> = {};
-        headers.forEach((h, idx) => {
-          row[h] = vals[idx]?.trim().replace(/^["']|["']$/g, "") || "";
-        });
-        rows.push(row);
+      // 2. Sample parse for UI immediate display using PapaParse (handles quoted commas/newlines)
+      const parsedPreview = Papa.parse<Record<string, any>>(content, {
+        header: true,
+        skipEmptyLines: "greedy",
+      });
+      const headers =
+        parsedPreview.meta?.fields && parsedPreview.meta.fields.length > 0
+          ? parsedPreview.meta.fields
+          : parsedPreview.data?.[0]
+            ? Object.keys(parsedPreview.data[0])
+            : [];
+      if (headers.length === 0) {
+        throw new Error("Could not detect column headers in the uploaded file.");
       }
+      const totalRows = Math.max(0, parsedPreview.data?.length || 0);
+      const rows = (parsedPreview.data || []).slice(0, 5);
 
       // 3. Compute instant Query Cost Forecast
       const forecast = AdaptiveQueryRouter.forecastCost(`SELECT * FROM ${cleanName} LIMIT 100`, {
         name: cleanName,
         sizeBytes: content.length,
-        rowCount: Math.max(1, lines.length - 1)
+        rowCount: Math.max(1, totalRows)
       });
 
       // 4. Update Workspace Global Active Dataset
@@ -87,7 +91,7 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
         id: `wedge_${Date.now()}`,
         name: cleanName,
         sourceType: "InMemory",
-        rowCount: Math.max(1, lines.length - 1),
+        rowCount: totalRows,
         columnCount: headers.length,
         columns: headers.map(h => ({ name: h, type: "VARCHAR" })),
         csvContent: content
@@ -95,7 +99,7 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
 
       setLoadedData({
         tableName: cleanName,
-        rowCount: Math.max(1, lines.length - 1),
+        rowCount: totalRows,
         columnCount: headers.length,
         columns: headers,
         sampleRows: rows,
@@ -103,13 +107,37 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
       });
 
       onDatasetLoaded?.(newDataset);
-      toast.success(`⚡ "${fileName}" ingested instantly into DuckDB WASM vectorized memory!`);
+      toast.success(`"${fileName}" ingested instantly into DuckDB WASM vectorized memory!`);
     } catch (err: any) {
-      console.error("Wedge ingestion error:", err);
       toast.error(`Failed to ingest file: ${err.message || "Unknown format"}`);
     } finally {
       setIsProcessing(false);
     }
+  };
+
+  const readSelectedFile = (file: File) => {
+    if (file.size <= 0) {
+      toast.error(`The file "${file.name}" is empty (0 bytes).`);
+      return;
+    }
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (ext === "parquet") {
+      toast.error("Instant Wedge browser mode expects text CSV/TSV/JSON. Use 'Upload Dataset' to upload binary Parquet files.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => {
+      toast.error(`Failed to read "${file.name}". Please try again.`);
+    };
+    reader.onload = (event) => {
+      const content = event.target?.result as string;
+      if (!content || !content.trim()) {
+        toast.error(`The file "${file.name}" contains no readable text.`);
+        return;
+      }
+      processFileContent(file.name, content);
+    };
+    reader.readAsText(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -118,25 +146,14 @@ export const WedgeOnboardingModal: React.FC<WedgeOnboardingModalProps> = ({
 
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) processFileContent(file.name, content);
-    };
-    reader.readAsText(file);
+    readSelectedFile(file);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) processFileContent(file.name, content);
-    };
-    reader.readAsText(file);
+    readSelectedFile(file);
   };
 
   const handleLaunchNotebook = () => {
