@@ -44,6 +44,13 @@ import { userAccountRouter } from "./server/routes/userAccount";
 import { startConnectorScheduler } from "./server/services/connectorScheduler";
 import { rateLimiterMiddleware } from "./server/limits";
 import { shouldFailFastOnMissingSecrets } from "./server/utils/runtimeSecrets";
+import { logger } from "./server/utils/logger";
+import {
+  requestObservabilityMiddleware,
+  getObservabilitySnapshot,
+} from "./server/middleware/requestObservability";
+import { workspaceCollabRouter } from "./server/routes/workspaceCollab";
+import { isUserAdmin } from "./server/utils/rbac";
 
 export function assertProductionSecurityConfig(): void {
   if (process.env.NODE_ENV !== "production") return;
@@ -101,9 +108,30 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const httpServer = http.createServer(app);
 
+  app.use(requestObservabilityMiddleware);
+
+  const isProd = process.env.NODE_ENV === "production";
   app.use(
     helmet({
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: isProd
+            ? ["'self'", "'wasm-unsafe-eval'", "https://cdn.jsdelivr.net", "https://js.hcaptcha.com", "https://*.hcaptcha.com"]
+            : ["'self'", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'", "https://cdn.jsdelivr.net", "https://js.hcaptcha.com", "https://*.hcaptcha.com"],
+          styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+          fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+          imgSrc: ["'self'", "data:", "blob:", "https:"],
+          connectSrc: ["'self'", "https:", "wss:", "ws:", "http://localhost:*", "http://127.0.0.1:*"],
+          workerSrc: ["'self'", "blob:", "https://cdn.jsdelivr.net"],
+          childSrc: ["'self'", "blob:", "https://*.hcaptcha.com"],
+          frameSrc: ["'self'", "https://*.hcaptcha.com", "https://newassets.hcaptcha.com"],
+          frameAncestors: ["'self'", "https://*.google.com", "https://aistudio.google.com", "https://*.googleusercontent.com", "https://*.run.app"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+        },
+      },
       crossOriginEmbedderPolicy: false,
       crossOriginResourcePolicy: { policy: "cross-origin" },
     })
@@ -195,6 +223,14 @@ async function startServer() {
   apiRouter.use("/vulnerability", vulnerabilityRouter);
   apiRouter.use("/connectors", connectorsRouter);
   apiRouter.use("/pipeline", twoStepPipelineRouter);
+  apiRouter.use("/workspace-collab", workspaceCollabRouter);
+  apiRouter.get("/admin/observability/metrics", (req, res) => {
+    const user = (req as { user?: Record<string, unknown> }).user;
+    if (!isUserAdmin(user as any)) {
+      return res.status(403).json({ success: false, error: "Forbidden: Admin privileges required." });
+    }
+    return res.json({ success: true, data: getObservabilitySnapshot() });
+  });
 
   app.use("/api/v1", apiRouter);
 
@@ -262,13 +298,13 @@ async function startServer() {
   httpServer.headersTimeout = 66_000;
 
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Vivexa Enterprise Server running on http://0.0.0.0:${PORT}`);
+    logger.info({ port: PORT, host: "0.0.0.0", strictPostgresOnly: process.env.STRICT_POSTGRES_ONLY === "true" }, "vivexa_server_started");
   });
 }
 
 if (process.env.VIVEXA_SKIP_AUTO_START !== "true") {
   startServer().catch((err) => {
-    console.error("[Vivexa Fatal Boot Error]", err);
+    logger.fatal({ err: err?.message || err }, "vivexa_fatal_boot_error");
     process.exit(1);
   });
 }

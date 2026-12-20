@@ -1,4 +1,5 @@
 import { Pool, QueryResult, QueryResultRow } from "pg";
+import { logger } from "../utils/logger";
 
 let poolInstance: Pool | null = null;
 let schemaBootstrapped = false;
@@ -28,7 +29,7 @@ export function getPostgresPool(): Pool | null {
     });
 
     poolInstance.on("error", (err) => {
-      console.warn("[PostgresPool] Background client error:", err.message);
+      logger.warn({ err: err?.message }, "PostgresPool background client error");
     });
   }
   return poolInstance;
@@ -350,6 +351,26 @@ const UNIFIED_DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_vivexa_notebooks_ws ON vivexa_notebooks (workspace_id, updated_at DESC)`,
   `ALTER TABLE vivexa_forecasts ADD COLUMN IF NOT EXISTS workspace_id TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_vivexa_forecasts_ws ON vivexa_forecasts (workspace_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS vivexa_dashboard_widgets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    workspace_id TEXT,
+    title TEXT NOT NULL,
+    config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_dashboard_widgets_ws ON vivexa_dashboard_widgets (workspace_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_dashboard_widgets_user ON vivexa_dashboard_widgets (user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS vivexa_report_collab_state (
+    report_id TEXT NOT NULL,
+    workspace_scope TEXT NOT NULL,
+    executive_notes TEXT NOT NULL DEFAULT '',
+    action_statuses_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_by TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (report_id, workspace_scope)
+  )`,
 ];
 
 export async function ensureUnifiedSchema(): Promise<boolean> {
@@ -365,7 +386,7 @@ export async function ensureUnifiedSchema(): Promise<boolean> {
         schemaBootstrapped = true;
         return true;
       } catch (err: any) {
-        console.warn("[PostgresPool] Unified schema bootstrap skipped:", err?.message || err);
+        logger.warn({ err: err?.message || err }, "PostgresPool unified schema bootstrap skipped");
         schemaBootstrapPromise = null;
         return false;
       }

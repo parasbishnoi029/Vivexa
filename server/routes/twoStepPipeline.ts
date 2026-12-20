@@ -1,6 +1,7 @@
 import express from "express";
 import { TwoStepOrchestratorService, TwoStepTaskType } from "../services/TwoStepOrchestratorService";
 import { enforceAiQuotaMiddleware } from "../limits";
+import { logger } from "../utils/logger";
 
 export const twoStepPipelineRouter = express.Router();
 twoStepPipelineRouter.use(enforceAiQuotaMiddleware);
@@ -53,7 +54,7 @@ twoStepPipelineRouter.post("/two-step", async (req: express.Request, res: expres
       })
     );
   } catch (err: any) {
-    console.error("[TwoStepPipeline] /two-step error:", err);
+    logger.error({ err }, "TwoStepPipeline /two-step error");
     return res.status(500).json({
       success: false,
       data: null,
@@ -108,7 +109,7 @@ twoStepPipelineRouter.post("/forecast", async (req: express.Request, res: expres
       })
     );
   } catch (err: any) {
-    console.error("[TwoStepPipeline] /forecast error:", err);
+    logger.error({ err }, "TwoStepPipeline /forecast error");
     return res.status(500).json({
       success: false,
       data: null,
@@ -163,7 +164,7 @@ twoStepPipelineRouter.post("/predict", async (req: express.Request, res: express
       })
     );
   } catch (err: any) {
-    console.error("[TwoStepPipeline] /predict error:", err);
+    logger.error({ err }, "TwoStepPipeline /predict error");
     return res.status(500).json({
       success: false,
       data: null,

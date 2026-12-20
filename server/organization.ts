@@ -12,6 +12,7 @@ import {
 } from "./services/orgWorkspaceHelpers";
 import { createOrgInvitationsRouter } from "./routes/orgInvitationsRouter";
 import { createOrgMembersAndSettingsRouter } from "./routes/orgMembersAndSettingsRouter";
+import { logger } from "./utils/logger";
 
 export { getPublicAppBaseUrl, findInvitationAndWorkspace };
 
@@ -69,7 +70,7 @@ organizationRouter.use(async (req: express.Request, res: express.Response, next:
       return next();
     }
   } catch (err) {
-    console.warn("[OrganizationRouter] Auth verification warning:", err);
+    logger.warn({ err }, "OrganizationRouter auth verification warning");
   }
 
   return res
@@ -321,7 +322,7 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
       })
     );
   } catch (err: any) {
-    console.error("Organization data error:", err);
+    logger.error({ err }, "Organization data route error");
     return res.status(500).json(orgSuccessResponse(null, { error: err.message }));
   }
 });

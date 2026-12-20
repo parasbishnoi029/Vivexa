@@ -1,5 +1,4 @@
 import express from "express";
-import { createClient } from "@supabase/supabase-js";
 import fs from "fs";
 import path from "path";
 import { llmRouter, LLMProviderType } from "./services/llmRouter";
@@ -15,6 +14,8 @@ import {
   resolvePureWorkspaceAccess,
   verifyPureAssetAccess,
 } from "./services/orgAccessGuard";
+import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
 
 const Type = {
   OBJECT: "object",
@@ -27,15 +28,8 @@ const Type = {
 
 export const notebookRouter = express.Router();
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseKey || 'placeholder');
-
-const getAdminClient = () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  return createClient(url || 'https://placeholder.supabase.co', key || 'placeholder');
-};
+const supabase = createConfiguredSupabaseClient();
+const getAdminClient = () => createConfiguredSupabaseClient({ preferServiceRole: true });
 
 const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
@@ -442,7 +436,7 @@ notebookRouter.post('/copilot', enforceAiQuotaMiddleware, async (req, res) => {
       customApiKey: userSuppliedFreeKey,
     });
 
-    console.log(`[Notebook Copilot] Succeeded via ${resp.provider} (${resp.model}) for mode '${mode}'`);
+    logger.info({ provider: resp.provider, model: resp.model, mode }, "Notebook Copilot request succeeded");
     return { text: resp.text || "", usedModel: `${resp.provider}:${resp.model}` };
   }
 
@@ -502,7 +496,7 @@ Return JSON matching schema:`;
         text = genRes.text;
         usedModel = genRes.usedModel;
       } catch (genErr: any) {
-        console.warn(`[Notebook Copilot] Fix error AI generation failed: ${genErr.message}`);
+        logger.warn({ err: genErr?.message }, "Notebook Copilot fix-error AI generation failed");
       }
 
       let parsed: any = {};
@@ -681,7 +675,7 @@ Return JSON with schema:`;
     }));
 
   } catch (err: any) {
-    console.error("Notebook Copilot Error:", err);
+    logger.error({ err }, "Notebook Copilot route error");
     return res.status(500).json(errorResponse(
       err.message || 'Notebook Copilot encountered an unexpected model error.'
     ));

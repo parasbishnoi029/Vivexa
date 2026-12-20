@@ -10,6 +10,7 @@ import {
   orgSuccessResponse,
   resolveUserWorkspace
 } from "../services/orgWorkspaceHelpers";
+import { logger } from "../utils/logger";
 
 export function createOrgInvitationsRouter(): express.Router {
   const router = express.Router();
@@ -54,7 +55,7 @@ export function createOrgInvitationsRouter(): express.Router {
         })
       );
     } catch (err: any) {
-      console.error("[InviteService:Validate] Error validating invitation token:", err);
+      logger.error({ err }, "Error validating invitation token");
       return res.status(500).json(orgSuccessResponse(null, { error: err.message }));
     }
   });
@@ -95,7 +96,7 @@ export function createOrgInvitationsRouter(): express.Router {
         workspace = resolved.workspace;
         isAuthorized = resolved.isAuthorized;
       } catch (resolveErr: any) {
-        console.error(`[InviteService:ResolutionError] Failed resolving workspace context:`, resolveErr);
+        logger.error({ err: resolveErr }, "Failed resolving invitation workspace context");
         return res.status(400).json(
           orgSuccessResponse(null, {
             error:
@@ -277,7 +278,7 @@ export function createOrgInvitationsRouter(): express.Router {
 
       return res.status(201).json(orgSuccessResponse(newInvite));
     } catch (err: any) {
-      console.error("[InviteService:FatalError] Unexpected exception in invite handler:", err);
+      logger.error({ err }, "Unexpected exception in invite handler");
       return res
         .status(500)
         .json(orgSuccessResponse(null, { error: err.message || "Internal server error while dispatching invitation." }));
@@ -670,7 +671,7 @@ export function createOrgInvitationsRouter(): express.Router {
         })
       );
     } catch (err: any) {
-      console.error("[InviteService:Accept] Unexpected error during invite acceptance:", err);
+      logger.error({ err }, "Unexpected error during invite acceptance");
       return res
         .status(500)
         .json(orgSuccessResponse(null, { error: err.message || "Internal server error accepting invitation" }));

@@ -3,6 +3,7 @@ import { backgroundWorkerQueue, BackgroundJob } from "./backgroundWorker";
 import { distributedRateLimiter } from "./distributedRateLimiter";
 import { PurePostgresStore } from "./purePostgresStore";
 import { executeScheduledBriefing, isBriefingDue } from "./scheduledBriefingService";
+import { logger } from "../utils/logger";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -191,7 +192,7 @@ export function startConnectorScheduler(intervalMs: number = 5 * 60 * 1000): voi
   ensureBriefingWorkerRegistered();
   schedulerInterval = setInterval(() => {
     runLockedSchedulerSweep().catch((err: any) => {
-      console.warn("[ConnectorScheduler] Locked sweep warning:", err?.message || err);
+      logger.warn({ err: err?.message || err }, "ConnectorScheduler locked sweep warning");
     });
   }, intervalMs);
   // Allow Node processes (tests, CLI) to exit cleanly without waiting for the timer

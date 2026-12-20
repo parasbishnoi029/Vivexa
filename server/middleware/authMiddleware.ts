@@ -1,25 +1,21 @@
 import express from "express";
 import crypto from "crypto";
-import { createClient } from "@supabase/supabase-js";
 import { verifyLocalSessionToken } from "../routes/localAuth";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { isUserAdmin } from "../utils/rbac";
+import {
+  createConfiguredSupabaseClient,
+  getSupabaseEnvKey,
+  getSupabaseEnvUrl,
+} from "../utils/supabaseClientFactory";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseAnonKey =
-  process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
-const safeSupabaseUrl = supabaseUrl || "https://placeholder.supabase.co";
+export const serverSupabase = createConfiguredSupabaseClient({ preferServiceRole: true });
 
-export const serverSupabase = createClient(safeSupabaseUrl, supabaseKey || "placeholder", {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
+const supabaseAnonKey = getSupabaseEnvKey(false);
+const supabaseAdminKey = getSupabaseEnvKey(true);
 export const serverSupabaseAuth =
-  supabaseAnonKey && supabaseAnonKey !== supabaseKey
-    ? createClient(safeSupabaseUrl, supabaseAnonKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      })
+  supabaseAnonKey && supabaseAnonKey !== supabaseAdminKey
+    ? createConfiguredSupabaseClient({ preferServiceRole: false })
     : serverSupabase;
 
 export const successResponse = (data: any, meta?: any) => ({
@@ -154,7 +150,7 @@ export const requireAdmin = async (req: express.Request, res: express.Response, 
     return next();
   }
 
-  if (supabaseUrl && supabaseKey) {
+  if (getSupabaseEnvUrl() && supabaseAdminKey) {
     try {
       const [{ data: profileByUserId }, { data: profileById }] = await Promise.all([
         serverSupabase.from("profiles").select("role").eq("user_id", user.id).maybeSingle(),

@@ -5,6 +5,7 @@ import { DataNormalizationPipelineService } from "../services/DataNormalizationP
 import { AdaptiveChunkingSummarizationService } from "../services/AdaptiveChunkingSummarizationService";
 import { DeterministicASTCompilerService, QueryASTNode } from "../services/DeterministicASTCompilerService";
 import { callGeminiWithFallback, formatProfileContext } from "../services/aiAnalystHelpers";
+import { logger } from "../utils/logger";
 
 const STANDARD_FALLBACK_MODELS = ["AUTO"];
 
@@ -47,7 +48,7 @@ MANDATE: Output ONLY valid JSON (no markdown fences) appropriate for "${capabili
       const resultJson = JSON.parse(cleanJson);
       return res.json(successResponse(resultJson));
     } catch (err: any) {
-      console.error("Capability Execution Endpoint Error:", err);
+      logger.error({ err }, "Capability execution endpoint error");
       return res.status(500).json(successResponse(null, { error: err.message }));
     }
   });

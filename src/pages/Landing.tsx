@@ -24,15 +24,15 @@ const CAPABILITIES = [
     index: "03",
     title: "Browser WASM Notebooks & Analytical SQL",
     description:
-      "Interactive notebooks run untrusted Python locally in browser WebAssembly (Pyodide) with host-subprocess execution disabled by default, or in ephemeral E2B Firecracker MicroVMs when configured. Read-only SQL runs on DuckDB (Docker) or SQLite 3.40.1 locally via Apache Arrow IPC.",
-    meta: "Pyodide WASM · E2B MicroVMs · DuckDB / SQLite · Apache Arrow IPC",
+      "Interactive notebooks run untrusted Python locally in browser WebAssembly (Pyodide) with host-subprocess execution disabled by default, or in ephemeral E2B Firecracker MicroVMs when configured. Read-only SQL runs via our In-Memory Arrow IPC Engine backed by DuckDB (Docker) or SQLite 3.40.1.",
+    meta: "Pyodide WASM · E2B MicroVMs · DuckDB / SQLite · In-Memory Arrow IPC",
   },
   {
     index: "04",
-    title: "Signed Audit Certificates & Workspace Controls",
+    title: "Ed25519 Signed Certificates & Organization RBAC",
     description:
-      "Export PDF, PowerPoint (.pptx), Excel (.xlsx), Markdown, and HTML reports. Authenticated workspace exports issue server-persisted HMAC-SHA256 Signed Audit Certificates, paired with AES-256-GCM connector encryption, Stripe self-serve billing, and SAML 2.0 / OIDC SSO routing.",
-    meta: "HMAC-SHA256 Certificates · AES-256-GCM Vault · Stripe · SAML 2.0 / OIDC",
+      "Export PDF, PowerPoint (.pptx), Excel (.xlsx), Markdown, and HTML memos. Workspace exports issue server-persisted Ed25519 asymmetric Signed Verification Certificates verifiable offline via public JWKS, paired with AES-256-GCM encryption, Organization RBAC, Stripe billing, and SAML 2.0 / OIDC SSO.",
+    meta: "Ed25519 + JWKS · AES-256-GCM Vault · Org RBAC · SAML 2.0 / OIDC",
   },
 ];
 
@@ -56,10 +56,10 @@ const VERIFIED_BENCHMARKS = [
       "AST-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
   },
   {
-    metric: "31 / 31",
+    metric: "33 / 33",
     label: "HTTP security & RBAC checks",
     detail:
-      "Automated test coverage for 401/403 RBAC, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM 2.0 Bearer auth, distributed locks, enterprise connector SSRF, and audit seals.",
+      "Automated test coverage for 401/403 RBAC, Organization isolation, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM 2.0 Bearer auth, distributed locks, enterprise connector SSRF, and Ed25519 certificate verification.",
   },
 ];
 
@@ -106,17 +106,17 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-6">
           <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-wide text-zinc-400 mb-5">
-              Auditable AI Analyst &middot; Python 3.11 Statistical Engine &middot; Signed Audit Certificates
+              Connect Data &middot; Verified Python &amp; SQL &middot; Ed25519-Signed Board Memo
             </p>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-[-0.035em] leading-[1.08] text-zinc-50 [text-wrap:balance]">
-              Auditable data analysis where every number links to exact code.
+              From warehouse to verified board memo in 2 minutes.
             </h1>
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
-              Upload spreadsheets or connect read-only databases. Vivexa runs Python statistics
-              before open-source LLMs draft a summary, links every metric to its formula, Python,
-              and SQL, and stamps workspace exports with verifiable SHA-256 audit certificates.
+              Connect Snowflake, Postgres, or CSVs. Vivexa runs deterministic Python statistics before
+              open-source LLMs draft a single sentence, links every number to exact code and SQL, and
+              stamps every export with an Ed25519 Signed Verification Certificate.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">

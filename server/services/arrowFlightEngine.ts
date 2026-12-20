@@ -12,6 +12,10 @@ import {
   StagedDatasetSnapshot,
   getObjectStoreStatus,
 } from "./parquetObjectStore";
+import { logger } from "../utils/logger";
+
+const MAX_IN_MEMORY_TABLES = 25;
+const PARQUET_OFFLOAD_THRESHOLD_ROWS = 25_000;
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
@@ -49,9 +53,9 @@ interface PendingSqlRequest {
 }
 
 /**
- * Relational & Columnar SQL Engine (Native DuckDB + Parquet in Docker / SQLite 3.40.1 local fallback + Apache Arrow IPC).
- * Enforces strict read-only SQL AST validation AND tenant-level table ownership isolation so one
- * organization cannot read, join, or inspect tables registered by another tenant.
+ * In-Memory Apache Arrow IPC & Relational SQL Engine (DuckDB + Parquet in Docker / SQLite 3.40.1 local worker).
+ * Note: This is an HTTP/IPC columnar query layer — not a standalone gRPC Arrow Flight server.
+ * Enforces strict read-only SQL AST validation, tenant table ownership isolation, and bounded heap eviction.
  */
 export class ArrowFlightEngineService {
   private tables: Map<string, Table> = new Map();
@@ -124,21 +128,29 @@ export class ArrowFlightEngineService {
   private async hydrateSessionTablesFromPostgres(): Promise<void> {
     if (!isPostgresConfigured()) return;
     try {
+      // Parquet-first query: fetch lightweight metadata + parquet_uri without pulling large rows_json blobs into Node heap
       const res = await pgQuery<{
         table_name: string;
         tenant_id: string;
-        rows_json: Record<string, any>[];
+        row_count?: number | null;
+        columns?: string[] | null;
         parquet_uri?: string | null;
         dataset_hash?: string | null;
       }>(
-        `SELECT table_name, tenant_id, rows_json, parquet_uri, dataset_hash FROM vivexa_session_tables ORDER BY updated_at DESC LIMIT 30`
+        `SELECT table_name, tenant_id, row_count, columns, parquet_uri, dataset_hash
+         FROM vivexa_session_tables
+         ORDER BY updated_at DESC
+         LIMIT 30`
       );
       if (!res?.rows) return;
       for (const row of res.rows) {
-        if (!row.table_name || this.rawTableCache.has(row.table_name)) continue;
-
-        let hydratedRows = Array.isArray(row.rows_json) ? row.rows_json : [];
+        if (!row.table_name || this.rawTableCache.has(row.table_name) || this.tableLakeMeta.has(row.table_name.toLowerCase().trim())) {
+          continue;
+        }
+        const cleanName = row.table_name.toLowerCase().trim();
+        let registeredParquet = false;
         let resolvedLocalParquetPath: string | null = null;
+        let hydratedRows: Record<string, any>[] = [];
 
         if (row.parquet_uri) {
           const hydrated = await hydrateParquetObjectToLocalLake(row.parquet_uri);
@@ -147,11 +159,13 @@ export class ArrowFlightEngineService {
               resolvedLocalParquetPath = hydrated.localPath;
               try {
                 await this.callSqlWorker("register_parquet", {
-                  tableName: row.table_name,
+                  tableName: cleanName,
                   parquetPath: hydrated.localPath,
                 });
-              } catch {
-                // Fall back to rows_json preview
+                registeredParquet = true;
+                this.tableOwners.set(cleanName, row.tenant_id || "default_tenant");
+              } catch (err: any) {
+                logger.warn({ tableName: cleanName, err: err?.message }, "Parquet registration failed during startup hydration; falling back to rows_json");
               }
             } else {
               const loaded = loadLocalStagedSnapshotRows(hydrated.localPath);
@@ -162,22 +176,35 @@ export class ArrowFlightEngineService {
           }
         }
 
+        // Only pull rows_json from Postgres if the table could not be registered from Parquet / staged snapshot
+        if (!registeredParquet && hydratedRows.length === 0) {
+          const fallbackRes = await pgQuery<{ rows_json: Record<string, any>[] }>(
+            `SELECT rows_json FROM vivexa_session_tables WHERE table_name = $1 AND tenant_id = $2 LIMIT 1`,
+            [row.table_name, row.tenant_id]
+          );
+          const fallbackRows = fallbackRes?.rows?.[0]?.rows_json;
+          if (Array.isArray(fallbackRows)) {
+            hydratedRows = fallbackRows;
+          }
+        }
+
         if (hydratedRows.length > 0) {
-          this.registerTable(row.table_name, hydratedRows, {
+          this.registerTable(cleanName, hydratedRows, {
             tenantId: row.tenant_id || "default_tenant",
             persistToDb: false,
           });
         }
         if (row.parquet_uri || row.dataset_hash) {
-          this.tableLakeMeta.set(row.table_name.toLowerCase().trim(), {
+          this.tableLakeMeta.set(cleanName, {
             parquetUri: resolvedLocalParquetPath ? `file://${resolvedLocalParquetPath}` : row.parquet_uri || undefined,
             datasetHash: row.dataset_hash || undefined,
-            rowCount: hydratedRows.length,
+            format: registeredParquet ? "parquet" : undefined,
+            rowCount: Number(row.row_count || hydratedRows.length || 0),
           });
         }
       }
-    } catch {
-      // Non-fatal if Postgres is not reachable
+    } catch (err: any) {
+      logger.warn({ err: err?.message }, "Arrow IPC startup hydration skipped");
     }
   }
 
@@ -188,17 +215,19 @@ export class ArrowFlightEngineService {
    */
   private async ensureTableHydratedFromLake(tableName: string, tenantId: string): Promise<void> {
     const cleanName = tableName.toLowerCase().trim();
-    if (!cleanName || this.rawTableCache.has(cleanName)) return;
+    if (!cleanName || this.rawTableCache.has(cleanName) || this.tableLakeMeta.get(cleanName)?.format === "parquet") {
+      return;
+    }
     if (!isPostgresConfigured()) return;
     try {
       const res = await pgQuery<{
         table_name: string;
         tenant_id: string;
-        rows_json: Record<string, any>[];
+        row_count?: number | null;
         parquet_uri?: string | null;
         dataset_hash?: string | null;
       }>(
-        `SELECT table_name, tenant_id, rows_json, parquet_uri, dataset_hash
+        `SELECT table_name, tenant_id, row_count, parquet_uri, dataset_hash
          FROM vivexa_session_tables
          WHERE table_name = $1 AND (tenant_id = $2 OR tenant_id = 'shared')
          ORDER BY updated_at DESC LIMIT 1`,
@@ -207,7 +236,8 @@ export class ArrowFlightEngineService {
       const row = res?.rows?.[0];
       if (!row) return;
 
-      let hydratedRows = Array.isArray(row.rows_json) ? row.rows_json : [];
+      let registeredParquet = false;
+      let hydratedRows: Record<string, any>[] = [];
       let localParquetUri = row.parquet_uri || undefined;
       if (row.parquet_uri) {
         const hydrated = await hydrateParquetObjectToLocalLake(row.parquet_uri);
@@ -219,14 +249,24 @@ export class ArrowFlightEngineService {
                 tableName: cleanName,
                 parquetPath: hydrated.localPath,
               });
-            } catch {
-              // fallback to rows_json
+              registeredParquet = true;
+              this.tableOwners.set(cleanName, row.tenant_id || tenantId);
+            } catch (err: any) {
+              logger.warn({ tableName: cleanName, err: err?.message }, "On-demand Parquet registration failed; falling back to rows_json");
             }
           } else {
             const loaded = loadLocalStagedSnapshotRows(hydrated.localPath);
             if (loaded && loaded.length > 0) hydratedRows = loaded;
           }
         }
+      }
+      if (!registeredParquet && hydratedRows.length === 0) {
+        const fallbackRes = await pgQuery<{ rows_json: Record<string, any>[] }>(
+          `SELECT rows_json FROM vivexa_session_tables WHERE table_name = $1 AND tenant_id = $2 LIMIT 1`,
+          [row.table_name, row.tenant_id]
+        );
+        const fallbackRows = fallbackRes?.rows?.[0]?.rows_json;
+        if (Array.isArray(fallbackRows)) hydratedRows = fallbackRows;
       }
       if (hydratedRows.length > 0) {
         this.registerTable(cleanName, hydratedRows, {
@@ -238,11 +278,12 @@ export class ArrowFlightEngineService {
         this.tableLakeMeta.set(cleanName, {
           parquetUri: localParquetUri,
           datasetHash: row.dataset_hash || undefined,
-          rowCount: hydratedRows.length,
+          format: registeredParquet ? "parquet" : undefined,
+          rowCount: Number(row.row_count || hydratedRows.length || 0),
         });
       }
-    } catch {
-      // Non-fatal
+    } catch (err: any) {
+      logger.warn({ tableName: cleanName, err: err?.message }, "On-demand lake hydration warning");
     }
   }
 
@@ -354,6 +395,27 @@ export class ArrowFlightEngineService {
     if (!rows || rows.length === 0) return;
     const cleanName = tableName.toLowerCase().trim();
     const tenantId = String(options.tenantId || rows[0]?.tenant_id || "default_tenant").trim();
+
+    if (rows.length >= PARQUET_OFFLOAD_THRESHOLD_ROWS && !this.tableLakeMeta.get(cleanName)?.parquetUri) {
+      logger.warn(
+        { tableName: cleanName, tenantId, rowCount: rows.length, threshold: PARQUET_OFFLOAD_THRESHOLD_ROWS },
+        "large_table_registered_in_memory_prefer_parquet_offload"
+      );
+    }
+
+    // Bounded LRU eviction for non-shared tenant tables to prevent unbounded Node heap growth
+    if (tenantId !== "shared" && !this.rawTableCache.has(cleanName) && this.rawTableCache.size >= MAX_IN_MEMORY_TABLES) {
+      for (const [candidate, owner] of this.tableOwners.entries()) {
+        if (owner !== "shared") {
+          this.rawTableCache.delete(candidate);
+          this.tables.delete(candidate);
+          this.tableOwners.delete(candidate);
+          logger.info({ evictedTable: candidate, reason: "lru_heap_cap" }, "arrow_ipc_table_evicted");
+          break;
+        }
+      }
+    }
+
     this.rawTableCache.set(cleanName, rows);
     this.tableOwners.set(cleanName, tenantId);
     try {
@@ -621,7 +683,7 @@ export class ArrowFlightEngineService {
       rows: execRes.rows,
       rowCount: execRes.rowCount,
       executionMs: `${executionMs}ms`,
-      engine: execRes.engine || "SQLite 3.40.1 Analytical SQL + Apache Arrow IPC",
+      engine: execRes.engine || "In-Memory Arrow IPC Engine (SQLite 3.40.1 Worker)",
       ipcBufferBase64: ipcBase64,
       rlsApplied: true,
       astValidated: true,

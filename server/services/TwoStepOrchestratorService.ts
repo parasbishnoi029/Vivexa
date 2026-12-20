@@ -1,4 +1,5 @@
 import { llmRouter } from "./llmRouter";
+import { logger } from "../utils/logger";
 import {
   PythonCalculationEngine,
   PythonDatasetSummaryResult,
@@ -243,6 +244,42 @@ export function reconcilePythonAndAi(
     driftDetails.push(`AI claimed zero error while Python measured ${step1.metrics.mape}% holdout MAPE.`);
   }
 
+  // Catch explicit F-statistic, regression slope, and gross margin contradictions vs Step 1 ground truth
+  if (typeof step1.metrics?.f_statistic === "number" && Number.isFinite(step1.metrics.f_statistic)) {
+    const fMatch = aiCombinedText.match(/\bF(?:\s*\([^)]+\))?\s*(?:=|is|of|statistic[:\s]+)\s*(-?\d[\d,]*(?:\.\d+)?)/i);
+    if (fMatch) {
+      const claimedF = Number(fMatch[1].replace(/,/g, ""));
+      const tol = Math.max(0.05, Math.abs(step1.metrics.f_statistic) * 0.015);
+      if (Number.isFinite(claimedF) && Math.abs(claimedF - step1.metrics.f_statistic) > tol) {
+        driftCount++;
+        driftDetails.push(`AI cited F=${claimedF} vs verified ${step1.metrics.f_statistic}.`);
+      }
+    }
+  }
+
+  if (typeof step1.metrics?.slope === "number" && Number.isFinite(step1.metrics.slope)) {
+    const slopeMatch = aiCombinedText.match(/\bslope\s*(?:=|is|of|as)\s*(-?\d[\d,]*(?:\.\d+)?)/i);
+    if (slopeMatch) {
+      const claimedSlope = Number(slopeMatch[1].replace(/,/g, ""));
+      const tol = Math.max(0.05, Math.abs(step1.metrics.slope) * 0.015);
+      if (Number.isFinite(claimedSlope) && Math.abs(claimedSlope - step1.metrics.slope) > tol) {
+        driftCount++;
+        driftDetails.push(`AI cited slope=${claimedSlope} vs verified ${step1.metrics.slope}.`);
+      }
+    }
+  }
+
+  if (typeof step1.metrics?.gross_margin_pct === "number" && Number.isFinite(step1.metrics.gross_margin_pct)) {
+    const marginMatch = aiCombinedText.match(/gross\s+margin[^0-9-]{0,30}(-?\d+(?:\.\d+)?)\s*%/i);
+    if (marginMatch) {
+      const claimedMargin = Number(marginMatch[1]);
+      if (Number.isFinite(claimedMargin) && Math.abs(claimedMargin - step1.metrics.gross_margin_pct) > 0.5) {
+        driftCount++;
+        driftDetails.push(`AI cited gross margin ${claimedMargin}% vs verified ${step1.metrics.gross_margin_pct}%.`);
+      }
+    }
+  }
+
   const groundingPassed = driftCount === 0 && (pythonNumbers.length === 0 || matchedFactCount >= 1);
   checks.push({
     check: "Step 2: AI Grounding & Drift Audit",
@@ -390,7 +427,7 @@ Return ONLY a valid JSON object matching this exact schema:
         final_result: reconcilePythonAndAi(params.step1, step2),
       };
     } catch (err: any) {
-      console.warn(`[TwoStepOrchestrator] Free Open-Source LLM synthesis failed:`, err?.message || err);
+      logger.warn({ err: err?.message || err }, "TwoStepOrchestrator LLM synthesis failed");
 
       const step2Failed: Step2AiOutput = {
         status: "error",

@@ -11,6 +11,7 @@ import {
   DECISION_INTELLIGENCE_SYSTEM_PROMPT,
   buildGroundedFallbackExecutiveReport,
 } from "../services/aiAnalystFallbacks";
+import { logger } from "../utils/logger";
 
 const STANDARD_FALLBACK_MODELS = ["AUTO"];
 const ENTERPRISE_FALLBACK_MODELS = ["AUTO"];
@@ -98,13 +99,13 @@ ${ENTERPRISE_SCHEMA_SPEC}`;
         const clean = response.text.replace(/```json/g, "").replace(/```/g, "").trim();
         jsonResult = normalizeEnterpriseIntelligence(JSON.parse(clean), profile, dsName);
       } catch (e: any) {
-        console.warn("Enterprise Intelligence LLM fallback:", e.message);
+        logger.warn({ err: e?.message }, "Enterprise intelligence LLM fallback engaged");
         jsonResult = buildGroundedFallbackEnterprise(profile, dsName);
       }
 
       return res.json(successResponse(jsonResult));
     } catch (err: any) {
-      console.error("Enterprise Intelligence Error:", err);
+      logger.error({ err }, "Enterprise intelligence error");
       return res.status(500).json(successResponse(null, { error: err.message }));
     }
   });
@@ -185,7 +186,7 @@ ${ANALYZE_SUMMARY_SCHEMA_SPEC}`;
         const cleanJson = (response.text || "{}").replace(/```json/g, "").replace(/```/g, "").trim();
         aiOutput = JSON.parse(cleanJson);
       } catch (apiOrParseErr: any) {
-        console.warn("Analyze LLM fallback:", apiOrParseErr.message);
+        logger.warn({ err: apiOrParseErr?.message }, "Analyze LLM fallback engaged");
         aiOutput = buildGroundedFallbackAnalyze(profile, dsName, totalRows, totalCols);
       }
 
@@ -221,7 +222,7 @@ ${ANALYZE_SUMMARY_SCHEMA_SPEC}`;
         })
       );
     } catch (error: any) {
-      console.error("Analyze Error:", error);
+      logger.error({ err: error }, "Analyze route error");
       return res.status(500).json(successResponse(null, { error: error.message }));
     }
   });
@@ -293,7 +294,7 @@ Return ONLY valid JSON with top-level keys "analyze" and "enterprise". Every fig
         const cleanJson = (response.text || "{}").replace(/```json/g, "").replace(/```/g, "").trim();
         rawBatch = JSON.parse(cleanJson);
       } catch (apiErr: any) {
-        console.warn("Batch Analyze LLM fallback:", apiErr.message);
+        logger.warn({ err: apiErr?.message }, "Batch analyze LLM fallback engaged");
         rawBatch = {
           analyze: buildGroundedFallbackAnalyze(profile, dsName, totalRows, totalCols),
           enterprise: buildGroundedFallbackEnterprise(profile, dsName),
@@ -338,7 +339,7 @@ Return ONLY valid JSON with top-level keys "analyze" and "enterprise". Every fig
 
       return res.json(successResponse(batchData));
     } catch (error: any) {
-      console.error("Batch Analyze Error:", error);
+      logger.error({ err: error }, "Batch analyze route error");
       return res.status(500).json(successResponse(null, { error: error.message }));
     }
   });
@@ -407,7 +408,7 @@ Output ONLY valid JSON adhering to the executive report schema (title, dataset_n
         const cleanJson = (response.text || "{}").replace(/```json/g, "").replace(/```/g, "").trim();
         reportData = JSON.parse(cleanJson);
       } catch (err: any) {
-        console.warn("Report Generation LLM fallback:", err.message);
+        logger.warn({ err: err?.message }, "Executive report generation LLM fallback engaged");
         reportData = buildGroundedFallbackExecutiveReport(
           profile,
           validation,
@@ -426,7 +427,7 @@ Output ONLY valid JSON adhering to the executive report schema (title, dataset_n
 
       return res.json(successResponse(reportData));
     } catch (error: any) {
-      console.error("Executive Report Generation Error:", error);
+      logger.error({ err: error }, "Executive report generation error");
       return res.status(500).json(successResponse(null, { error: error.message }));
     }
   });

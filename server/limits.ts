@@ -2,19 +2,10 @@ import express from "express";
 import { isUserAdmin } from "./utils/rbac";
 import { ServerStateStore } from "./services/ServerStateStore";
 import { distributedRateLimiter } from "./services/distributedRateLimiter";
-import { createClient } from "@supabase/supabase-js";
+import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(
-  supabaseUrl || "https://placeholder.supabase.co",
-  supabaseKey || "placeholder",
-  { auth: { persistSession: false, autoRefreshToken: false } }
-);
+const supabase = createConfiguredSupabaseClient({ preferServiceRole: true });
 
 export type PlanTier = "free" | "student" | "pro" | "enterprise";
 
@@ -168,8 +159,9 @@ export async function enforceWorkspaceTokenBudgetMiddleware(
   (req as any).workspaceTimeoutMs = caps.timeoutMs;
 
   if (!check.allowed) {
-    console.warn(
-      `[WORKSPACE TOKEN CAP EXCEEDED] Workspace ${workspaceId} exceeded daily token cap of ${caps.dailyTokens.toLocaleString()} tokens.`
+    logger.warn(
+      { workspaceId, dailyTokenCap: caps.dailyTokens },
+      "Workspace daily AI token cap exceeded"
     );
     return res.status(429).json({
       success: false,
@@ -283,7 +275,10 @@ export async function rateLimiterMiddleware(
   res.setHeader("X-RateLimit-Backend", check.backend);
 
   if (!check.allowed) {
-    console.warn(`[RATE LIMIT EXCEEDED] IP/User: ${key} (${check.count}/${limits.rateLimitPerMin} req/min)`);
+    logger.warn(
+      { key, count: check.count, limit: limits.rateLimitPerMin },
+      "Plan tier rate limit exceeded"
+    );
     return res.status(429).json({
       success: false,
       error: "RATE_LIMIT_EXCEEDED",
@@ -328,8 +323,9 @@ export async function enforceAiQuotaMiddleware(
   });
 
   if (!check.allowed) {
-    console.warn(
-      `[AI QUOTA BLOCKED] User ${user.id} (${user.email}) exceeded quota: ${check.count}/${limits.aiCallsLimit}`
+    logger.warn(
+      { userId: user.id, count: check.count, limit: limits.aiCallsLimit },
+      "Monthly AI quota exceeded"
     );
     return res.status(429).json({
       success: false,
@@ -379,7 +375,7 @@ export async function checkDatasetUploadLimit(
       };
     }
   } catch (err) {
-    console.warn("[LIMITS] Error querying dataset count:", err);
+    logger.warn({ err }, "Error querying dataset count for quota check");
   }
 
   return { allowed: true };

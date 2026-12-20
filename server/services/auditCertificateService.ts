@@ -2,6 +2,8 @@ import crypto from "crypto";
 import { ServerStateStore, StoredAuditCertificate } from "./ServerStateStore";
 import { resolveRuntimeSecret } from "../utils/runtimeSecrets";
 
+const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+
 export interface AuditCertificateInput {
   userId: string;
   datasetName: string;
@@ -20,6 +22,8 @@ export interface AuditCertificateVerificationResult {
   certificateId: string;
   valid: boolean;
   tampered: boolean;
+  algorithm: "Ed25519" | "HMAC-SHA256-legacy";
+  keyId?: string;
   reason?: string;
   certificate?: {
     id: string;
@@ -28,6 +32,8 @@ export interface AuditCertificateVerificationResult {
     pythonVersion: string;
     sha256Hash: string;
     signaturePrefix: string;
+    signatureAlgorithm: "Ed25519" | "HMAC-SHA256-legacy";
+    keyId: string;
     createdAt: string;
     rowCount?: number;
     metricCount: number;
@@ -35,6 +41,23 @@ export interface AuditCertificateVerificationResult {
     sqlQueryCount: number;
   };
 }
+
+interface Ed25519KeyMaterial {
+  privateKey: crypto.KeyObject;
+  publicKey: crypto.KeyObject;
+  publicKeyPem: string;
+  keyId: string;
+  jwk: {
+    kty: "OKP";
+    crv: "Ed25519";
+    x: string;
+    kid: string;
+    alg: "EdDSA";
+    use: "sig";
+  };
+}
+
+let cachedKeyMaterial: { fingerprint: string; material: Ed25519KeyMaterial } | null = null;
 
 export function getAuditSigningKey(): Buffer {
   const secret = resolveRuntimeSecret(
@@ -44,22 +67,83 @@ export function getAuditSigningKey(): Buffer {
   return crypto.createHash("sha256").update(secret).digest();
 }
 
+export function getAuditEd25519KeyMaterial(): Ed25519KeyMaterial {
+  const explicitPrivPem = (process.env.AUDIT_ED25519_PRIVATE_KEY_PEM || "").trim();
+  const seed = getAuditSigningKey();
+  const fingerprint = explicitPrivPem
+    ? crypto.createHash("sha256").update(explicitPrivPem).digest("hex")
+    : seed.toString("hex");
+
+  if (cachedKeyMaterial && cachedKeyMaterial.fingerprint === fingerprint) {
+    return cachedKeyMaterial.material;
+  }
+
+  let privateKey: crypto.KeyObject;
+  if (explicitPrivPem) {
+    privateKey = crypto.createPrivateKey({
+      key: explicitPrivPem.replace(/\\n/g, "\n"),
+      format: "pem",
+    });
+  } else {
+    // Derive a deterministic RFC 8410 Ed25519 PKCS#8 private key from the 32-byte seed
+    // so signatures remain cross-restart verifiable whenever AUDIT_SIGNING_SECRET is configured.
+    const pkcs8Der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
+    privateKey = crypto.createPrivateKey({
+      key: pkcs8Der,
+      format: "der",
+      type: "pkcs8",
+    });
+  }
+
+  const publicKey = crypto.createPublicKey(privateKey);
+  const publicKeyPem = publicKey.export({ format: "pem", type: "spki" }).toString();
+  const exportedJwk = publicKey.export({ format: "jwk" }) as { x?: string };
+  const x = exportedJwk.x || "";
+  const keyId = `vx-ed25519-${crypto.createHash("sha256").update(publicKeyPem).digest("hex").slice(0, 12)}`;
+
+  const material: Ed25519KeyMaterial = {
+    privateKey,
+    publicKey,
+    publicKeyPem,
+    keyId,
+    jwk: {
+      kty: "OKP",
+      crv: "Ed25519",
+      x,
+      kid: keyId,
+      alg: "EdDSA",
+      use: "sig",
+    },
+  };
+
+  cachedKeyMaterial = { fingerprint, material };
+  return material;
+}
+
+export function getAuditPublicJwks() {
+  const { jwk, keyId } = getAuditEd25519KeyMaterial();
+  return {
+    issuer: "vivexa-audit-ledger",
+    activeKeyId: keyId,
+    keys: [jwk],
+  };
+}
+
 /**
  * Deterministic recursive key-sorted JSON serializer so SHA-256 verification
  * is invariant to JavaScript object property insertion order.
  */
-export function canonicalJson(value: any): string {
+export function canonicalJson(value: unknown): string {
   if (value === null || value === undefined) return "null";
   if (typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) {
     return "[" + value.map((item) => canonicalJson(item)).join(",") + "]";
   }
-  const keys = Object.keys(value).sort();
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
   return (
     "{" +
-    keys
-      .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`)
-      .join(",") +
+    keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`).join(",") +
     "}"
   );
 }
@@ -69,6 +153,27 @@ export function signHashHmac(sha256Hash: string): string {
     .createHmac("sha256", getAuditSigningKey())
     .update(`vivexa-audit-cert-v1:${sha256Hash}`)
     .digest("hex");
+}
+
+export function signHashEd25519(sha256Hash: string): string {
+  const { privateKey } = getAuditEd25519KeyMaterial();
+  const message = Buffer.from(`vivexa-audit-cert-v2:${sha256Hash}`, "utf8");
+  const sig = crypto.sign(null, message, privateKey);
+  return `ed25519:${sig.toString("hex")}`;
+}
+
+export function verifyEd25519Signature(sha256Hash: string, signature: string): boolean {
+  if (!signature.startsWith("ed25519:")) return false;
+  const rawHex = signature.slice("ed25519:".length);
+  if (!/^[a-f0-9]{128}$/i.test(rawHex)) return false;
+  try {
+    const { publicKey } = getAuditEd25519KeyMaterial();
+    const message = Buffer.from(`vivexa-audit-cert-v2:${sha256Hash}`, "utf8");
+    const sigBuf = Buffer.from(rawHex, "hex");
+    return crypto.verify(null, message, publicKey, sigBuf);
+  } catch {
+    return false;
+  }
 }
 
 export function createAuditCertificate(input: AuditCertificateInput): StoredAuditCertificate {
@@ -84,8 +189,12 @@ export function createAuditCertificate(input: AuditCertificateInput): StoredAudi
           .update(`${datasetName}:${input.rowCount || 0}:${input.columnCount || 0}:${createdAt}`)
           .digest("hex");
 
+  const { keyId } = getAuditEd25519KeyMaterial();
+
   const canonicalPayload = {
-    schemaVersion: "vivexa-audit-certificate/1.0",
+    schemaVersion: "vivexa-audit-certificate/2.0",
+    signatureAlgorithm: "Ed25519",
+    keyId,
     certificateId: id,
     datasetName,
     datasetHash,
@@ -104,7 +213,7 @@ export function createAuditCertificate(input: AuditCertificateInput): StoredAudi
   };
 
   const sha256Hash = crypto.createHash("sha256").update(canonicalJson(canonicalPayload)).digest("hex");
-  const signature = signHashHmac(sha256Hash);
+  const signature = signHashEd25519(sha256Hash);
 
   const cert: StoredAuditCertificate = {
     id,
@@ -130,20 +239,31 @@ export function verifyAuditCertificateRecord(
       certificateId: "unknown",
       valid: false,
       tampered: false,
+      algorithm: "Ed25519",
       reason: "Audit certificate not found in ledger.",
     };
   }
 
   const recomputedHash = crypto.createHash("sha256").update(canonicalJson(cert.payload)).digest("hex");
-  const expectedSig = signHashHmac(recomputedHash);
+  const isEd25519 = typeof cert.signature === "string" && cert.signature.startsWith("ed25519:");
+  const algorithm: "Ed25519" | "HMAC-SHA256-legacy" = isEd25519 ? "Ed25519" : "HMAC-SHA256-legacy";
+  const keyId = isEd25519
+    ? String(cert.payload?.keyId || getAuditEd25519KeyMaterial().keyId)
+    : "legacy-hmac-v1";
 
   const hashMatches =
     recomputedHash.length === cert.sha256_hash.length &&
     crypto.timingSafeEqual(Buffer.from(recomputedHash, "utf8"), Buffer.from(cert.sha256_hash, "utf8"));
 
-  const sigMatches =
-    expectedSig.length === cert.signature.length &&
-    crypto.timingSafeEqual(Buffer.from(expectedSig, "utf8"), Buffer.from(cert.signature, "utf8"));
+  let sigMatches = false;
+  if (isEd25519) {
+    sigMatches = verifyEd25519Signature(recomputedHash, cert.signature);
+  } else {
+    const expectedHmac = signHashHmac(recomputedHash);
+    sigMatches =
+      expectedHmac.length === cert.signature.length &&
+      crypto.timingSafeEqual(Buffer.from(expectedHmac, "utf8"), Buffer.from(cert.signature, "utf8"));
+  }
 
   const callerHashMatches =
     !expectedSha256 ||
@@ -160,8 +280,12 @@ export function verifyAuditCertificateRecord(
     certificateId: cert.id,
     valid,
     tampered,
+    algorithm,
+    keyId,
     reason: valid
-      ? "SHA-256 payload digest and HMAC-SHA256 signature verified."
+      ? isEd25519
+        ? "SHA-256 payload digest and asymmetric Ed25519 signature verified via public key."
+        : "SHA-256 payload digest and legacy HMAC-SHA256 signature verified."
       : !callerHashMatches
       ? "Provided SHA-256 digest does not match the signed audit certificate."
       : "Certificate digest or cryptographic signature mismatch detected.",
@@ -171,7 +295,9 @@ export function verifyAuditCertificateRecord(
       datasetHash: cert.dataset_hash,
       pythonVersion: cert.python_version,
       sha256Hash: cert.sha256_hash,
-      signaturePrefix: cert.signature.slice(0, 16),
+      signaturePrefix: cert.signature.slice(0, 24),
+      signatureAlgorithm: algorithm,
+      keyId,
       createdAt: cert.created_at,
       rowCount: Number(cert.payload?.rowCount || 0),
       metricCount: Array.isArray(cert.payload?.verifiedMetrics) ? cert.payload.verifiedMetrics.length : 0,

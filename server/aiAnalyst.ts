@@ -8,6 +8,7 @@ import {
 } from "./services/aiAnalystFallbacks";
 import { createAiAnalystReportsRouter } from "./routes/aiAnalystReports";
 import { createAiAnalystCapabilitiesRouter } from "./routes/aiAnalystCapabilities";
+import { logger } from "./utils/logger";
 
 // Standard JSON Schema type tokens
 const Type = {
@@ -237,7 +238,7 @@ ${message}`;
 
     return res.json(successResponse(resultJson));
   } catch (error: any) {
-    console.warn("Gemini Chat API Exception, serving Python Step-1 verified response:", error.message);
+    logger.warn({ err: error?.message }, "Chat LLM fallback; serving Python Step-1 verified response");
     const fallbackResponse: any = buildFallbackChatResponse(message, profile);
     if (step1Python && step1Python.status === "completed") {
       fallbackResponse.text = `${step1Python.summary}\n\n_(Step 2 AI synthesis note: ${error.message || "temporarily unavailable"}. Exact Step 1 Python metrics shown.)_`;

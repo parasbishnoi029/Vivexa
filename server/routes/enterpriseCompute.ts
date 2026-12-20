@@ -91,8 +91,8 @@ enterpriseComputeRouter.post('/dataset/upload', upload.single('file'), (req, res
           table_name: tableName,
           columns: columns,
           processed_rows: rowCount,
-          engine: 'SQLite-Arrow-IPC-Engine',
-          message: 'File successfully streamed and ingested into SQLite + Apache Arrow IPC engine.'
+          engine: 'In-Memory-Arrow-IPC-Engine',
+          message: 'File successfully streamed and ingested into In-Memory Arrow IPC + SQL worker engine.'
         }
       });
     }
@@ -129,17 +129,17 @@ enterpriseComputeRouter.post('/sql/query', async (req, res) => {
   }
 });
 
-// 2b. Arrow Flight SQL Protocol Wire Endpoints (Tenant derived strictly from authenticated user)
+// 2b. HTTP Arrow IPC SQL Endpoints (backward-compatible /flight/* paths; tenant derived strictly from authenticated user)
 enterpriseComputeRouter.post('/flight/query', async (req, res) => {
   const { sql } = req.body;
-  if (!sql) return res.status(400).json({ success: false, error: "Missing SQL query for Flight SQL descriptor." });
+  if (!sql) return res.status(400).json({ success: false, error: "Missing SQL query for Arrow IPC execution." });
 
   try {
     const tenantId = resolveAuthenticatedTenantId(req);
     const result = await arrowFlightEngine.executeQuery(sql, tenantId);
     return res.json({
       success: true,
-      protocol: "arrow.flight.protocol.v1",
+      protocol: "arrow.ipc.http.v1",
       data: result
     });
   } catch (err: any) {

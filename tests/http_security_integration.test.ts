@@ -1674,10 +1674,66 @@ async function main() {
     assert.equal(newOwnerDelRes.status, 200, `New owner deleting Team Organization must return 200, got ${newOwnerDelRes.status}`);
   });
 
+  // 33. Ed25519 JWKS, Strict CSP, X-Request-Id, Live Benchmarks, Admin Observability RBAC & Postgres Workspace Collab
+  await runTest("33. Ed25519 JWKS, CSP header, Request-ID, Reproducible Benchmarks & Workspace Collab API", async () => {
+    const jwksRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/.well-known/jwks.json`);
+    assert.equal(jwksRes.status, 200, `JWKS endpoint must return 200, got ${jwksRes.status}`);
+    assert.ok(jwksRes.headers.get("content-security-policy"), "Strict CSP header must be present");
+    assert.ok(jwksRes.headers.get("x-request-id"), "X-Request-Id header must be present");
+    const jwksBody = (await jwksRes.json()) as any;
+    assert.ok(Array.isArray(jwksBody.keys) && jwksBody.keys[0]?.crv === "Ed25519", "JWKS must expose an Ed25519 key");
+
+    const benchRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/benchmarks`);
+    assert.equal(benchRes.status, 200, `Benchmarks endpoint must return 200, got ${benchRes.status}`);
+    const benchBody = (await benchRes.json()) as any;
+    assert.equal(benchBody?.data?.summary?.passedCases, benchBody?.data?.summary?.totalCases, "All reference math checks must pass");
+    assert.equal(benchBody?.data?.summary?.driftCatchRatePct, 100, "Reconciliation gate must catch 100% of numeric drift probes");
+
+    // Non-admin blocked from observability metrics endpoint
+    const metricsRes = await fetch(`${BASE_URL}/api/v1/admin/observability/metrics`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(metricsRes.status, 403, `Non-admin accessing observability metrics must return 403, got ${metricsRes.status}`);
+
+    // Unauthenticated blocked from workspace-collab
+    const unauthWidgetRes = await fetch(`${BASE_URL}/api/v1/workspace-collab/widgets`);
+    assert.equal(unauthWidgetRes.status, 401, "Unauthenticated widget list must return 401");
+
+    // Member saves & reads a widget, then deletes it cleanly
+    const wId = `widget_sec_test_${Date.now()}`;
+    const putWidgetRes = await fetch(`${BASE_URL}/api/v1/workspace-collab/widgets/${wId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${memberToken}` },
+      body: JSON.stringify({ title: "Security Test KPI", chartType: "bar" }),
+    });
+    assert.equal(putWidgetRes.status, 200, `Saving widget must return 200, got ${putWidgetRes.status}`);
+
+    const listRes = await fetch(`${BASE_URL}/api/v1/workspace-collab/widgets`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as any;
+    assert.ok(listBody?.data?.widgets?.some((w: any) => w.id === wId), "Saved widget must be returned");
+
+    // Cross-user cannot delete another user's private widget
+    const otherDelRes = await fetch(`${BASE_URL}/api/v1/workspace-collab/widgets/${wId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(otherDelRes.status, 404, `Cross-user widget delete must return 404, got ${otherDelRes.status}`);
+
+    // Owner cleans up widget
+    const ownerDelRes = await fetch(`${BASE_URL}/api/v1/workspace-collab/widgets/${wId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(ownerDelRes.status, 200, `Owner widget delete must return 200, got ${ownerDelRes.status}`);
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
   ServerStateStore.deleteLocalUser(testEmail2);
   ServerStateStore.deleteLocalUser(orgTestEmail3);
-  console.log("\n🎉 ALL 32 HTTP SECURITY, RBAC, ORGANIZATION ISOLATION, AUDIT CERTIFICATES, STRIPE, SSO/C14N, SCIM 2.0, CONNECTORS, S3 PARQUET, LOCKS & BRIEFING TESTS PASSED!\n");
+  console.log("\n🎉 ALL 33 HTTP SECURITY, RBAC, ORGANIZATION ISOLATION, ED25519 JWKS, CSP, BENCHMARKS, COLLAB, STRIPE, SSO/C14N, SCIM 2.0, CONNECTORS, S3 PARQUET & BRIEFING TESTS PASSED!\n");
   process.exit(0);
 }
 

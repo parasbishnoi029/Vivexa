@@ -19,9 +19,10 @@ export interface CRDTDocState {
 }
 
 /**
- * Enterprise Client Hook for Yjs + Hocuspocus Real-time Collaboration.
- * Connects to the WebSocket CRDT room, maintains awareness state, multi-cursors,
- * and seamlessly synchronizes operational changes.
+ * Client hook for Yjs CRDT presence and multi-tab collaboration.
+ * Attempts an optional `/ws/crdt` WebSocket room connection when available and
+ * falls back cleanly to browser BroadcastChannel sync for local multi-tab presence.
+ * (Not a hosted Hocuspocus cluster.)
  */
 export function useCRDTCollaborativeSession(
   roomId: string,

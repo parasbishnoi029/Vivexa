@@ -123,7 +123,13 @@ export function isSupabaseConfigured(): boolean {
     process.env.SUPABASE_KEY ||
     ""
   ).trim();
-  return Boolean(url && serviceKey && !url.includes("placeholder.supabase.co") && serviceKey !== "placeholder");
+  return Boolean(
+    url &&
+      serviceKey &&
+      !url.includes("placeholder.supabase.") &&
+      serviceKey !== "placeholder" &&
+      serviceKey !== "unconfigured"
+  );
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

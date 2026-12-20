@@ -1,5 +1,4 @@
 import express from "express";
-import { createClient } from "@supabase/supabase-js";
 import { llmRouter } from "./services/llmRouter";
 import { isUserAdmin } from "./utils/rbac";
 import { PurePostgresStore, shouldUsePurePostgresMode } from "./services/purePostgresStore";
@@ -8,16 +7,11 @@ import {
   resolvePureWorkspaceAccess,
   verifyPureAssetAccess,
 } from "./services/orgAccessGuard";
+import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder");
-
-const getAdminClient = () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  return createClient(url || "https://placeholder.supabase.co", key || "placeholder");
-};
+const supabase = createConfiguredSupabaseClient();
+const getAdminClient = () => createConfiguredSupabaseClient({ preferServiceRole: true });
 
 export const projectsRouter = express.Router();
 
@@ -198,7 +192,7 @@ projectsRouter.post('/', async (req: express.Request, res: express.Response) => 
       .single();
 
     if (pErr) {
-      console.error("Failed to insert project:", pErr);
+      logger.error({ err: pErr }, "Failed to insert project");
       return res.status(500).json(successResponse(null, { error: pErr.message }));
     }
 
@@ -390,7 +384,7 @@ Respond strictly in valid JSON format.`;
           aiRefinement = { ...aiRefinement, ...parsed };
         }
       } catch (aiErr) {
-        console.warn("Open-source LLM project refinement fallback:", aiErr);
+        logger.warn({ err: aiErr }, "LLM project refinement fallback engaged");
       }
     }
 

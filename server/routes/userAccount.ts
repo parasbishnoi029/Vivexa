@@ -1,23 +1,13 @@
 import express from "express";
 import crypto from "crypto";
-import { createClient } from "@supabase/supabase-js";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { isUserAdmin } from "../utils/rbac";
 import { SERVER_PLAN_LIMITS, resolveUserPlanTierAsync } from "../limits";
+import { createConfiguredSupabaseClient } from "../utils/supabaseClientFactory";
 
 export const userAccountRouter = express.Router();
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(
-  supabaseUrl || "https://placeholder.supabase.co",
-  supabaseKey || "placeholder",
-  { auth: { persistSession: false, autoRefreshToken: false } }
-);
+const supabase = createConfiguredSupabaseClient({ preferServiceRole: true });
 
 const successResponse = (data: any, meta?: any) => ({
   success: true,

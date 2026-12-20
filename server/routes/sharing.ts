@@ -1,14 +1,13 @@
 import express from 'express';
-import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '../emailService';
 import { isUserAdmin } from '../utils/rbac';
 import { PurePostgresStore, shouldUsePurePostgresMode } from '../services/purePostgresStore';
+import { createConfiguredSupabaseClient } from '../utils/supabaseClientFactory';
+import { logger } from '../utils/logger';
 
 export const sharingRouter = express.Router();
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseKey || 'placeholder');
+const supabase = createConfiguredSupabaseClient();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -127,7 +126,7 @@ sharingRouter.post('/projects/:id/share', async (req, res) => {
 
     return res.json(successResponse({ message: `Project successfully shared with ${rawEmail}.` }));
   } catch (err: any) {
-    console.error('[PROJECTS API] Share project error:', err);
+    logger.error({ err }, 'Share project error');
     return res.status(500).json(successResponse(null, { error: err.message || 'Internal Server Error' }));
   }
 });
@@ -204,7 +203,7 @@ sharingRouter.post('/datasets/:id/share', async (req, res) => {
 
     return res.json(successResponse({ message: `Dataset successfully shared with ${rawEmail}.` }));
   } catch (err: any) {
-    console.error('[DATASETS API] Share dataset error:', err);
+    logger.error({ err }, 'Share dataset error');
     return res.status(500).json(successResponse(null, { error: err.message || 'Internal Server Error' }));
   }
 });

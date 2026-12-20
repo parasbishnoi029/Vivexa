@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { logger } from "./logger";
 
 const ephemeralSecrets = new Map<string, string>();
 const warnedPurposes = new Set<string>();
@@ -50,12 +51,9 @@ export function resolveRuntimeSecret(
     ephemeralSecrets.set(purpose, cached);
     if (process.env.NODE_ENV === "production" && !warnedPurposes.has(purpose)) {
       warnedPurposes.add(purpose);
-      console.warn(
-        `[Vivexa Security Warning] ${envNames.join(
-          "/"
-        )} not set for ${purpose} on Cloud Run revision '${
-          process.env.K_REVISION || "unknown"
-        }'. Using a 256-bit cryptographically random runtime key; configure Secret Manager env vars for cross-revision persistence.`
+      logger.warn(
+        { envNames, purpose, revision: process.env.K_REVISION || "unknown" },
+        "Generated ephemeral 256-bit runtime secret; configure Secret Manager env vars for cross-revision persistence"
       );
     }
   }

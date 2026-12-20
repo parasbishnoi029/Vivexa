@@ -1,6 +1,5 @@
 import express from "express";
 import multer from "multer";
-import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import ExcelJS from "exceljs";
 import { checkDatasetUploadLimit } from "./limits";
@@ -13,15 +12,22 @@ import {
   verifyPureAssetAccess,
 } from "./services/orgAccessGuard";
 
+import {
+  createConfiguredSupabaseClient,
+  createScopedSupabaseClient,
+} from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
+
 const upload = multer({ limits: { fileSize: 100 * 1024 * 1024 } });
 export const datasetsRouter = express.Router({ mergeParams: true });
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const supabaseKey =
-  process.env.SUPABASE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder");
+const supabase = createConfiguredSupabaseClient();
+const getUserSupabaseClient = (authHeader?: string) =>
+  authHeader
+    ? createScopedSupabaseClient(undefined, undefined, {
+        global: { headers: { Authorization: authHeader } },
+      })
+    : supabase;
 
 const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
@@ -261,11 +267,7 @@ datasetsRouter.patch("/:id", async (req, res) => {
   }
 
   const authHeader = req.headers.authorization;
-  const userClient = authHeader
-    ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-        global: { headers: { Authorization: authHeader } },
-      })
-    : supabase;
+  const userClient = getUserSupabaseClient(authHeader);
 
   const updates: Record<string, any> = { updated_at: new Date().toISOString() };
   if (name !== undefined) updates.name = name;
@@ -319,11 +321,7 @@ datasetsRouter.delete("/:id", async (req, res) => {
   }
 
   const authHeader = req.headers.authorization;
-  const userClient = authHeader
-    ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-        global: { headers: { Authorization: authHeader } },
-      })
-    : supabase;
+  const userClient = getUserSupabaseClient(authHeader);
 
   const { data: existing } = await userClient
     .from("datasets")
@@ -486,7 +484,7 @@ datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
         qualityScore = computeCompletenessQuality(parsed.rows, parsed.columns);
       }
     } catch (parseErr) {
-      console.warn("[SERVER DATASETS API] Pre-upload parse warning:", parseErr);
+      logger.warn({ err: parseErr }, "Dataset pre-upload parse warning");
     }
 
     const { data: dbData, error: dbError } = await supabase
@@ -513,7 +511,7 @@ datasetsRouter.post("/upload", upload.single("file"), async (req, res) => {
       .single();
 
     if (dbError) {
-      console.error("[SERVER DATASETS API] Error inserting dataset:", dbError);
+      logger.error({ err: dbError }, "Error inserting dataset");
       return res.status(500).json(successResponse(null, { error: dbError.message }));
     }
 
@@ -531,11 +529,7 @@ datasetsRouter.post("/:id/cleanse", async (req, res) => {
     const strategy = String(req.body?.strategy || "impute_mean");
 
     const authHeader = req.headers.authorization;
-    const userClient = authHeader
-      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-          global: { headers: { Authorization: authHeader } },
-        })
-      : supabase;
+    const userClient = getUserSupabaseClient(authHeader);
 
     let dataset: any = null;
     if (shouldUsePurePostgresMode(user.id)) {
@@ -774,7 +768,7 @@ datasetsRouter.post("/:id/cleanse", async (req, res) => {
       },
     });
   } catch (err: any) {
-    console.error("Cleanse error:", err);
+    logger.error({ err }, "Dataset cleanse error");
     return res.status(500).json({ success: false, error: err.message || "Internal server error", data: null });
   }
 });
@@ -848,11 +842,7 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
     }
 
     const authHeader = req.headers.authorization;
-    const userClient = authHeader
-      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-          global: { headers: { Authorization: authHeader } },
-        })
-      : supabase;
+    const userClient = getUserSupabaseClient(authHeader);
 
     const { data: dataset, error: dErr } = await userClient
       .from("datasets")
@@ -876,7 +866,7 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
         });
 
       if (uploadError) {
-        console.warn("[SAVE CLEANED] Storage upload warning:", uploadError.message);
+        logger.warn({ err: uploadError.message }, "Save cleaned dataset storage upload warning");
       }
     }
 
@@ -927,7 +917,7 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
       .single();
 
     if (updateError) {
-      console.error("[SAVE CLEANED] Database update error:", updateError);
+      logger.error({ err: updateError }, "Save cleaned dataset database update error");
       return res.status(500).json({ success: false, error: updateError.message, data: null });
     }
 
@@ -969,7 +959,7 @@ datasetsRouter.post("/:id/save-cleaned", async (req, res) => {
       },
     });
   } catch (err: any) {
-    console.error("[SAVE CLEANED] Unexpected error:", err);
+    logger.error({ err }, "Save cleaned dataset unexpected error");
     return res.status(500).json({ success: false, error: err.message || "Internal server error", data: null });
   }
 });
@@ -986,11 +976,7 @@ datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
     const sortDir = (req.query.sortDir as string) === "desc" ? "desc" : "asc";
 
     const authHeader = req.headers.authorization;
-    const userClient = authHeader
-      ? createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-          global: { headers: { Authorization: authHeader } },
-        })
-      : supabase;
+    const userClient = getUserSupabaseClient(authHeader);
 
     const user = (req as any).user;
     let dataset: any = null;
@@ -1149,7 +1135,7 @@ datasetsRouter.get("/:id/virtual-rows", async (req, res) => {
       },
     });
   } catch (err: any) {
-    console.error("Virtual rows error:", err);
+    logger.error({ err }, "Dataset virtual rows error");
     return res.status(500).json({ success: false, error: err.message || "Internal server error" });
   }
 });

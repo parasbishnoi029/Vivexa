@@ -1,4 +1,5 @@
 import { llmRouter } from "./llmRouter";
+import { logger } from "../utils/logger";
 
 export interface CallGeminiOptions {
   contents: any;
@@ -55,8 +56,9 @@ export async function callGeminiWithFallback(options: CallGeminiOptions) {
     temperature: typeof cfg.temperature === "number" ? cfg.temperature : 0.2,
   });
 
-  console.log(
-    `[Free Open-Source LLM Engine] Request succeeded via ${res.provider} (${res.model}) in ${res.latencyMs}ms`
+  logger.info(
+    { provider: res.provider, model: res.model, latencyMs: res.latencyMs },
+    "LLM completion succeeded"
   );
   return {
     text: res.text,

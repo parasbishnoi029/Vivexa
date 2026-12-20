@@ -2,6 +2,8 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { ServerStateStore } from "./ServerStateStore";
 import { isConfiguredAdminEmail } from "../utils/rbac";
 import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
+import { logger } from "../utils/logger";
+import { getSupabaseEnvUrl, getSupabaseEnvKey, isSupabaseEnvConfigured } from "../utils/supabaseClientFactory";
 
 export interface AuthoritativeUserDTO {
   id: string;
@@ -78,10 +80,9 @@ function mergeByKey<T extends Record<string, any>>(
 
 export class AdminUserService {
   public static getAdminClient(): SupabaseClient {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://placeholder.supabase.co';
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'placeholder';
-
-    return createClient(supabaseUrl, key, {
+    const url = getSupabaseEnvUrl();
+    const key = getSupabaseEnvKey(true);
+    return createClient(url || "https://placeholder.supabase.invalid", key || "unconfigured", {
       auth: {
         autoRefreshToken: false,
         persistSession: false,
@@ -93,11 +94,11 @@ export class AdminUserService {
     if (!callerToken || callerToken.startsWith('vx_sess_') || callerToken.startsWith('vx_live_') || callerToken.startsWith('vx_test_')) {
       return null;
     }
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-    const anonKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!supabaseUrl || !anonKey || supabaseUrl.includes('placeholder.supabase.co')) {
+    if (!isSupabaseEnvConfigured()) {
       return null;
     }
+    const supabaseUrl = getSupabaseEnvUrl()!;
+    const anonKey = getSupabaseEnvKey(false) || getSupabaseEnvKey(true)!;
     return createClient(supabaseUrl, anonKey, {
       auth: { autoRefreshToken: false, persistSession: false },
       global: { headers: { Authorization: `Bearer ${callerToken}` } },
@@ -403,7 +404,7 @@ export class AdminUserService {
         .select('id, role, plan, is_active, email');
       return data?.[0] || { id: userId, ...updates };
     } catch (e: any) {
-      console.warn(`[AdminUserService] updateUsersTable note for ${userId}:`, e?.message);
+      logger.warn({ userId, err: e?.message }, "AdminUserService updateUsersTable warning");
       return { id: userId, ...updates };
     }
   }
@@ -422,7 +423,7 @@ export class AdminUserService {
         }
       });
     } catch (e: any) {
-      console.warn(`[AdminUserService] syncAuthUserMetadata note for ${userId}:`, e.message);
+      logger.warn({ userId, err: e?.message }, "AdminUserService syncAuthUserMetadata warning");
     }
   }
 
@@ -590,7 +591,7 @@ export class AdminUserService {
     try {
       await client.auth.admin.deleteUser(userId);
     } catch (e: any) {
-      console.warn(`[AdminUserService] auth.admin.deleteUser warn for ${userId}:`, e.message);
+      logger.warn({ userId, err: e?.message }, "AdminUserService deleteUser warning");
     }
 
     // 2. Cascade delete from public tables

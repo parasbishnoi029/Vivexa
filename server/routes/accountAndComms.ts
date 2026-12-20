@@ -4,6 +4,7 @@ import { isUserAdmin } from "../utils/rbac";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { serverSupabase, successResponse, requireAuth, requireAdmin } from "../middleware/authMiddleware";
 import { getUserUsage, resetUserUsage, SERVER_PLAN_LIMITS, resolveUserPlanTier } from "../limits";
+import { logger } from "../utils/logger";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const supabaseKey =
@@ -82,7 +83,7 @@ async function resolveRecoveryUrl(actionLink: string, publicOrigin: string): Pro
       }
     }
   } catch (err) {
-    console.warn("[RECOVERY RESOLVER] Direct resolution failed:", err);
+    logger.warn({ err }, "Recovery link direct resolution failed");
   }
   return `${publicOrigin}/api/v1/auth/verify-recovery?link=${encodeURIComponent(actionLink)}`;
 }
@@ -168,7 +169,7 @@ publicCommsRouter.get("/auth/verify-recovery", async (req, res) => {
     const targetUrl = await resolveRecoveryUrl(link, publicOrigin);
     return res.redirect(targetUrl);
   } catch (err) {
-    console.error("[AUTH API] verify-recovery proxy error:", err);
+    logger.error({ err }, "Auth verify-recovery proxy error");
     return res.redirect(`${getPublicOrigin(req)}/forgot-password`);
   }
 });

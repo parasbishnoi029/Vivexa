@@ -1,5 +1,6 @@
 import rateLimit, { Options } from "express-rate-limit";
 import { Request, Response, NextFunction } from "express";
+import { logger } from "../utils/logger";
 
 /**
  * Enterprise IP Extraction Helper
@@ -30,7 +31,7 @@ export const authRateLimiter = rateLimit({
   keyGenerator: (req: Request) => getClientIp(req),
   handler: (req: Request, res: Response, _next: NextFunction, options: Options) => {
     const clientIp = getClientIp(req);
-    console.warn(`[SECURITY ALERT] Auth rate limit exceeded for IP: ${clientIp} on path: ${req.originalUrl}`);
+    logger.warn({ clientIp, path: req.originalUrl }, "Auth rate limit exceeded");
     
     const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
     res.setHeader("Retry-After", retryAfterSeconds.toString());
@@ -59,7 +60,7 @@ export const publicApiRateLimiter = rateLimit({
   keyGenerator: (req: Request) => getClientIp(req),
   handler: (req: Request, res: Response, _next: NextFunction, options: Options) => {
     const clientIp = getClientIp(req);
-    console.warn(`[SECURITY NOTICE] Public API rate limit exceeded for IP: ${clientIp} on path: ${req.originalUrl}`);
+    logger.warn({ clientIp, path: req.originalUrl }, "Public API rate limit exceeded");
     
     const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
     res.setHeader("Retry-After", retryAfterSeconds.toString());
@@ -90,7 +91,7 @@ export const strictAiRateLimiter = rateLimit({
   },
   handler: (req: Request, res: Response, _next: NextFunction, options: Options) => {
     const clientIp = getClientIp(req);
-    console.warn(`[COMPUTE NOTICE] AI generation rate limit reached for IP/User: ${clientIp} on path: ${req.originalUrl}`);
+    logger.warn({ clientIp, path: req.originalUrl }, "AI generation rate limit reached");
 
     const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
     res.setHeader("Retry-After", retryAfterSeconds.toString());
@@ -119,7 +120,7 @@ export const globalApiRateLimiter = rateLimit({
   skip: (req: Request) => req.path === "/health",
   handler: (req: Request, res: Response, _next: NextFunction, options: Options) => {
     const clientIp = getClientIp(req);
-    console.warn(`[GLOBAL RATE LIMIT] Global API rate limit exceeded for IP: ${clientIp} on path: ${req.originalUrl}`);
+    logger.warn({ clientIp, path: req.originalUrl }, "Global API rate limit exceeded");
 
     const retryAfterSeconds = Math.ceil(options.windowMs / 1000);
     res.setHeader("Retry-After", retryAfterSeconds.toString());

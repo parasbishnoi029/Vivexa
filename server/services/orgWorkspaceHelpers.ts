@@ -1,19 +1,12 @@
 import express from "express";
-import { createClient } from "@supabase/supabase-js";
+import {
+  createConfiguredSupabaseClient,
+  createScopedSupabaseClient,
+  isStrictPostgresOnly,
+} from "../utils/supabaseClientFactory";
+import { logger } from "../utils/logger";
 
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  process.env.VITE_SUPABASE_URL ||
-  process.env.SUPABASE_URL;
-const supabaseKey =
-  process.env.SUPABASE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY;
-
-export const orgBaseSupabaseClient = createClient(
-  supabaseUrl || "https://placeholder.supabase.co",
-  supabaseKey || "placeholder"
-);
+export const orgBaseSupabaseClient = createConfiguredSupabaseClient();
 
 export const orgSuccessResponse = (data: any, meta?: any) => {
   if (meta && meta.error) {
@@ -22,26 +15,13 @@ export const orgSuccessResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
 };
 
-export const getAdminSupabaseClient = () => {
-  const url =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL;
-  const serviceRoleKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY;
-  return createClient(url || "https://placeholder.supabase.co", serviceRoleKey || "placeholder");
-};
+export const getAdminSupabaseClient = () =>
+  createConfiguredSupabaseClient({ preferServiceRole: true });
 
 export const getUserSupabaseClient = (req: express.Request) => {
-  const url =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL;
   const authHeader = req.headers.authorization;
   if (authHeader) {
-    return createClient(url || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
+    return createScopedSupabaseClient(undefined, undefined, {
       global: {
         headers: {
           Authorization: authHeader
@@ -249,8 +229,13 @@ export async function resolveUserWorkspace(
   }
 
   if (!newWs) {
-    console.warn(
-      "[resolveUserWorkspace] Database auto-provisioning skipped or unavailable, using fallback context."
+    if (isStrictPostgresOnly()) {
+      logger.error({ userId: user.id, requestedWorkspaceId }, "Workspace provisioning failed in STRICT_POSTGRES_ONLY mode");
+      throw new Error("Database unavailable: workspace auto-provisioning failed (STRICT_POSTGRES_ONLY=true).");
+    }
+    logger.warn(
+      { userId: user.id, requestedWorkspaceId },
+      "Database auto-provisioning skipped or unavailable; using fallback context"
     );
     newWs = {
       id:
@@ -312,9 +297,9 @@ export async function getWorkspaceSeatUsage(
     .eq("workspace_id", targetWorkspaceId);
 
   if (memberCountErr) {
-    console.warn(
-      "[InviteService:CapacityCheck] Error counting workspace members:",
-      memberCountErr.message
+    logger.warn(
+      { workspaceId: targetWorkspaceId, err: memberCountErr.message },
+      "Error counting workspace members for seat capacity check"
     );
   }
 
@@ -372,7 +357,7 @@ export async function findInvitationAndWorkspace(
       return { invite: dbInvite, workspace: workspaceData };
     }
   } catch (err: any) {
-    console.warn("[findInvitationAndWorkspace] Direct table lookup note:", err.message);
+    logger.warn({ err: err?.message }, "Invitation direct table lookup failed");
   }
 
   if (cleanId.includes("@")) {
@@ -420,7 +405,7 @@ export async function findInvitationAndWorkspace(
       }
     }
   } catch (err: any) {
-    console.warn("[findInvitationAndWorkspace] Metadata lookup note:", err.message);
+    logger.warn({ err: err?.message }, "Invitation metadata lookup failed");
   }
 
   return null;

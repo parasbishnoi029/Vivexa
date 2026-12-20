@@ -10,6 +10,7 @@ import { arrowFlightEngine } from "./services/arrowFlightEngine";
 import { llmRouter } from "./services/llmRouter";
 import { pgQuery, isPostgresConfigured } from "./db/postgresPool";
 import { adminAssetsRouter } from "./routes/adminAssets";
+import { logger } from "./utils/logger";
 
 export const adminUsersRouter = express.Router();
 
@@ -65,7 +66,7 @@ adminUsersRouter.get('/users', async (req: express.Request, res: express.Respons
     const users = await AdminUserService.loadAllUsers(adminUser, extractBearerToken(req));
     return res.json(successResponse(users));
   } catch (err: any) {
-    console.error("Admin list users error:", err);
+    logger.error({ err }, "Admin list users error");
     return res.status(500).json(successResponse(null, { error: err.message || 'Failed to load enterprise users' }));
   }
 });
@@ -97,7 +98,7 @@ async function handleUpdateUserIdentity(req: express.Request, res: express.Respo
 
     return res.json(successResponse(updatedUser));
   } catch (err: any) {
-    console.error("Update user identity error:", err);
+    logger.error({ err }, "Update user identity error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 }
@@ -137,7 +138,7 @@ adminUsersRouter.post('/users/invite', async (req: express.Request, res: express
     }).select().single();
 
     if (inviteErr) {
-      console.warn("Invitation table notice:", inviteErr.message);
+      logger.warn({ err: inviteErr.message }, "Invitation table insert notice");
     }
 
     // Record Audit Log
@@ -171,7 +172,7 @@ adminUsersRouter.post('/users/invite', async (req: express.Request, res: express
       created_at: new Date().toISOString()
     }));
   } catch (err: any) {
-    console.error("Invite user error:", err);
+    logger.error({ err }, "Invite user error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 });
@@ -205,7 +206,7 @@ async function updateUserField(req: any, res: any, fieldType: 'role' | 'plan' | 
 
     return res.json(successResponse(updatedUser || { userId, [fieldType]: updateVal }));
   } catch (err: any) {
-    console.error(`Update ${fieldType} error:`, err);
+    logger.error({ err, fieldType }, "Admin update user field error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 }
@@ -295,7 +296,7 @@ adminUsersRouter.post('/users/:userId/reset-password', async (req: express.Reque
         }
       }
     } catch (err) {
-      console.warn('[ADMIN RESET] Direct resolution failed, using raw link:', err);
+      logger.warn({ err }, "Admin reset link direct resolution failed; using raw link");
     }
 
     const emailResult = await sendEmail({
@@ -364,7 +365,7 @@ adminUsersRouter.get('/audit-logs', async (req: express.Request, res: express.Re
         .limit(100);
 
       if (rawErr) {
-        console.error("Audit logs query error:", rawErr);
+        logger.error({ err: rawErr }, "Audit logs query error");
         return res.json(successResponse([]));
       }
       return res.json(successResponse(rawData || []));
@@ -377,7 +378,7 @@ adminUsersRouter.get('/audit-logs', async (req: express.Request, res: express.Re
 
     return res.json(successResponse(formattedLogs));
   } catch (err: any) {
-    console.error("Admin audit logs error:", err);
+    logger.error({ err }, "Admin audit logs error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 });
@@ -643,7 +644,7 @@ adminUsersRouter.get('/workspace-members', async (req: express.Request, res: exp
 
     return res.json(successResponse(results));
   } catch (err: any) {
-    console.error("Admin list workspace members error:", err);
+    logger.error({ err }, "Admin list workspace members error");
     return res.json(successResponse([]));
   }
 });
@@ -791,7 +792,10 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
         // If duplicate personal workspaces exist, consolidate them:
         if (userOwnedWorkspaces.length > 1) {
           const duplicateWorkspaces = userOwnedWorkspaces.slice(1);
-          console.log(`[CONSOLIDATION] Consolidating ${duplicateWorkspaces.length} duplicate workspaces for user ${uid}`);
+          logger.info(
+            { userId: uid, duplicateCount: duplicateWorkspaces.length },
+            "Consolidating duplicate personal workspaces"
+          );
 
           for (const dup of duplicateWorkspaces) {
             // Move projects (and indirectly their datasets & reports) to surviving workspace
@@ -964,7 +968,7 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
       timestamp: new Date().toISOString()
     }));
   } catch (err: any) {
-    console.error("Sync directory error:", err);
+    logger.error({ err }, "Sync directory error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 });

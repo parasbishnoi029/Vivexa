@@ -1,14 +1,8 @@
-import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || "https://placeholder.supabase.co", supabaseKey || "placeholder", {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false
-  }
-});
+const supabase = createConfiguredSupabaseClient();
 
 // Load Configuration from environment variables
 const SENDER_EMAIL = process.env.VITE_NOTIFICATION_EMAIL || "info.vivexa@gmail.com";
@@ -809,10 +803,10 @@ export async function sendEmail({ recipient, template, subject, data, attachment
         finalFromEmail = meta.from_email || fromEmail;
         finalFromName = meta.from_name || fromName;
         finalReplyTo = meta.reply_to_email || replyTo;
-        console.log(`[MAIL SENDER] Loaded workspace-specific custom SMTP for workspace: ${data.workspace_id}`);
+        logger.info({ workspaceId: data.workspace_id }, "Loaded workspace custom SMTP settings");
       }
     } catch (e: any) {
-      console.warn("[MAIL SENDER] Error loading workspace-specific SMTP settings:", e.message);
+      logger.warn({ err: e?.message }, "Error loading workspace custom SMTP settings");
     }
   }
 
@@ -853,14 +847,16 @@ export async function sendEmail({ recipient, template, subject, data, attachment
   };
 
   try {
-    console.log(`[MAIL SENDER] Dispatching "${template}" email to ${recipient} via ${activeProvider}...`);
+    logger.info({ template, provider: activeProvider }, "Dispatching email");
 
     if (activeProvider === "Development Sandbox") {
       logData.status = "delivered";
       logData.provider_message_id = `sandbox-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 8)}`;
       logData.delivered_at = new Date().toISOString();
-      const attSummary = attachments?.length ? ` (${attachments.length} attachment(s): ${attachments.map(a => a.filename).join(", ")})` : "";
-      console.log(`[MAIL SENDER] Delivered via Development Sandbox mode${attSummary}. Message ID: ${logData.provider_message_id}`);
+      logger.info(
+        { messageId: logData.provider_message_id, attachments: attachments?.length || 0 },
+        "Email delivered via Development Sandbox"
+      );
     }
     else if (activeProvider === "Resend") {
       const resendPayload: Record<string, any> = {
@@ -890,7 +886,7 @@ export async function sendEmail({ recipient, template, subject, data, attachment
         logData.status = "delivered";
         logData.provider_message_id = resJson.id;
         logData.delivered_at = new Date().toISOString();
-        console.log(`[MAIL SENDER] Delivered via Resend. ID: ${resJson.id}`);
+        logger.info({ provider: "Resend", messageId: resJson.id }, "Email delivered");
       } else {
         throw new Error(resJson.message || "Resend API returned non-success response.");
       }
@@ -924,7 +920,7 @@ export async function sendEmail({ recipient, template, subject, data, attachment
         logData.status = "delivered";
         logData.provider_message_id = response.headers.get("x-message-id") || `sg-${Math.random().toString(36).substring(7)}`;
         logData.delivered_at = new Date().toISOString();
-        console.log(`[MAIL SENDER] Delivered via SendGrid API.`);
+        logger.info({ provider: "SendGrid", messageId: logData.provider_message_id }, "Email delivered");
       } else {
         const errText = await response.text();
         throw new Error(errText || "SendGrid API returned non-success response.");
@@ -953,7 +949,7 @@ export async function sendEmail({ recipient, template, subject, data, attachment
         logData.status = "delivered";
         logData.provider_message_id = resJson.id;
         logData.delivered_at = new Date().toISOString();
-        console.log(`[MAIL SENDER] Delivered via Mailgun API. ID: ${resJson.id}`);
+        logger.info({ provider: "Mailgun", messageId: resJson.id }, "Email delivered");
       } else {
         throw new Error(resJson.message || "Mailgun API returned non-success response.");
       }
@@ -991,14 +987,14 @@ export async function sendEmail({ recipient, template, subject, data, attachment
       logData.status = "delivered";
       logData.provider_message_id = info.messageId;
       logData.delivered_at = new Date().toISOString();
-      console.log(`[MAIL SENDER] Delivered via SMTP / Nodemailer. Message ID: ${info.messageId}`);
+      logger.info({ provider: "SMTP", messageId: info.messageId }, "Email delivered");
     }
 
     // Persist email log to database if table exists
     try {
       const { error: dbErr } = await supabase.from("email_logs").insert(logData);
       if (dbErr && !dbErr.message?.includes("schema cache") && dbErr.code !== 'PGRST205') {
-        console.warn("[EMAIL LOG] Could not save email log:", dbErr.message);
+        logger.warn({ err: dbErr.message }, "Could not save email log");
       }
     } catch (e) {
       // Ignore background logging errors
@@ -1006,14 +1002,14 @@ export async function sendEmail({ recipient, template, subject, data, attachment
 
     return { success: true, messageId: logData.provider_message_id };
   } catch (error: any) {
-    console.error(`[MAIL EXCEPTION] Failed to dispatch email to ${recipient}:`, error.message);
+    logger.error({ err: error?.message, provider: activeProvider }, "Failed to dispatch email");
     logData.status = "failed";
     logData.error_message = error.message;
 
     try {
       const { error: dbErr } = await supabase.from("email_logs").insert(logData);
       if (dbErr && !dbErr.message?.includes("schema cache") && dbErr.code !== 'PGRST205') {
-        console.warn("[EMAIL LOG] Could not save failed email log:", dbErr.message);
+        logger.warn({ err: dbErr.message }, "Could not save failed email log");
       }
     } catch (e) {}
 

@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { pgQuery, isPostgresConfigured, getPersistenceBackendInfo } from "../db/postgresPool";
+import { logger } from "../utils/logger";
 import {
   ConnectorScheduleCadence,
   DEFAULT_ROLE_POLICIES,
@@ -171,7 +172,7 @@ class ServerStateStoreImpl {
         };
       }
     } catch (err) {
-      console.warn("[ServerStateStore] Failed to load local cache state, starting fresh:", err);
+      logger.warn({ err }, "Failed to load local cache state; starting fresh");
     }
     return defaultState();
   }
@@ -284,13 +285,16 @@ class ServerStateStoreImpl {
   }
 
   private writeLocalCache(): void {
+    if (process.env.STRICT_POSTGRES_ONLY === "true" && isPostgresConfigured()) {
+      return;
+    }
     try {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
       }
       fs.writeFileSync(STATE_FILE, JSON.stringify(this.state, null, 2), { mode: 0o600 });
     } catch (err) {
-      console.warn("[ServerStateStore] Failed to write local cache:", err);
+      logger.warn({ err }, "Failed to write local cache");
     }
   }
 

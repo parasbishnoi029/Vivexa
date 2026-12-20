@@ -2,6 +2,7 @@ import express from "express";
 import { AdminUserService } from "../services/AdminUserService";
 import { isUserAdmin } from "../utils/rbac";
 import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
+import { logger } from "../utils/logger";
 
 export const adminAssetsRouter = express.Router();
 
@@ -216,7 +217,7 @@ adminAssetsRouter.get("/stats", async (req: express.Request, res: express.Respon
       })
     );
   } catch (err: any) {
-    console.error("Admin stats error:", err);
+    logger.error({ err }, "Admin stats error");
     return res.status(500).json(successResponse(null, { error: err.message }));
   }
 });

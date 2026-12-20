@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "@/stores/authStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { parseDatasetFile } from "@/lib/datasetParser";
-import { fetchWorkspaceDatasets, fetchDatasetRows } from "@/lib/workspaceApi";
+import { fetchWorkspaceDatasets, fetchDatasetRows, getAuthHeaders } from "@/lib/workspaceApi";
 import { jsPDF } from "jspdf";
 import pptxgen from "pptxgenjs";
 import { exportRowsToCsv, exportSheetsToExcel } from "@/lib/excelExport";
@@ -114,7 +114,7 @@ export default function DashboardsBuilder() {
     };
   }, [selectedDatasetId, user]);
 
-  // Custom Widgets State
+  // Custom Widgets State (synced with Postgres per active Organization / Personal Workspace)
   const [customWidgets, setCustomWidgets] = useState<CustomWidgetConfig[]>(() => {
     const saved = localStorage.getItem("vivexa_bi_custom_widgets_v2");
     if (saved) {
@@ -122,6 +122,29 @@ export default function DashboardsBuilder() {
     }
     return [];
   });
+
+  useEffect(() => {
+    let active = true;
+    const loadServerWidgets = async () => {
+      try {
+        const res = await fetch("/api/v1/workspace-collab/widgets", {
+          headers: getAuthHeaders(),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json?.success && Array.isArray(json?.data?.widgets)) {
+          setCustomWidgets(json.data.widgets);
+          try {
+            localStorage.setItem("vivexa_bi_custom_widgets_v2", JSON.stringify(json.data.widgets));
+          } catch {}
+        }
+      } catch {
+        // Retain cached view if offline
+      }
+    };
+    loadServerWidgets();
+    return () => { active = false; };
+  }, []);
   
   // Modals State
   const [isAddWidgetOpen, setIsAddWidgetOpen] = useState<boolean>(false);
@@ -597,31 +620,53 @@ export default function DashboardsBuilder() {
   };
 
   // 14. Custom Widgets CRUD
-  const handleSaveCustomWidget = (widget: CustomWidgetConfig) => {
+  const handleSaveCustomWidget = async (widget: CustomWidgetConfig) => {
+    const res = await fetch(`/api/v1/workspace-collab/widgets/${encodeURIComponent(widget.id)}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify(widget),
+    }).catch(() => null);
+
+    if (res && !res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      toast.error(errBody?.error || "You do not have write permission to save widgets in this workspace.");
+      return;
+    }
+
     setCustomWidgets(prev => {
       const idx = prev.findIndex(w => w.id === widget.id);
-      let updated: CustomWidgetConfig[];
-      if (idx >= 0) {
-        updated = [...prev];
-        updated[idx] = widget;
-      } else {
-        updated = [...prev, widget];
-      }
-      localStorage.setItem("vivexa_bi_custom_widgets_v2", JSON.stringify(updated));
+      const updated = idx >= 0
+        ? prev.map((w, i) => (i === idx ? widget : w))
+        : [...prev, widget];
+      try { localStorage.setItem("vivexa_bi_custom_widgets_v2", JSON.stringify(updated)); } catch {}
       return updated;
     });
     setIsAddWidgetOpen(false);
     setEditingWidget(null);
-    toast.success(`Saved widget "${widget.title}"`);
+    toast.success(`Saved widget "${widget.title}" to workspace`);
   };
 
-  const handleDeleteCustomWidget = (widgetId: string) => {
+  const handleDeleteCustomWidget = async (widgetId: string) => {
+    const res = await fetch(`/api/v1/workspace-collab/widgets/${encodeURIComponent(widgetId)}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    }).catch(() => null);
+
+    if (res && !res.ok && res.status !== 404) {
+      const errBody = await res.json().catch(() => ({}));
+      toast.error(errBody?.error || "You do not have write permission to remove widgets in this workspace.");
+      return;
+    }
+
     setCustomWidgets(prev => {
       const updated = prev.filter(w => w.id !== widgetId);
-      localStorage.setItem("vivexa_bi_custom_widgets_v2", JSON.stringify(updated));
+      try { localStorage.setItem("vivexa_bi_custom_widgets_v2", JSON.stringify(updated)); } catch {}
       return updated;
     });
-    toast.info("Widget removed from dashboard canvas");
+    toast.info("Widget removed from workspace dashboard");
   };
 
   // 15. Export Handlers (PDF, PPTX, Excel, CSV)

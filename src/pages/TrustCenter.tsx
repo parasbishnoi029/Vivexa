@@ -18,6 +18,7 @@ import {
 import { PublicNavbar } from "@/components/landing/PublicNavbar";
 import { PublicFooter } from "@/components/landing/PublicFooter";
 import { LiveAuditCertificateVerifier } from "@/components/landing/LiveAuditCertificateVerifier";
+import { ReproducibleBenchmarkSection } from "@/components/landing/ReproducibleBenchmarkSection";
 
 const DATA_FLOW_STAGES = [
   {
@@ -54,10 +55,10 @@ const DATA_FLOW_STAGES = [
   },
   {
     step: "05",
-    title: "HMAC-SHA256 Signed Certificate",
+    title: "Ed25519 Signed Verification Certificate",
     detail:
-      "Every exported PDF, PPTX, and scheduled CFO briefing embeds a server-persisted Certificate ID verifiable via public ledger lookup.",
-    meta: "Tamper-Evident Payload Digest · Constant-Time Signature Check",
+      "Every exported PDF, PPTX, and scheduled CFO briefing embeds a server-persisted Certificate ID signed with asymmetric Ed25519 keys, verifiable offline via our public JWKS.",
+    meta: "Ed25519 Asymmetric Signature · Public RFC 7517 JWKS · Legacy HMAC Support",
     icon: FileCheck2,
   },
 ];
@@ -104,8 +105,8 @@ const SECURITY_CONTROLS = [
     title: "Encryption & Cryptographic Integrity",
     points: [
       "AES-256-GCM authenticated encryption at rest for warehouse credentials, OAuth tokens, SCIM tokens, and SIEM webhooks",
-      "HMAC-SHA256 Signed Audit Certificates binding dataset hash, Python version, and verified statistical metrics",
-      "Fail-fast production boot checks requiring explicit signing, session, and local auth secrets",
+      "Ed25519 asymmetric Signed Verification Certificates with public RFC 7517 JWKS endpoint for independent offline verification",
+      "Strict Helmet Content-Security-Policy (WASM-safe) + fail-fast production secret validation",
     ],
   },
   {
@@ -139,9 +140,9 @@ const SECURITY_CONTROLS = [
     icon: ShieldCheck,
     title: "Continuous Security Regression Suite",
     points: [
-      "31 automated HTTP security integration tests verifying RBAC, IDOR, mass assignment, SSRF, SAML, SCIM, and SQL injection",
-      "Immutable audit event trail with optional SIEM webhook forwarding (Datadog, Splunk, generic HTTPS)",
-      "Zero synthetic fallback data across all workspace analytical APIs and executive reports",
+      "33 automated HTTP security integration tests verifying RBAC, Organization isolation, IDOR, mass assignment, SSRF, SAML, SCIM, Ed25519 JWKS, CSP, and SQL AST",
+      "Structured Pino JSON logging with automatic secret redaction, X-Request-Id correlation, and route latency metrics",
+      "Zero synthetic fallback data across workspace analytical APIs and executive reports",
     ],
   },
 ];
@@ -159,7 +160,7 @@ const SOC2_CHECKLIST = [
   },
   {
     criteria: "CC6.7 · Data Protection",
-    control: "TLS in transit, AES-256-GCM encrypted credential vault, HMAC-SHA256 signed export certificates",
+    control: "TLS in transit, AES-256-GCM encrypted credential vault, Ed25519 asymmetric signed export certificates",
     evidence: "Ciphertext-only persistence checks + live public certificate verification endpoint",
   },
   {
@@ -170,7 +171,7 @@ const SOC2_CHECKLIST = [
   {
     criteria: "CC8.1 · Change Integrity",
     control: "CI pipeline validating TypeScript build, scientific math parity, HTTP security suite, and Docker migration parity",
-    evidence: "GitHub Actions CI checks + 10/10 math suite + 31/31 security suite",
+    evidence: "GitHub Actions CI checks + 10/10 math suite + 33/33 security suite",
   },
 ];
 
@@ -182,7 +183,7 @@ function buildSecurityQuestionnaireMarkdown(): string {
     "",
     "## 1. Architecture & Zero-Hallucination Controls",
     "- Two-step pipeline: Python 3.11 (NumPy, SciPy, Statsmodels, Scikit-learn) computes all statistical figures before LLM narrative synthesis.",
-    "- Every exported executive PDF, PowerPoint deck, and scheduled briefing is stamped with an HMAC-SHA256 Signed Audit Certificate.",
+    "- Every exported executive PDF, PowerPoint deck, and scheduled briefing is stamped with an Ed25519 asymmetric Signed Verification Certificate (public JWKS at /api/v1/audit/certificates/.well-known/jwks.json).",
     "- Certificate verification is available via GET /api/v1/audit/certificates/:id/verify.",
     "",
     "## 2. Data Residency & Zero-Training Guarantee",
@@ -238,7 +239,7 @@ export default function TrustCenter() {
       framework: "SOC 2 Type I Readiness (Vanta / Drata Control Mapping)",
       exportedAt: new Date().toISOString(),
       automatedRegressionSuites: {
-        httpSecurityIntegration: "31/31 passing",
+        httpSecurityIntegration: "33/33 passing",
         scientificMathParity: "10/10 passing",
       },
       controls: SOC2_CHECKLIST.map((c) => ({
@@ -279,7 +280,7 @@ export default function TrustCenter() {
             </h1>
             <p className="mt-5 text-base text-zinc-400 leading-relaxed max-w-2xl">
               Review exactly how Vivexa isolates tenant data, enforces read-only warehouse access, signs every exported
-              board memo with HMAC-SHA256 audit certificates, and supports fully air-gapped sovereign VPC deployments.
+              board memo with Ed25519 asymmetric verification certificates, and supports fully air-gapped sovereign VPC deployments.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -305,9 +306,9 @@ export default function TrustCenter() {
           {/* KEY VERIFIED METRICS BAR */}
           <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-800/80 border border-zinc-800 rounded-xl overflow-hidden">
             {[
-              { value: "31 / 31", label: "HTTP security & RBAC tests", detail: "SSRF, SQL AST, SAML C14N, SCIM 2.0, IDOR" },
+              { value: "33 / 33", label: "HTTP security & RBAC tests", detail: "Org isolation, SSRF, SQL AST, SAML C14N, SCIM" },
               { value: "AES-256-GCM", label: "Authenticated credential vault", detail: "Warehouse secrets, SCIM & SIEM tokens" },
-              { value: "HMAC-SHA256", label: "Signed audit certificates", detail: "Tamper-evident ledger verification" },
+              { value: "Ed25519 + JWKS", label: "Asymmetric signed certificates", detail: "Independently verifiable offline via public key" },
               { value: "0 Rows", label: "Sent to LLM training", detail: "Air-gapped Ollama or aggregated-stats API" },
             ].map((stat) => (
               <div key={stat.label} className="bg-[#111114] p-5 space-y-1.5">
@@ -414,7 +415,7 @@ export default function TrustCenter() {
               <rect x="867" y="54" width="162" height="118" rx="8" fill="#111114" stroke="#6366f1" strokeWidth="1.4" />
               <text x="881" y="76" fill="#818cf8" fontSize="10" fontFamily="monospace">05 · VERIFIABLE</text>
               <text x="881" y="96" fill="#f4f4f5" fontSize="12.5" fontWeight="600" fontFamily="system-ui, sans-serif">Signed Ledger</text>
-              <text x="881" y="116" fill="#d4d4d8" fontSize="10.5" fontFamily="system-ui, sans-serif">HMAC-SHA256 Digest</text>
+              <text x="881" y="116" fill="#d4d4d8" fontSize="10.5" fontFamily="system-ui, sans-serif">Ed25519 + JWKS</text>
               <text x="881" y="132" fill="#d4d4d8" fontSize="10.5" fontFamily="system-ui, sans-serif">PDF · PPTX · Cron Mail</text>
               <text x="881" y="148" fill="#818cf8" fontSize="10.5" fontFamily="monospace">/audit/verify/:id</text>
 
@@ -577,7 +578,10 @@ export default function TrustCenter() {
           </div>
         </section>
 
-        {/* SECTION 5: LIVE PUBLIC AUDIT CERTIFICATE VERIFIER */}
+        {/* SECTION 5: LIVE REPRODUCIBLE BENCHMARKS & ED25519 JWKS */}
+        <ReproducibleBenchmarkSection />
+
+        {/* SECTION 6: LIVE PUBLIC AUDIT CERTIFICATE VERIFIER */}
         <section className="mx-auto max-w-6xl px-6 mt-16">
           <LiveAuditCertificateVerifier />
         </section>

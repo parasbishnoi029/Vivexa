@@ -4,6 +4,8 @@ import { promisify } from "util";
 import { ServerStateStore } from "../services/ServerStateStore";
 import { isConfiguredAdminEmail } from "../utils/rbac";
 import { resolveRuntimeSecret } from "../utils/runtimeSecrets";
+import { isSupabaseEnvConfigured } from "../utils/supabaseClientFactory";
+import { logger } from "../utils/logger";
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -78,7 +80,7 @@ export async function checkSupabaseReachable(): Promise<{
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 
-  if (!url || !key || url.includes("placeholder.supabase.co")) {
+  if (!isSupabaseEnvConfigured()) {
     return { configured: false, reachable: false, host: null };
   }
 
@@ -375,7 +377,7 @@ localAuthRouter.post("/register", async (req, res) => {
       error: null,
     });
   } catch (err: any) {
-    console.error("[LOCAL AUTH] Register error:", err);
+    logger.error({ err }, "Local auth register error");
     return res.status(500).json({ success: false, data: null, error: "Registration failed. Please try again." });
   }
 });
@@ -437,7 +439,7 @@ localAuthRouter.post("/login", async (req, res) => {
       error: null,
     });
   } catch (err: any) {
-    console.error("[LOCAL AUTH] Login error:", err);
+    logger.error({ err }, "Local auth login error");
     return res.status(500).json({ success: false, data: null, error: "Sign in failed. Please try again." });
   }
 });
@@ -501,7 +503,7 @@ localAuthRouter.post("/change-password", async (req, res) => {
 
     return res.json({ success: true, data: { updated: true }, error: null });
   } catch (err: any) {
-    console.error("[LOCAL AUTH] Change password error:", err);
+    logger.error({ err }, "Local auth change password error");
     return res.status(500).json({ success: false, data: null, error: "Failed to update password." });
   }
 });

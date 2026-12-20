@@ -1,7 +1,6 @@
 import express from "express";
 import { isUserAdmin } from "./utils/rbac";
 import pg from "pg";
-import { createClient } from "@supabase/supabase-js";
 import Papa from "papaparse";
 import { enforceAiQuotaMiddleware } from "./limits";
 import { PythonCalculationEngine } from "./services/PythonCalculationEngine";
@@ -14,18 +13,14 @@ import {
   resolvePureWorkspaceAccess,
   verifyPureAssetAccess,
 } from "./services/orgAccessGuard";
+import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
+import { logger } from "./utils/logger";
 
 export const forecastRouter = express.Router();
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseKey || 'placeholder');
+const supabase = createConfiguredSupabaseClient();
 
-const getAdminClient = () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  return createClient(url || 'https://placeholder.supabase.co', key || 'placeholder');
-};
+const getAdminClient = () => createConfiguredSupabaseClient({ preferServiceRole: true });
 
 const connectionString = process.env.DATABASE_URL;
 let pool: pg.Pool | null = null;
@@ -36,7 +31,7 @@ if (connectionString) {
     new URL(connectionString);
     pool = new pg.Pool({ connectionString });
   } catch (e: any) {
-    console.warn("[FORECAST API] DATABASE_URL is not a valid URL. Direct PG connection skipped:", e.message);
+    logger.warn({ err: e?.message }, "DATABASE_URL is not a valid URL; direct PG forecast connection skipped");
   }
 }
 
@@ -69,19 +64,19 @@ async function ensureForecastsTableExists() {
           CONSTRAINT fk_dataset FOREIGN KEY (dataset_id) REFERENCES public.datasets(id) ON DELETE CASCADE
         );
       `);
-      console.log("[FORECAST API] Table 'public.forecasts' successfully verified/created.");
+      logger.info("Forecasts table verified");
     } catch (err: any) {
-      console.error("[FORECAST API] Error creating forecasts table:", err.message);
+      logger.error({ err: err?.message }, "Error creating forecasts table");
     } finally {
       client.release();
     }
   } catch (err: any) {
-    console.warn("[FORECAST API] Could not connect pool for table check:", err.message);
+    logger.warn({ err: err?.message }, "Could not connect pool for forecasts table check");
   }
 }
 
 // Fire-and-forget database table assurance
-ensureForecastsTableExists().catch(console.error);
+ensureForecastsTableExists().catch((err) => logger.error({ err }, "Forecasts table bootstrap failed"));
 
 const successResponse = (data: any, meta?: any) => {
   return { success: true, data, meta: meta || null, error: null };
@@ -529,7 +524,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         .download(dataset.storage_path);
 
       if (downloadErr || !fileData) {
-        console.error("[FORECAST ERROR] Download error:", downloadErr);
+        logger.error({ err: downloadErr, storagePath: dataset.storage_path }, "Forecast dataset download error");
         return res.status(400).json(successResponse(null, { error: `Failed to download dataset file from storage path: ${dataset.storage_path}` }));
       }
 
@@ -614,7 +609,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         r2: pyRawResult.r2,
       };
     } catch (pyErr: any) {
-      console.warn("[FORECAST ENGINE] Python subprocessor notice, engaging internal solver fallback:", pyErr.message);
+      logger.warn({ err: pyErr?.message }, "Python forecast worker unavailable; engaging internal solver fallback");
       if (modelPref === "Prophet Ensemble") {
         finalModelResult = fitProphetFourierModel(dates, values, requestedHorizon, freq, confidence);
       } else if (modelPref === "Holt-Winters Seasonal") {
@@ -668,7 +663,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       });
       twoStepPipeline = twoStep.envelope;
     } catch (step2Err: any) {
-      console.warn("[FORECAST 2-STEP] Step 2 reconciliation notice:", step2Err.message);
+      logger.warn({ err: step2Err?.message }, "Forecast Step 2 reconciliation warning");
     }
 
     // 6. Generate downloadable Python replication notebook
@@ -729,7 +724,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
         .single();
 
       if (saveErr) {
-        console.warn("[FORECAST DB NOTE]: Could not persist forecast to DB table, returning generated result directly:", saveErr.message);
+        logger.warn({ err: saveErr.message }, "Could not persist forecast to DB table; returning generated result directly");
         returnedResult = {
           id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
           created_at: new Date().toISOString(),
@@ -762,7 +757,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
 
     return res.json(successResponse(returnedResult));
   } catch (err: any) {
-    console.error("[FORECAST CRITICAL ERROR]:", err);
+    logger.error({ err }, "Critical internal forecast generation exception");
     res.status(500).json(successResponse(null, { error: err.message || 'Critical internal forecast generation exception.' }));
   }
 });
@@ -795,7 +790,7 @@ forecastRouter.get('/list', async (req, res) => {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.warn("[FORECAST LIST NOTE]: Error reading forecasts list, returning empty array:", error.message);
+      logger.warn({ err: error.message }, "Error reading forecasts list; returning empty array");
       return res.json(successResponse([]));
     }
 

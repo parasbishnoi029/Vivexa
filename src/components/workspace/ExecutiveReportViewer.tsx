@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { getAuthHeaders } from "@/lib/workspaceApi";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
@@ -109,6 +110,32 @@ export default function ExecutiveReportViewer({
       return "";
     }
   });
+
+  useEffect(() => {
+    let active = true;
+    const loadCollabState = async () => {
+      try {
+        const res = await fetch(`/api/v1/workspace-collab/reports/${encodeURIComponent(report.id)}/state`, {
+          headers: getAuthHeaders(),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!active || !json?.success || !json?.data) return;
+        if (typeof json.data.executiveNotes === "string" && json.data.executiveNotes.length > 0) {
+          setExecutiveNotes(json.data.executiveNotes);
+          try { localStorage.setItem(`report_notes_${report.id}`, json.data.executiveNotes); } catch {}
+        }
+        if (json.data.actionStatuses && Object.keys(json.data.actionStatuses).length > 0) {
+          setActionStatuses(json.data.actionStatuses);
+          try { localStorage.setItem(`report_actions_status_${report.id}`, JSON.stringify(json.data.actionStatuses)); } catch {}
+        }
+      } catch {
+        // Offline cache fallback
+      }
+    };
+    loadCollabState();
+    return () => { active = false; };
+  }, [report.id]);
 
   const [isNotesSaved, setIsNotesSaved] = useState(false);
   const [selectedMetricLineage, setSelectedMetricLineage] = useState<{
@@ -250,25 +277,56 @@ export default function ExecutiveReportViewer({
           ],
   };
 
-  const handleActionStatusChange = (
+  const persistCollabState = async (
+    nextNotes: string,
+    nextStatuses: Record<number, "Approved" | "In Review" | "Deferred">
+  ): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/v1/workspace-collab/reports/${encodeURIComponent(report.id)}/state`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          executiveNotes: nextNotes,
+          actionStatuses: nextStatuses,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        toast.error(errBody?.error || "Read-only access: cannot modify shared report notes.");
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
+
+  const handleActionStatusChange = async (
     index: number,
     status: "Approved" | "In Review" | "Deferred"
   ) => {
     const updated = { ...actionStatuses, [index]: status };
+    const saved = await persistCollabState(executiveNotes, updated);
+    if (!saved) return;
     setActionStatuses(updated);
     try {
       localStorage.setItem(`report_actions_status_${report.id}`, JSON.stringify(updated));
-      toast.success(`Action #${index + 1} marked as ${status}`);
+      toast.success(`Action #${index + 1} marked as ${status} (synced to workspace)`);
     } catch (e) {
       console.error(e);
     }
   };
 
-  const handleSaveNotes = () => {
+  const handleSaveNotes = async () => {
+    const saved = await persistCollabState(executiveNotes, actionStatuses);
+    if (!saved) return;
     try {
       localStorage.setItem(`report_notes_${report.id}`, executiveNotes);
       setIsNotesSaved(true);
-      toast.success("Executive feedback saved to report context.");
+      toast.success("Executive feedback synced to workspace report.");
       setTimeout(() => setIsNotesSaved(false), 3000);
     } catch (e) {
       console.error(e);
