@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
+import { clientLogger } from "@/lib/clientLogger";
 import {
   NotificationItem,
   getLocalNotifications,
@@ -66,7 +67,7 @@ export function useNotifications(pollIntervalMs: number = 60000) {
       const unread = merged.filter((n) => !n.is_read).length;
       setUnreadCount(unread);
     } catch (err) {
-      console.error("[useNotifications] Exception loading notifications:", err);
+      clientLogger.error("notifications_load_exception", { error: String(err) });
     } finally {
       setIsLoading(false);
       isInitialLoadRef.current = false;
@@ -192,7 +193,7 @@ export function useNotifications(pollIntervalMs: number = 60000) {
           .eq("id", id);
       }
     } catch (err) {
-      console.error(err);
+      clientLogger.error("notifications_action_failed", { error: String(err) });
     }
   };
 
@@ -210,7 +211,7 @@ export function useNotifications(pollIntervalMs: number = 60000) {
       }
       toast.success("All notifications marked as read");
     } catch (err) {
-      console.error(err);
+      clientLogger.error("notifications_action_failed", { error: String(err) });
     }
   };
 
@@ -224,7 +225,7 @@ export function useNotifications(pollIntervalMs: number = 60000) {
         await supabase.from("notifications").delete().eq("id", id);
       }
     } catch (err) {
-      console.error(err);
+      clientLogger.error("notifications_action_failed", { error: String(err) });
     }
   };
 
@@ -240,7 +241,7 @@ export function useNotifications(pollIntervalMs: number = 60000) {
       }
       toast.success("Cleared read notifications");
     } catch (err) {
-      console.error(err);
+      clientLogger.error("notifications_action_failed", { error: String(err) });
     }
   };
 

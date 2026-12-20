@@ -41,6 +41,15 @@ import { formatColumnTitle, inferDatasetSchema, parseNLQQuery, BI_PALETTE } from
 import { useCollaborationStore } from "@/stores/collaborationStore";
 import { CollaborativeToolbar } from "@/components/workspace/CollaborativeToolbar";
 import { CollaborativeCursorOverlay } from "@/components/workspace/CollaborativeCursorOverlay";
+import { ShieldCheck, GitCompareArrows, BookmarkCheck } from "lucide-react";
+import { ExecutiveDecisionCharts, type ExecutiveChartMode } from "@/components/workspace/charts/ExecutiveDecisionCharts";
+import { AdvancedDecisionCharts, type AdvancedDecisionChartMode } from "@/components/workspace/charts/AdvancedDecisionCharts";
+import { ChartQualityAndAnnotationBar } from "@/components/workspace/charts/ChartQualityAndAnnotationBar";
+import { ChartLineageDrawer, type AuditPointPayload } from "@/components/workspace/charts/ChartLineageDrawer";
+import { VerifiedMetricLayerPanel } from "@/components/workspace/charts/VerifiedMetricLayerPanel";
+import { TrustDiffAndHypothesisPanel } from "@/components/workspace/charts/TrustDiffAndHypothesisPanel";
+import { DecisionLedgerPanel } from "@/components/workspace/charts/DecisionLedgerPanel";
+import { BoardMeetingModeModal } from "@/components/workspace/charts/BoardMeetingModeModal";
 
 // Reference date for 2026 enterprise temporal filtering
 const CURRENT_DATE = new Date(2026, 7, 15);
@@ -89,6 +98,12 @@ export default function DashboardsBuilder() {
   const [nlqFeedback, setNlqFeedback] = useState<{ message: string; confidence: number } | null>(null);
   const [isLiveStreaming, setIsLiveStreaming] = useState<boolean>(false);
   const [isPresentationMode, setIsPresentationMode] = useState<boolean>(false);
+  const [execChartMode, setExecChartMode] = useState<ExecutiveChartMode | AdvancedDecisionChartMode>("waterfall");
+  const [auditPoint, setAuditPoint] = useState<AuditPointPayload | null>(null);
+  const [metricPanelOpen, setMetricPanelOpen] = useState<boolean>(false);
+  const [trustDiffOpen, setTrustDiffOpen] = useState<boolean>(false);
+  const [decisionLedgerOpen, setDecisionLedgerOpen] = useState<boolean>(false);
+  const [boardModeOpen, setBoardModeOpen] = useState<boolean>(false);
   
   // Filter Slicers State
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
@@ -840,6 +855,17 @@ export default function DashboardsBuilder() {
               <span>{showForecast ? "Forecast On" : "Forecast Off"}</span>
             </Button>
 
+            {/* Verified Metric Layer */}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setMetricPanelOpen(true)}
+              className="h-8 text-xs font-semibold rounded-xl border bg-[#111114] border-zinc-800 text-emerald-300 hover:border-emerald-500/40"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
+              <span>Metrics</span>
+            </Button>
+
             {/* Add Custom Visualization */}
             <Button
               size="sm"
@@ -899,6 +925,38 @@ export default function DashboardsBuilder() {
                 </>
               )}
             </div>
+
+            {/* Trust Diff, Decisions & Board Meeting Mode */}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setTrustDiffOpen(true)}
+              className="h-8 text-xs font-semibold bg-[#111114] border-zinc-800 text-sky-300 hover:text-sky-200 rounded-xl px-2.5 gap-1.5"
+              title="Trust Diff & Hypothesis Tester"
+            >
+              <GitCompareArrows className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Trust Diff</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setDecisionLedgerOpen(true)}
+              className="h-8 text-xs font-semibold bg-[#111114] border-zinc-800 text-amber-300 hover:text-amber-200 rounded-xl px-2.5 gap-1.5"
+              title="Decision Ledger & Anomaly Receipts"
+            >
+              <BookmarkCheck className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Decisions</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setBoardModeOpen(true)}
+              className="h-8 text-xs font-semibold bg-[#111114] border-zinc-800 text-emerald-300 hover:text-emerald-200 rounded-xl px-2.5 gap-1.5"
+              title="Interactive Board Meeting Mode"
+            >
+              <Presentation className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Board Mode</span>
+            </Button>
 
             {/* Presentation Mode Toggle */}
             <Button
@@ -1012,6 +1070,89 @@ export default function DashboardsBuilder() {
             secondaryDimBreakdown={secondaryDimBreakdown}
           />
 
+          {/* Data-Quality Guardrail, Auto-Annotated Insight & Executive Decision Charts */}
+          <div className="rounded-xl border border-zinc-800 bg-[#0d0d10] p-4 space-y-3">
+            <ChartQualityAndAnnotationBar
+              title={`${datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"} — ${primaryMeasureCol}`}
+              rows={filteredRows}
+              dimensionCol={primaryDimCol}
+              measureCol={primaryMeasureCol}
+              extraCols={[secondaryDimCol, primaryDateCol || ""].filter(Boolean)}
+              datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+              onOpenAudit={() =>
+                setAuditPoint({
+                  label: `${primaryDimCol} → ${primaryMeasureCol}`,
+                  metric: `BI Executive Bridge (${execChartMode})`,
+                  value: `${filteredRows.length.toLocaleString()} rows`,
+                  rowCount: filteredRows.length,
+                  datasetName: datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset",
+                  dimensionCol: primaryDimCol,
+                  measureCol: primaryMeasureCol,
+                  dateCol: primaryDateCol,
+                  sqlQuery: `SELECT "${primaryDimCol}", SUM("${primaryMeasureCol}") AS total, COUNT(*) AS n FROM public.bi_dataset GROUP BY 1 ORDER BY 2 DESC;`,
+                  pythonFormula: `df.groupby("${primaryDimCol}")["${primaryMeasureCol}"].agg(["sum", "count"])`,
+                })
+              }
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-zinc-200">
+                Executive Decision View
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  { id: "waterfall", label: "Waterfall Bridge" },
+                  { id: "cohort", label: "Cohort Retention" },
+                  { id: "funnel", label: "Funnel (z-test)" },
+                  { id: "pareto", label: "Pareto 80/20" },
+                  { id: "treemap", label: "Treemap" },
+                  { id: "bullet", label: "Bullet Gauge" },
+                  { id: "dumbbell", label: "Dumbbell Variance" },
+                  { id: "sankey", label: "Sankey Flow" },
+                  { id: "marimekko", label: "Marimekko Mix" },
+                  { id: "calendar_heatmap", label: "Day × Hour Heatmap" },
+                  { id: "kaplan_meier", label: "Kaplan–Meier" },
+                ] as Array<{ id: ExecutiveChartMode | AdvancedDecisionChartMode; label: string }>).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setExecChartMode(opt.id)}
+                    className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      execChartMode === opt.id
+                        ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
+                        : "border-zinc-800 bg-[#111114] text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(['dumbbell', 'marimekko', 'ltv_cac', 'sankey', 'bump', 'calendar_heatmap', 'gantt', 'kaplan_meier', 'geo_map', 'radar', 'parallel_coords'] as string[]).includes(execChartMode) ? (
+              <AdvancedDecisionCharts
+                mode={execChartMode as AdvancedDecisionChartMode}
+                rows={filteredRows}
+                dimensionCol={primaryDimCol}
+                secondaryDimCol={secondaryDimCol}
+                tertiaryDimCol={dimensions.find(d => d !== primaryDimCol && d !== secondaryDimCol) || secondaryDimCol}
+                measureCol={primaryMeasureCol}
+                numericCols={measures}
+                dateCol={primaryDateCol}
+                datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+                onAuditPoint={setAuditPoint}
+              />
+            ) : (
+              <ExecutiveDecisionCharts
+                mode={execChartMode as ExecutiveChartMode}
+                rows={filteredRows}
+                dimensionCol={primaryDimCol}
+                measureCol={primaryMeasureCol}
+                dateCol={primaryDateCol}
+                datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+                onAuditPoint={setAuditPoint}
+              />
+            )}
+          </div>
+
           {/* Dynamic Charts Grid (Timeline ML Forecast, Categorical Slices, Custom Widgets) */}
           <BIChartsGrid
             primaryDateCol={primaryDateCol}
@@ -1031,6 +1172,7 @@ export default function DashboardsBuilder() {
               setIsAddWidgetOpen(true);
             }}
             onDeleteWidget={handleDeleteCustomWidget}
+            onAuditPoint={setAuditPoint}
           />
 
           {/* High-Velocity 60fps Virtualized Data Grid */}
@@ -1167,6 +1309,56 @@ export default function DashboardsBuilder() {
           </div>
         </div>
       )}
+
+      <ChartLineageDrawer
+        point={auditPoint}
+        rows={filteredRows}
+        availableDimensions={dimensions}
+        onClose={() => setAuditPoint(null)}
+      />
+
+      <VerifiedMetricLayerPanel
+        open={metricPanelOpen}
+        onClose={() => setMetricPanelOpen(false)}
+        rows={filteredRows}
+        numericCols={measures}
+      />
+
+      <TrustDiffAndHypothesisPanel
+        open={trustDiffOpen}
+        onClose={() => setTrustDiffOpen(false)}
+        rows={filteredRows}
+        numericCols={measures}
+        allCols={datasetColumns}
+        dimCol={primaryDimCol}
+        measureCol={primaryMeasureCol}
+        datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+        onAuditPoint={setAuditPoint}
+        onSelectChartMode={(mode) => setExecChartMode(mode as ExecutiveChartMode | AdvancedDecisionChartMode)}
+      />
+
+      <DecisionLedgerPanel
+        open={decisionLedgerOpen}
+        onClose={() => setDecisionLedgerOpen(false)}
+        rows={filteredRows}
+        measureCol={primaryMeasureCol}
+        dimCol={primaryDimCol}
+        datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+      />
+
+      <BoardMeetingModeModal
+        open={boardModeOpen}
+        onClose={() => setBoardModeOpen(false)}
+        rows={filteredRows}
+        dimCol={primaryDimCol}
+        secondaryDimCol={secondaryDimCol}
+        tertiaryDimCol={dimensions.find(d => d !== primaryDimCol && d !== secondaryDimCol) || secondaryDimCol}
+        measureCol={primaryMeasureCol}
+        numericCols={measures}
+        dateCol={primaryDateCol}
+        datasetName={datasetsList.find(d => d.id === selectedDatasetId)?.name || "Dataset"}
+        onAuditPoint={setAuditPoint}
+      />
 
     </div>
   );

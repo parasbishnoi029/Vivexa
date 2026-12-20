@@ -5,6 +5,7 @@ import { AppBackground } from "@/components/layout/AppBackground";
 import { Loader2, CheckCircle2, AlertTriangle, ArrowLeft, Eye, EyeOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { clientLogger } from "@/lib/clientLogger";
 
 export default function ResetPassword() {
   const [password, setPassword] = useState("");
@@ -44,7 +45,7 @@ export default function ResetPassword() {
         const accessToken = hashParams.get('access_token');
         const refreshToken = hashParams.get('refresh_token');
         if (accessToken && refreshToken) {
-          console.log("[RESET PASSWORD] Setting recovery session from hash tokens...");
+          clientLogger.info("auth.reset_password_set_session");
           const { data: setRes, error: setErr } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken
@@ -60,16 +61,16 @@ export default function ResetPassword() {
 
         const code = searchParams.get('code');
         if (code) {
-          console.log("[RESET PASSWORD] Exchanging authorization code for session...");
+          clientLogger.info("auth.reset_password_exchange_code");
           const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
           if (exchangeErr) {
-            console.error("[RESET PASSWORD] Code exchange failed:", exchangeErr);
+            clientLogger.error("auth.reset_password_exchange_failed", { error: exchangeErr.message });
           }
         }
 
         // 3. Listen for auth state change (e.g. PASSWORD_RECOVERY event)
         const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-          console.log("[RESET PASSWORD] Auth state changed:", event, !!session);
+          clientLogger.info("auth.reset_password_state_changed", { event, hasSession: !!session });
           if (event === 'PASSWORD_RECOVERY' || session) {
             if (isMounted) {
               setHasValidSession(true);

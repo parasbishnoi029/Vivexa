@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { clientLogger } from "@/lib/clientLogger";
 import {
   Cpu,
   CheckCircle2,
@@ -97,7 +98,7 @@ export const PythonAnalyticsOptimizerModal: React.FC<PythonAnalyticsOptimizerMod
         setSemanticMetrics(data.data || []);
       }
     } catch (e) {
-      console.error(e);
+      clientLogger.error("python_optimizer_error", { error: String(e) });
     } finally {
       setSemanticLoading(false);
     }
@@ -116,7 +117,7 @@ export const PythonAnalyticsOptimizerModal: React.FC<PythonAnalyticsOptimizerMod
         setAstResult(data.data);
       }
     } catch (e) {
-      console.error(e);
+      clientLogger.error("python_optimizer_error", { error: String(e) });
     } finally {
       setAstLoading(false);
     }
@@ -136,7 +137,7 @@ export const PythonAnalyticsOptimizerModal: React.FC<PythonAnalyticsOptimizerMod
         setNormalizedResult(data.data);
       }
     } catch (e) {
-      console.error(e);
+      clientLogger.error("python_optimizer_error", { error: String(e) });
     } finally {
       setNormalizing(false);
     }
@@ -162,7 +163,7 @@ export const PythonAnalyticsOptimizerModal: React.FC<PythonAnalyticsOptimizerMod
         setChunkingResult(data.data);
       }
     } catch (e) {
-      console.error(e);
+      clientLogger.error("python_optimizer_error", { error: String(e) });
     } finally {
       setChunkingLoading(false);
     }
@@ -181,7 +182,7 @@ export const PythonAnalyticsOptimizerModal: React.FC<PythonAnalyticsOptimizerMod
         setCompiledOutput(data.data);
       }
     } catch (e) {
-      console.error(e);
+      clientLogger.error("python_optimizer_error", { error: String(e) });
     } finally {
       setCompiling(false);
     }

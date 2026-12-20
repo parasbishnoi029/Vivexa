@@ -7,6 +7,7 @@ import { backgroundWorkerQueue } from '../services/backgroundWorker';
 import { arrowFlightEngine } from '../services/arrowFlightEngine';
 import { SandboxExecutionEngine } from '../services/SandboxExecutionEngine';
 import { PythonCalculationEngine } from '../services/PythonCalculationEngine';
+import { buildWarehousePushdownPlan, type WarehouseDialect } from '../services/warehousePushdown';
 
 const SqlParser = sqlParserPkg.Parser;
 const sqlParser = new SqlParser();
@@ -362,3 +363,89 @@ enterpriseComputeRouter.post('/microvm/execute-async', (req, res) => {
     createdAt: job.createdAt
   });
 });
+
+// 8. Multi-Dialect Read-Only Warehouse SQL Pushdown Planner
+const ALLOWED_PUSHDOWN_DIALECTS = new Set<WarehouseDialect>([
+  'postgres',
+  'snowflake',
+  'bigquery',
+  'redshift',
+  'databricks',
+  'mysql',
+]);
+const ALLOWED_PUSHDOWN_AGGS = new Set<'SUM' | 'AVG' | 'COUNT' | 'MIN' | 'MAX'>([
+  'SUM',
+  'AVG',
+  'COUNT',
+  'MIN',
+  'MAX',
+]);
+
+enterpriseComputeRouter.post('/pushdown-plan', (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ success: false, error: 'Invalid request body.' });
+    }
+
+    const rawDialect = String(body.dialect ?? '').trim().toLowerCase() as WarehouseDialect;
+    if (!ALLOWED_PUSHDOWN_DIALECTS.has(rawDialect)) {
+      return res.status(400).json({
+        success: false,
+        error: `Unsupported warehouse dialect. Allowed: ${Array.from(ALLOWED_PUSHDOWN_DIALECTS).join(', ')}.`,
+      });
+    }
+
+    const rawAgg = body.agg === undefined || body.agg === null ? 'SUM' : String(body.agg).trim().toUpperCase();
+    if (!ALLOWED_PUSHDOWN_AGGS.has(rawAgg as 'SUM' | 'AVG' | 'COUNT' | 'MIN' | 'MAX')) {
+      return res.status(400).json({
+        success: false,
+        error: `Unsupported aggregation. Allowed: ${Array.from(ALLOWED_PUSHDOWN_AGGS).join(', ')}.`,
+      });
+    }
+
+    const tableName = typeof body.tableName === 'string' ? body.tableName.trim() : '';
+    const dimensionCol = typeof body.dimensionCol === 'string' ? body.dimensionCol.trim() : '';
+    const measureCol = typeof body.measureCol === 'string' ? body.measureCol.trim() : '';
+    const dateCol = typeof body.dateCol === 'string' && body.dateCol.trim() ? body.dateCol.trim() : null;
+
+    if (!tableName || !dimensionCol || !measureCol) {
+      return res.status(400).json({
+        success: false,
+        error: 'tableName, dimensionCol, and measureCol are required strings.',
+      });
+    }
+
+    const rawLimit = body.limit === undefined ? 50 : Number(body.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 50;
+
+    const rawRowCount = body.estimatedRowCount === undefined ? 0 : Number(body.estimatedRowCount);
+    const estimatedRowCount = Number.isFinite(rawRowCount)
+      ? Math.max(0, Math.min(10_000_000_000, Math.floor(rawRowCount)))
+      : 0;
+
+    const plan = buildWarehousePushdownPlan(
+      {
+        dialect: rawDialect,
+        tableName,
+        dimensionCol,
+        measureCol,
+        agg: rawAgg as 'SUM' | 'AVG' | 'COUNT' | 'MIN' | 'MAX',
+        dateCol,
+        limit,
+      },
+      estimatedRowCount
+    );
+
+    return res.json({
+      success: true,
+      data: plan,
+    });
+  } catch (err: any) {
+    return res.status(400).json({
+      success: false,
+      error: err?.message || 'Failed to generate warehouse pushdown plan.',
+    });
+  }
+});
+

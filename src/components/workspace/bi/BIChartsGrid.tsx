@@ -1,7 +1,7 @@
 import React from "react";
 import { 
   LineChart as LineChartIcon, BarChart2, PieChart as PieChartIcon, 
-  Maximize2, Edit3, Trash2 
+  Maximize2, Edit3, Trash2, ShieldCheck, GitBranch 
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { CustomWidgetConfig } from "@/components/workspace/CustomWidgetModal";
 import { formatColumnTitle, BI_PALETTE } from "@/lib/biUtils";
+import type { AuditPointPayload } from "@/components/workspace/charts/ChartLineageDrawer";
 
 interface BIChartsGridProps {
   primaryDateCol: string | null;
@@ -28,6 +29,7 @@ interface BIChartsGridProps {
   onToggleDimensionFilter: (dim: string, val: string) => void;
   onEditWidget: (widget: CustomWidgetConfig) => void;
   onDeleteWidget: (id: string) => void;
+  onAuditPoint?: (payload: AuditPointPayload) => void;
 }
 
 function BIChartsGridComponent({
@@ -44,7 +46,8 @@ function BIChartsGridComponent({
   onExpandChart,
   onToggleDimensionFilter,
   onEditWidget,
-  onDeleteWidget
+  onDeleteWidget,
+  onAuditPoint
 }: BIChartsGridProps) {
   return (
     <div className="space-y-4">
@@ -59,6 +62,32 @@ function BIChartsGridComponent({
               Timeline Dynamics & Predictive ML Forecast
             </CardTitle>
             <div className="flex items-center gap-2">
+              {onAuditPoint && primaryMeasureCol && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const last = [...timeSeriesData].reverse().find((d) => d.actual !== undefined && d.actual !== null);
+                    onAuditPoint({
+                      label: last?.name ? `Period ${last.name}` : "Timeline Variance Check",
+                      metric: `Why Did ${formatColumnTitle(primaryMeasureCol)} Change?`,
+                      value: last?.actual != null ? Number(last.actual) : filteredRows.length,
+                      rowCount: filteredRows.length,
+                      datasetName: "BI Canvas Dataset",
+                      dimensionCol: primaryDimCol,
+                      measureCol: primaryMeasureCol,
+                      dateCol: primaryDateCol,
+                      sqlQuery: `SELECT "${primaryDateCol || primaryDimCol}" AS period, SUM("${primaryMeasureCol}") AS total, COUNT(*) AS n FROM public.bi_dataset GROUP BY 1 ORDER BY 1;`,
+                      pythonFormula: `drivers = decompose_variance(df, measure="${primaryMeasureCol}", dimensions=["${primaryDimCol}", "${secondaryDimCol}"])`,
+                    });
+                  }}
+                  className="h-6 text-[10px] bg-[#09090b] border-zinc-800 text-amber-300 hover:border-amber-500/40 px-2 rounded-lg"
+                  title="Run root-cause driver breakdown and lineage audit"
+                >
+                  <GitBranch className="h-3 w-3 mr-1" />
+                  Why?
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -115,7 +144,34 @@ function BIChartsGridComponent({
                     stroke="#6366f1" 
                     strokeWidth={2.5} 
                     fillOpacity={1} 
-                    fill="url(#actualGrad)" 
+                    fill="url(#actualGrad)"
+                    activeDot={
+                      onAuditPoint && primaryMeasureCol
+                        ? {
+                            r: 6,
+                            fill: "#f59e0b",
+                            stroke: "#09090b",
+                            strokeWidth: 2,
+                            cursor: "pointer",
+                            onClick: (_e: unknown, payload: any) => {
+                              const d = payload?.payload;
+                              if (!d) return;
+                              onAuditPoint({
+                                label: `Period ${d.name || "Spike"}`,
+                                metric: `Why Did ${formatColumnTitle(primaryMeasureCol)} Change?`,
+                                value: d.actual != null ? Number(d.actual) : 0,
+                                rowCount: filteredRows.length,
+                                datasetName: "BI Canvas Dataset",
+                                dimensionCol: primaryDimCol,
+                                measureCol: primaryMeasureCol,
+                                dateCol: primaryDateCol,
+                                sqlQuery: `SELECT "${primaryDimCol}", SUM("${primaryMeasureCol}") AS contribution FROM public.bi_dataset WHERE "${primaryDateCol || primaryDimCol}" = '${String(d.name || "").replace(/'/g, "''")}' GROUP BY 1 ORDER BY 2 DESC;`,
+                                pythonFormula: `drivers = decompose_variance(df, measure="${primaryMeasureCol}", dimensions=["${primaryDimCol}", "${secondaryDimCol}"])`,
+                              });
+                            },
+                          }
+                        : undefined
+                    }
                   />
                   {showForecast && (
                     <Area 
@@ -147,6 +203,26 @@ function BIChartsGridComponent({
                 {formatColumnTitle(primaryDimCol)}
               </CardTitle>
               <div className="flex items-center gap-1.5">
+                {onAuditPoint && primaryMeasureCol && (
+                  <button
+                    onClick={() => onAuditPoint({
+                      label: `${formatColumnTitle(primaryDimCol)} Breakdown`,
+                      metric: `SUM(${primaryMeasureCol})`,
+                      value: primaryDimBreakdown[0]?.value ?? 0,
+                      rowCount: filteredRows.length,
+                      datasetName: "BI Canvas Dataset",
+                      dimensionCol: primaryDimCol,
+                      measureCol: primaryMeasureCol,
+                      dateCol: primaryDateCol,
+                      sqlQuery: `SELECT "${primaryDimCol}", SUM("${primaryMeasureCol}") AS volume FROM public.bi_dataset GROUP BY 1 ORDER BY 2 DESC;`,
+                      pythonFormula: `df.groupby("${primaryDimCol}")["${primaryMeasureCol}"].sum().sort_values(ascending=False)`,
+                    })}
+                    className="p-1 text-emerald-400/80 hover:text-emerald-300"
+                    title="Audit Lineage"
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                  </button>
+                )}
                 <button
                   onClick={() => onExpandChart(
                     `${formatColumnTitle(primaryDimCol)} Slices`,
@@ -199,6 +275,26 @@ function BIChartsGridComponent({
                 {formatColumnTitle(secondaryDimCol)}
               </CardTitle>
               <div className="flex items-center gap-1.5">
+                {onAuditPoint && primaryMeasureCol && (
+                  <button
+                    onClick={() => onAuditPoint({
+                      label: `${formatColumnTitle(secondaryDimCol)} Share`,
+                      metric: `SUM(${primaryMeasureCol})`,
+                      value: secondaryDimBreakdown[0]?.value ?? 0,
+                      rowCount: filteredRows.length,
+                      datasetName: "BI Canvas Dataset",
+                      dimensionCol: secondaryDimCol,
+                      measureCol: primaryMeasureCol,
+                      dateCol: primaryDateCol,
+                      sqlQuery: `SELECT "${secondaryDimCol}", SUM("${primaryMeasureCol}") AS volume FROM public.bi_dataset GROUP BY 1 ORDER BY 2 DESC;`,
+                      pythonFormula: `df.groupby("${secondaryDimCol}")["${primaryMeasureCol}"].sum()`,
+                    })}
+                    className="p-1 text-emerald-400/80 hover:text-emerald-300"
+                    title="Audit Lineage"
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                  </button>
+                )}
                 <button
                   onClick={() => onExpandChart(
                     `${formatColumnTitle(secondaryDimCol)} Composition`,
@@ -308,6 +404,26 @@ function BIChartsGridComponent({
                   </CardTitle>
                   
                   <div className="flex items-center gap-1">
+                    {onAuditPoint && (
+                      <button
+                        onClick={() => onAuditPoint({
+                          label: widget.title,
+                          metric: `${widget.aggregation}(${widget.measure})`,
+                          value: wData[0]?.val ?? 0,
+                          rowCount: filteredRows.length,
+                          datasetName: "BI Canvas Dataset",
+                          dimensionCol: widget.dimension,
+                          measureCol: widget.measure,
+                          dateCol: primaryDateCol,
+                          sqlQuery: `SELECT "${widget.dimension}", ${widget.aggregation}("${widget.measure}") AS val FROM public.bi_dataset GROUP BY 1 LIMIT 10;`,
+                          pythonFormula: `df.groupby("${widget.dimension}")["${widget.measure}"].agg("${widget.aggregation.toLowerCase()}")`,
+                        })}
+                        className="text-emerald-400/80 hover:text-emerald-300 p-1"
+                        title="Audit Widget Lineage"
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                      </button>
+                    )}
                     <button 
                       onClick={() => onExpandChart(
                         widget.title,

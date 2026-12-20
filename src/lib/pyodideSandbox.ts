@@ -5,6 +5,7 @@
  */
 
 import { useAuthStore } from "@/stores/authStore";
+import { clientLogger } from "@/lib/clientLogger";
 
 export type PyodideRuntimeStatus = "uninitialized" | "loading" | "ready" | "error";
 
@@ -154,11 +155,11 @@ class PyodideSandboxManager {
       };
 
       this.worker.onerror = (err) => {
-        console.error("Pyodide Sandbox Worker error:", err);
+        clientLogger.error("pyodide.worker_error", { error: err?.message || "Python worker crashed" });
         this.setStatus("error", err?.message || "Python worker crashed");
       };
     } catch (e: any) {
-      console.warn("Failed to spawn Pyodide Sandbox Worker:", e);
+      clientLogger.warn("pyodide.worker_spawn_failed", { error: e?.message || String(e) });
       this.worker = null;
       this.workerSpawned = false;
       this.setStatus("error", e?.message || "Web Workers unavailable");
@@ -299,7 +300,7 @@ class PyodideSandboxManager {
       } catch (postErr) {
         clearTimeout(timeoutId);
         this.activePendingCallbacks.delete(requestId);
-        console.warn("Pyodide postMessage failed:", postErr);
+        clientLogger.warn("pyodide.post_message_failed", { error: postErr instanceof Error ? postErr.message : String(postErr) });
         this.executeServerContainer(cellId, code, dataset).then(resolve);
       }
     });
@@ -411,7 +412,7 @@ class PyodideSandboxManager {
         securityBlocked: Boolean(resData.metrics?.astSecurityPassed === false),
       };
     } catch (err: any) {
-      console.warn("E2B cloud sandbox failover unavailable:", err);
+      clientLogger.warn("pyodide.e2b_failover_unavailable", { error: err?.message || String(err) });
     }
 
     const duration = ((performance.now() - startTime) / 1000).toFixed(2);

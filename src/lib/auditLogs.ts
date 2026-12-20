@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { useAuthStore } from '@/stores/authStore';
+import { clientLogger } from './clientLogger';
 
 export interface CreateAuditLogInput {
   action: string;
@@ -44,7 +45,7 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<AuditL
       .maybeSingle();
 
     if (error) {
-      console.warn("[createAuditLog warning]", error.message);
+      clientLogger.warn("audit_logs.create_warning", { action: input.action, error: error.message });
       return {
         id: `local-${Date.now()}`,
         user_id: targetUserId || undefined,
@@ -59,7 +60,7 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<AuditL
 
     return data as AuditLogItem;
   } catch (err) {
-    console.error("[createAuditLog Exception]", err);
+    clientLogger.error("audit_logs.create_exception", { action: input.action, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
 }
@@ -103,7 +104,7 @@ export async function fetchAuditLogs(limit = 100): Promise<AuditLogItem[]> {
       user_email: item.users?.email || item.user_id || 'System'
     }));
   } catch (e) {
-    console.error("fetchAuditLogs error:", e);
+    clientLogger.error("audit_logs.fetch_failed", { error: e instanceof Error ? e.message : String(e) });
     return [];
   }
 }

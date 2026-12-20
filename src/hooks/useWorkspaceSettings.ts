@@ -7,6 +7,7 @@ import { createNotification } from "@/lib/notifications";
 import { getAiUsageCount } from "@/lib/telemetry";
 import { useTheme } from "@/providers/ThemeProvider";
 import { safeFetchJson } from "@/lib/utils";
+import { clientLogger } from "@/lib/clientLogger";
 
 export const SETTINGS_TAB_ALIASES: Record<string, string> = {
   overview: "overview",
@@ -315,7 +316,7 @@ export function useWorkspaceSettings() {
       if (mergedPrefs.displayLanguage) setDisplayLanguage(mergedPrefs.displayLanguage);
       if (mergedPrefs.displayTimezone) setDisplayTimezone(mergedPrefs.displayTimezone);
     } catch (err) {
-      console.error("Failed to load settings", err);
+      clientLogger.error("workspace_settings_load_failed", { error: String(err) });
     }
   }
 
@@ -367,7 +368,7 @@ export function useWorkspaceSettings() {
       setPortfolio(merged.portfolio || prefs.portfolio || "");
       setAvatarUrl(merged.avatar_url || user?.user_metadata?.avatar_url || "");
     } catch (err) {
-      console.error(err);
+      clientLogger.error("workspace_settings_action_failed", { error: String(err) });
     }
   }
 
@@ -385,7 +386,7 @@ export function useWorkspaceSettings() {
       const { data, error } = await supabase.from("api_keys").select("*").eq("user_id", user?.id).order("created_at", { ascending: false });
       if (!error && data) setApiKeys(data);
     } catch (err) {
-      console.error(err);
+      clientLogger.error("workspace_settings_action_failed", { error: String(err) });
     }
   }
 
@@ -394,7 +395,7 @@ export function useWorkspaceSettings() {
       const { data, error } = await supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(20);
       if (!error && data) setAuditLogs(data);
     } catch (err) {
-      console.error(err);
+      clientLogger.error("workspace_settings_action_failed", { error: String(err) });
     }
   }
 
@@ -406,7 +407,7 @@ export function useWorkspaceSettings() {
         setDatasetCount(count || 0);
       }
     } catch (err) {
-      console.error(err);
+      clientLogger.error("workspace_settings_action_failed", { error: String(err) });
     }
   }
 
@@ -431,7 +432,7 @@ export function useWorkspaceSettings() {
       if (key === "theme") updates.theme = value;
       await supabase.from("settings").upsert(updates, { onConflict: "user_id" });
     } catch (err) {
-      console.error("Error saving setting", err);
+      clientLogger.error("workspace_settings_save_failed", { error: String(err) });
     }
   };
 

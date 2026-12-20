@@ -10,6 +10,8 @@ import { pyodideSandbox, PyodideRuntimeStatus } from "@/lib/pyodideSandbox";
 import { lspClient } from "@/lib/lspClient";
 import { checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import { getAuthHeaders } from "@/lib/workspaceApi";
+import { fetchVerifiedMetricsBlock, detectMetricDrift, type VerifiedMetricRecord } from "@/lib/verifiedMetricsClient";
+import { clientLogger } from "@/lib/clientLogger";
 import NotebookCopilot from "@/components/workspace/NotebookCopilot";
 import { NotebookToolbar } from "@/components/workspace/notebooks/NotebookToolbar";
 import { NotebookParametersBar } from "@/components/workspace/notebooks/NotebookParametersBar";
@@ -178,6 +180,21 @@ export default function Notebooks() {
     }
   });
   const [snapshotName, setSnapshotName] = useState("");
+  const [governedMetrics, setGovernedMetrics] = useState<VerifiedMetricRecord[]>([]);
+  const [governedMetricsBlock, setGovernedMetricsBlock] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    fetchVerifiedMetricsBlock().then(({ metrics, promptBlock }) => {
+      if (active) {
+        setGovernedMetrics(metrics);
+        setGovernedMetricsBlock(promptBlock);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Subscribe to live Pyodide WASM worker status
   useEffect(() => {
@@ -269,7 +286,7 @@ export default function Notebooks() {
       localStorage.setItem("vivexa_notebooks_saved_at", now.toISOString());
       setLastAutosavedAt(now);
     } catch (err) {
-      console.warn("[Notebooks] Local storage write failed:", err);
+      clientLogger.warn("notebooks_local_write_failed", { error: String(err) });
     } finally {
       setIsAutosaving(false);
     }
@@ -330,7 +347,7 @@ export default function Notebooks() {
           }
         }
       } catch (err) {
-        console.warn("[Notebooks] Failed to hydrate from localStorage:", err);
+        clientLogger.warn("notebooks_local_hydrate_failed", { error: String(err) });
       }
 
       if (session?.access_token) {
@@ -484,7 +501,7 @@ export default function Notebooks() {
               }
             }
           } catch (err) {
-            console.warn("[Notebooks] virtual-rows fetch failed:", err);
+            clientLogger.warn("notebooks_virtual_rows_failed", { error: String(err) });
           }
         }
 
@@ -503,7 +520,7 @@ export default function Notebooks() {
         // Pre-register into DuckDB-WASM so SQL queries run instantly
         if (rows.length > 0) {
           duckdbEngine.registerDatasetAliases(rows, ds.name).catch((e) => {
-            console.warn("[Notebooks] DuckDB pre-registration skipped:", e);
+            clientLogger.warn("notebooks_duckdb_prereg_skipped", { error: String(e) });
           });
         }
 
@@ -1627,7 +1644,12 @@ export default function Notebooks() {
         }
 
         if (repaired_code) {
-          updateCellCode(cellId, extractCodeFromMarkdown(repaired_code));
+          const cleanCode = extractCodeFromMarkdown(repaired_code);
+          const drifts = detectMetricDrift(cleanCode, governedMetrics);
+          if (drifts.length > 0) {
+            toast.warning(`Metric Layer Drift: ${drifts[0].reason}`);
+          }
+          updateCellCode(cellId, cleanCode);
           if (
             target_type &&
             (target_type === "python" || target_type === "sql" || target_type === "markdown") &&
@@ -1690,7 +1712,7 @@ export default function Notebooks() {
         },
         body: JSON.stringify({
           mode: modeMap[action],
-          prompt: promptMap[action],
+          prompt: [governedMetricsBlock, promptMap[action]].filter(Boolean).join("\n\n"),
           cellCode: cell.code,
           cellType: cell.type,
           allCells: activeNb.cells,
@@ -1755,7 +1777,7 @@ export default function Notebooks() {
         },
         body: JSON.stringify({
           mode: "generate_cell",
-          prompt: aiPrompt,
+          prompt: [governedMetricsBlock, aiPrompt].filter(Boolean).join("\n\n"),
           allCells: activeNb.cells,
           datasetMeta: selectedDataset
             ? {

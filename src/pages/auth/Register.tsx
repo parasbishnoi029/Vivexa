@@ -8,6 +8,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { Logo } from "@/components/ui/Logo";
 import { AUTH_CONFIG, isSocialLoginEnabled } from "@/config/authConfig";
 import { validateInvitationToken, acceptWorkspaceInvitation } from "@/lib/invitations";
+import { clientLogger } from "@/lib/clientLogger";
 import HCaptcha from '@hcaptcha/react-hcaptcha';
 
 export default function Register() {
@@ -204,7 +205,7 @@ export default function Register() {
       }
       // 3. User Already Exists
       else if (errMessage.includes("already registered") || errMessage.includes("user already exists")) {
-        console.log("Attempting automatic sign in due to existing account...");
+        clientLogger.info("auth.register_existing_account_signin");
         const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
           email: formData.email,
           password: formData.password,
@@ -231,7 +232,7 @@ export default function Register() {
       }
       // 5. SMTP / Email Delivery
       else if (errMessage.includes("smtp") || errMessage.includes("email")) {
-        console.error("🚨 EMAIL DELIVERY FAILED: Supabase encountered an SMTP or Email Service error.", error);
+        clientLogger.error("auth.register_email_delivery_failed", { error: error.message });
         finalErrorMessage = `Email Delivery Failed: ${error.message}. Please verify your Supabase SMTP settings.`;
       }
 
@@ -244,7 +245,7 @@ export default function Register() {
       try {
         await acceptWorkspaceInvitation(inviteInfo.id);
       } catch (acceptErr) {
-        console.warn("Post-signup invitation accept notice:", acceptErr);
+        clientLogger.warn("auth.register_invite_accept_notice", { error: acceptErr instanceof Error ? acceptErr.message : String(acceptErr) });
       }
     }
 
@@ -256,7 +257,7 @@ export default function Register() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: formData.email, firstName: formData.firstName })
-      }).catch(err => console.error("Failed to send welcome email:", err));
+      }).catch(err => clientLogger.error("auth.register_welcome_email_failed", { error: err instanceof Error ? err.message : String(err) }));
       
       setStatus("success");
       setTimeout(() => {

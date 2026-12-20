@@ -1,4 +1,5 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
+import { clientLogger } from "./clientLogger";
 
 export interface DuckDBQueryResult {
   columns: string[];
@@ -107,7 +108,7 @@ class DuckDBEngineService {
         await this.restoreTablesFromOpfs();
         return true;
       } catch (err) {
-        console.warn("DuckDB WASM worker initialization failed:", err);
+        clientLogger.warn("duckdb.worker_init_failed", { error: err instanceof Error ? err.message : String(err) });
         this.isReady = false;
         this.isInitializing = false;
         this.initPromise = null;
@@ -207,7 +208,7 @@ class DuckDBEngineService {
         try {
           await this.conn.query(`CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM "dataset";`);
         } catch (err) {
-          console.warn(`DuckDB alias view creation skipped for ${alias}:`, err);
+          clientLogger.warn("duckdb.alias_view_skipped", { alias, error: err instanceof Error ? err.message : String(err) });
         }
       }
     }
@@ -291,7 +292,7 @@ class DuckDBEngineService {
         this.persistToOpfs(fileName, jsonStr).catch(() => {});
       }
     } catch (e) {
-      console.warn(`DuckDB WASM table creation for ${cleanName} failed:`, e);
+      clientLogger.warn("duckdb.table_register_failed", { table: cleanName, error: e instanceof Error ? e.message : String(e) });
     }
 
     return info;
@@ -340,7 +341,7 @@ class DuckDBEngineService {
         this.persistToOpfs(fileName, csvContent).catch(() => {});
       }
     } catch (e) {
-      console.warn(`DuckDB WASM CSV registration for ${cleanName} failed:`, e);
+      clientLogger.warn("duckdb.csv_register_failed", { table: cleanName, error: e instanceof Error ? e.message : String(e) });
     }
 
     return info;

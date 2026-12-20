@@ -1,7 +1,8 @@
 import { supabase } from "@/lib/supabase";
+import { clientLogger } from "@/lib/clientLogger";
 
 export async function diagnoseDatabaseSync() {
-  console.log("=== VIVEXA DATABASE DIAGNOSTIC ===");
+  clientLogger.info("diagnostic.db_sync_started");
   
   let profilesCount = 0;
   let membersCount = 0;
@@ -13,7 +14,7 @@ export async function diagnoseDatabaseSync() {
       profilesCount = count;
     }
   } catch (e: any) {
-    console.warn("Profiles count fetch error:", e.message);
+    clientLogger.warn("diagnostic.profiles_count_failed", { error: e?.message || String(e) });
   }
 
   try {
@@ -22,7 +23,7 @@ export async function diagnoseDatabaseSync() {
       membersCount = count;
     }
   } catch (e: any) {
-    console.warn("Workspace members count fetch error:", e.message);
+    clientLogger.warn("diagnostic.members_count_failed", { error: e?.message || String(e) });
   }
 
   try {
@@ -42,6 +43,6 @@ export async function diagnoseDatabaseSync() {
     timestamp: new Date().toISOString()
   };
 
-  console.log("Diagnostic Results:", results);
+  clientLogger.info("diagnostic.db_sync_completed", results);
   return results;
 }

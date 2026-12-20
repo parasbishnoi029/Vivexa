@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { clientLogger } from './clientLogger';
 
 export interface DataStudioProcedureParams {
   datasetId: string;
@@ -40,12 +41,12 @@ export async function executeDataStudioProcedure(params: DataStudioProcedurePara
     });
 
     if (!rpcError && rpcData) {
-      console.log('[DATA STUDIO SP] Executed process_dataset_studio stored procedure:', rpcData);
+      clientLogger.info('data_studio.rpc_process_executed', { datasetId });
       rpcSuccess = true;
       rpcResultData = rpcData;
     }
   } catch (err) {
-    console.warn('[DATA STUDIO SP] process_dataset_studio RPC unavailable or pending creation:', err);
+    clientLogger.warn('data_studio.rpc_process_unavailable', { datasetId, error: err instanceof Error ? err.message : String(err) });
   }
 
   // 2. Attempt secondary Supabase stored procedure: update_dataset_stats
@@ -59,12 +60,12 @@ export async function executeDataStudioProcedure(params: DataStudioProcedurePara
       });
 
       if (!statsError && statsData) {
-        console.log('[DATA STUDIO SP] Executed update_dataset_stats stored procedure:', statsData);
+        clientLogger.info('data_studio.rpc_stats_executed', { datasetId });
         rpcSuccess = true;
         rpcResultData = statsData;
       }
     } catch (err) {
-      console.warn('[DATA STUDIO SP] update_dataset_stats RPC unavailable:', err);
+      clientLogger.warn('data_studio.rpc_stats_unavailable', { datasetId, error: err instanceof Error ? err.message : String(err) });
     }
   }
 

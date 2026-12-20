@@ -172,19 +172,37 @@ export function giniImpurity(counts: number[]): number {
 /**
  * Parses currency/percentage/comma-formatted cells with exact parity to Python safe_float.
  */
-export function parseNumericCell(v: any): number | null {
-  if (v === null || v === undefined || typeof v === "boolean") return null;
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+export function isNullLike(v: any): boolean {
+  if (v === null || v === undefined) return true;
+  if (typeof v === "number") return !Number.isFinite(v);
+  if (typeof v === "boolean") return false;
   const s = String(v).trim();
-  if (!s) return null;
+  if (!s || s === "-") return true;
   const lower = s.toLowerCase();
-  if (lower === "null" || lower === "nan" || lower === "n/a" || lower === "na" || lower === "none" || lower === "undefined") {
-    return null;
+  return (
+    lower === "null" ||
+    lower === "nan" ||
+    lower === "n/a" ||
+    lower === "na" ||
+    lower === "none" ||
+    lower === "undefined"
+  );
+}
+
+export function parseNumericCell(v: any): number | null {
+  if (isNullLike(v) || typeof v === "boolean") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  let s = String(v).trim();
+  let isNegativeAccounting = false;
+  if (/^\([^()]+\)$/.test(s)) {
+    s = s.slice(1, -1).trim();
+    isNegativeAccounting = true;
   }
   const cleaned = s.replace(/[\$€£₹¥,\s%]/g, "");
   if (!cleaned) return null;
   const num = Number(cleaned);
-  return Number.isFinite(num) ? num : null;
+  if (!Number.isFinite(num)) return null;
+  return isNegativeAccounting ? -num : num;
 }
 
 function invertMatrix(matrix: number[][]): number[][] | null {
@@ -485,11 +503,9 @@ export function profileDataset(
 
   for (const colName of columnsList) {
     const rawValues = rawRows.map(r => r[colName]);
-    const nullValues = rawValues.filter(v => v === null || v === undefined || v === "" || String(v).trim().toLowerCase() === "null" || String(v).trim().toLowerCase() === "nan");
-    const nullCount = nullValues.length;
+    const nonNullValues = rawValues.filter(v => !isNullLike(v));
+    const nullCount = totalRows - nonNullValues.length;
     const nullPercentage = parseFloat(((nullCount / totalRows) * 100).toFixed(2));
-
-    const nonNullValues = rawValues.filter(v => v !== null && v !== undefined && v !== "" && String(v).trim().toLowerCase() !== "null" && String(v).trim().toLowerCase() !== "nan");
     const uniqueValueSet = new Set(nonNullValues.map(v => String(v).trim()));
     const uniqueCount = uniqueValueSet.size;
     const uniquenessPercentage = nonNullValues.length > 0 ? parseFloat(((uniqueCount / nonNullValues.length) * 100).toFixed(2)) : 0;
@@ -512,7 +528,12 @@ export function profileDataset(
       let isStrictBoolCount = 0;
       let isDateCount = 0;
 
-      const sampleSlice = nonNullValues.slice(0, 100);
+      const sampleSize = Math.min(1000, nonNullValues.length);
+      const stride = sampleSize > 0 ? Math.max(1, Math.floor(nonNullValues.length / sampleSize)) : 1;
+      const sampleSlice: any[] = [];
+      for (let idx = 0; idx < nonNullValues.length && sampleSlice.length < sampleSize; idx += stride) {
+        sampleSlice.push(nonNullValues[idx]);
+      }
       for (const val of sampleSlice) {
         if (typeof val === 'boolean') {
           isStrictBoolCount++;
@@ -580,7 +601,7 @@ export function profileDataset(
           validNumArr = numArr.filter(n => n >= 0 && n <= 120);
           domainInvalidCount = numArr.length - validNumArr.length;
           // Count non-numeric strings that might have been filtered out earlier
-          const stringAges = nonNullValues.filter(v => isNaN(Number(String(v).replace(/[\$,€,£,₹,¥\s,]/g, '').trim())));
+          const stringAges = nonNullValues.filter(v => parseNumericCell(v) === null);
           domainInvalidCount += stringAges.length;
 
           if (validNumArr.length > 0) {
@@ -694,18 +715,21 @@ export function profileDataset(
   const emptyColsCount = columnProfiles.filter(c => c.nullPercentage === 100).length;
   const emptyColsRatio = totalCols > 0 ? emptyColsCount / totalCols : 0;
 
-  // Detect categorical inconsistencies (casing mismatches or spelling variants)
+  // Detect categorical inconsistencies (casing mismatches or spelling variants) across ALL unique values
   let categoricalInconsistencyCount = 0;
-  for (const col of columnProfiles) {
-    if (col.categoricalStats?.topCategories && col.categoricalStats.topCategories.length > 1) {
-      const seenLower = new Set<string>();
-      for (const cat of col.categoricalStats.topCategories) {
-        const lower = cat.value.toLowerCase().trim();
-        if (seenLower.has(lower)) {
-          categoricalInconsistencyCount++;
-        } else {
-          seenLower.add(lower);
-        }
+  for (const colName of categoricalCols) {
+    const seenLower = new Map<string, string>();
+    const countedVariants = new Set<string>();
+    for (const r of rawRows) {
+      const v = r[colName];
+      if (isNullLike(v)) continue;
+      const trimmed = String(v).trim();
+      const lower = trimmed.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.set(lower, trimmed);
+      } else if (seenLower.get(lower) !== trimmed && !countedVariants.has(trimmed)) {
+        countedVariants.add(trimmed);
+        categoricalInconsistencyCount++;
       }
     }
   }
@@ -808,14 +832,31 @@ export function profileDataset(
 
   let integrityScore = Math.max(0, Math.min(100, Math.round(100 - (idCols.length === 0 ? 10 : 0) - (duplicateRatio * 30) - (emptyColsRatio * 20))));
   let reliabilityScore = Math.max(0, Math.min(100, Math.round(100 - (overallOutlierRatio * 30) - (overallNullRatio * 30) - skewnessPenaltyDQ)));
-  let freshnessScore = datetimeCols.length > 0 ? 95 : 85;
+  let freshnessScore = 70;
+  const maxDateValues = columnProfiles
+    .map(c => c.datetimeStats?.maxDate)
+    .filter((d): d is string => Boolean(d))
+    .map(d => Date.parse(d))
+    .filter(ms => Number.isFinite(ms));
+  if (maxDateValues.length > 0) {
+    const newestMs = Math.max(...maxDateValues);
+    const ageDays = Math.max(0, (Date.now() - newestMs) / (1000 * 60 * 60 * 24));
+    if (ageDays <= 7) freshnessScore = 98;
+    else if (ageDays <= 30) freshnessScore = 92;
+    else if (ageDays <= 90) freshnessScore = 85;
+    else if (ageDays <= 365) freshnessScore = 72;
+    else freshnessScore = 58;
+  }
 
   let riskLevel: 'Low' | 'Medium' | 'High' | 'Critical' = 'Low';
   if (dataQualityScore < 50 || duplicateRatio > 0.2) riskLevel = 'Critical';
   else if (dataQualityScore < 70 || overallNullRatio > 0.15 || constantColRatio > 0.1) riskLevel = 'High';
   else if (dataQualityScore < 85 || overallNullRatio > 0.05 || highCardRatio > 0.2) riskLevel = 'Medium';
 
-  const confidenceScore = Math.max(85, Math.min(99, Math.round(dataQualityScore * 0.5 + completenessScore * 0.3 + 15)));
+  const confidenceScore = Math.max(
+    15,
+    Math.min(99, Math.round(dataQualityScore * 0.55 + completenessScore * 0.3 + consistencyScore * 0.15))
+  );
 
   // 5. Generate Exact Statistical Tests (Zero Hardcoded p-values)
   const statisticalTests: StatisticalTestResult[] = [];
@@ -972,9 +1013,10 @@ export function profileDataset(
         binsMap[binIdx]++;
       }
 
+      const decimals = binWidth < 0.01 ? 4 : binWidth < 0.1 ? 3 : binWidth < 1 ? 2 : 1;
       const bins = binsMap.map((count, i) => {
-        const start = (minV + i * binWidth).toFixed(1);
-        const end = (minV + (i + 1) * binWidth).toFixed(1);
+        const start = (minV + i * binWidth).toFixed(decimals);
+        const end = (minV + (i + 1) * binWidth).toFixed(decimals);
         return { label: `${start}-${end}`, count };
       });
 
@@ -1007,7 +1049,10 @@ export function profileDataset(
     for (const r of rawRows) {
       const rawDate = r[dateCol];
       if (!rawDate) continue;
-      const d = String(rawDate).split('T')[0].substring(0, 7); // YYYY-MM
+      const ms = Date.parse(String(rawDate));
+      const d = Number.isFinite(ms)
+        ? new Date(ms).toISOString().slice(0, 7)
+        : String(rawDate).split('T')[0].substring(0, 7);
       const v = parseNumericCell(r[valCol]);
       if (d && v !== null) {
         if (!trendMap[d]) trendMap[d] = { sum: 0, count: 0 };

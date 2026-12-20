@@ -11,11 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/authStore";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { clientLogger } from "@/lib/clientLogger";
 import { toast } from "sonner";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
 import { fetchWorkspaceDatasetById, fetchDatasetRows, fetchWorkspaceProjects, getAuthHeaders } from "@/lib/workspaceApi";
 import { incrementAiUsage, checkAndConsumeQuota, triggerLimitModal } from "@/lib/limits";
 import { TwoStepResultPanel } from "@/components/workspace/TwoStepResultPanel";
+import { ForecastFanAndWhatIf } from "@/components/workspace/charts/ForecastFanAndWhatIf";
+import { ChartLineageDrawer, type AuditPointPayload } from "@/components/workspace/charts/ChartLineageDrawer";
 import { 
   ResponsiveContainer, Area, XAxis, YAxis, CartesianGrid, 
   Tooltip as ChartTooltip, Legend, ComposedChart, Line 
@@ -47,6 +50,7 @@ export default function Forecasting() {
   const [datasets, setDatasets] = useState<any[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
   const [isDatasetsLoading, setIsDatasetsLoading] = useState(true);
+  const [scenarioAuditPoint, setScenarioAuditPoint] = useState<AuditPointPayload | null>(null);
 
   const [columns, setColumns] = useState<string[]>([]);
   const [isColumnsLoading, setIsColumnsLoading] = useState(false);
@@ -111,7 +115,7 @@ export default function Forecasting() {
       if (error) throw error;
       setWorkspaces(data || []);
     } catch (err: any) {
-      console.error("Error loading workspaces:", err);
+      clientLogger.error("forecasting_load_workspaces_failed", { error: String(err) });
       setWorkspaces([]);
     } finally {
       setIsWorkspacesLoading(false);
@@ -124,7 +128,7 @@ export default function Forecasting() {
       const list = await fetchWorkspaceProjects();
       setProjects(list || []);
     } catch (err: any) {
-      console.error("Error loading projects:", err);
+      clientLogger.error("forecasting_load_projects_failed", { error: String(err) });
       setProjects([]);
     } finally {
       setIsProjectsLoading(false);
@@ -155,7 +159,7 @@ export default function Forecasting() {
         setDatasets(sampleList);
       }
     } catch (err: any) {
-      console.error("Error loading datasets:", err);
+      clientLogger.error("forecasting_load_datasets_failed", { error: String(err) });
       setDatasets(sampleList);
     } finally {
       setIsDatasetsLoading(false);
@@ -273,7 +277,7 @@ export default function Forecasting() {
         setForecastHistory(json.data);
       }
     } catch (err: any) {
-      console.error("Error loading forecast history:", err);
+      clientLogger.error("forecasting_load_history_failed", { error: String(err) });
     } finally {
       setIsHistoryLoading(false);
     }
@@ -331,7 +335,7 @@ export default function Forecasting() {
         }
       }
     } catch (err: any) {
-      console.error("Error detecting columns:", err);
+      clientLogger.error("forecasting_detect_columns_failed", { error: String(err) });
       toast.error("Failed to auto-discover dataset schema.");
     } finally {
       setIsColumnsLoading(false);
@@ -463,7 +467,7 @@ export default function Forecasting() {
       incrementAiUsage(1);
       toast.success(`2-Step Forecast verified via ${twoStepResult.model_name}`);
     } catch (err: any) {
-      console.error("2-Step Forecast error:", err);
+      clientLogger.error("forecasting_two_step_failed", { error: String(err) });
       toast.error(err.message || "Failed to execute 2-step forecast pipeline.");
     } finally {
       setIsGenerating(false);
@@ -1141,6 +1145,23 @@ export default function Forecasting() {
                   </CardContent>
                 </Card>
 
+                {/* Live What-If Sensitivity Sliders & P10 / P50 / P90 Fan Chart */}
+                <ForecastFanAndWhatIf
+                  points={chartData}
+                  metricLabel={forecastResult.model_name || "Forecast Projection"}
+                  onAuditScenario={({ p10End, p50End, p90End, params }) =>
+                    setScenarioAuditPoint({
+                      label: `What-If Scenario (${forecastResult.horizon} periods)`,
+                      metric: `P10=${p10End.toLocaleString()} · P50=${p50End.toLocaleString()} · P90=${p90End.toLocaleString()}`,
+                      value: p50End,
+                      rowCount: chartData.length,
+                      datasetName: datasets.find((d) => d.id === selectedDatasetId)?.name || "Forecast Dataset",
+                      sqlQuery: `-- Scenario snapshot on baseline model '${forecastResult.model_name}'\n-- Parameters: ${params}`,
+                      pythonFormula: `p50 = (base + seasonal_delta) * (1 + (growth - churn)/100)**(2*h) * (1 + price/100)\np10, p90 = p50 - 1.2816*sigma_h, p50 + 1.2816*sigma_h`,
+                    })
+                  }
+                />
+
                 {/* Replication Notebook & Export options */}
                 <Card className="bg-[#111114] border-zinc-800/60 backdrop-blur-xl">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-zinc-800/50">
@@ -1182,6 +1203,12 @@ export default function Forecasting() {
         </div>
 
       </div>
+
+      <ChartLineageDrawer
+        point={scenarioAuditPoint}
+        rows={[]}
+        onClose={() => setScenarioAuditPoint(null)}
+      />
 
     </motion.div>
   );

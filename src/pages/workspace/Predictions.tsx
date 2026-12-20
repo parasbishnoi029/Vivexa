@@ -12,6 +12,7 @@ import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
 import { fetchWorkspaceDatasets, fetchDatasetRows } from "@/lib/workspaceApi";
 import { toast } from "sonner";
 import { incrementAiUsage } from "@/lib/telemetry";
+import { clientLogger } from "@/lib/clientLogger";
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
 
 const container = {
@@ -75,7 +76,7 @@ export default function Predictions() {
         setDatasets(sampleList);
         setSelectedDatasetId(sampleList[0].id);
       } catch (err) {
-        console.error(err);
+        clientLogger.error("predictions_load_error", { error: String(err) });
         setDatasets(sampleList);
         setSelectedDatasetId(sampleList[0].id);
       } finally {
@@ -110,7 +111,7 @@ export default function Predictions() {
           setFeatureColumns(cols.slice(0, cols.length - 1));
         }
       } catch (err) {
-        console.error("Failed to load dataset for predictions:", err);
+        clientLogger.error("predictions_dataset_load_error", { error: String(err) });
         setCachedRows([]);
         if (Array.isArray(ds.columns) && ds.columns.length > 0) {
           setColumns(ds.columns);
@@ -223,7 +224,7 @@ export default function Predictions() {
       incrementAiUsage(1);
       toast.success(`2-Step Model Ready (${pred.modelEngine} -> Free Open-Source LLM Diagnostics)`);
     } catch (err: any) {
-      console.error("2-Step ML Training failed:", err);
+      clientLogger.error("predictions_train_error", { error: String(err) });
       toast.error(err.message || "Failed to execute 2-step Python training pipeline.");
     } finally {
       setIsTraining(false);
@@ -272,7 +273,7 @@ export default function Predictions() {
       }
       toast.success("2-Step Python inference verified!");
     } catch (err: any) {
-      console.error("Inference error:", err);
+      clientLogger.error("predictions_inference_error", { error: String(err) });
       toast.error(err.message || "Inference failed.");
     } finally {
       setIsInferring(false);

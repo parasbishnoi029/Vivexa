@@ -12,6 +12,7 @@ import { parseDatasetFile } from "@/lib/datasetParser";
 import { cleanDataset } from "@/lib/dataCleaning";
 import { useAuthStore } from "@/stores/authStore";
 import { fetchDatasetRows, saveWorkspaceReport } from "@/lib/workspaceApi";
+import { clientLogger } from "@/lib/clientLogger";
 import { toast } from "sonner";
 
 export const ARCHETYPES = [
@@ -281,7 +282,7 @@ export function SynthesizeReportModal({
               validation = AnalysisValidator.runFullValidation(profile, rawRows);
             }
           } catch (e) {
-            console.warn("Storage fetch skipped, generating grounded profile:", e);
+            clientLogger.warn("report_modal.storage_fetch_skipped", { error: e instanceof Error ? e.message : String(e) });
           }
         }
       } else if (sourceMode === "custom_db") {
@@ -431,7 +432,7 @@ export function SynthesizeReportModal({
           }
         }
       } catch (apiErr) {
-        console.warn("Backend report generator fallback activated:", apiErr);
+        clientLogger.warn("report_modal.backend_fallback", { error: apiErr instanceof Error ? apiErr.message : String(apiErr) });
       }
 
       // Compute deterministic metrics & data hygiene audit regardless of API or fallback path
@@ -642,7 +643,7 @@ export function SynthesizeReportModal({
             newReportPayload.id = savedReport.id;
           }
         } catch (dbErr) {
-          console.warn("Saved to local state:", dbErr);
+          clientLogger.warn("report_modal.saved_local_fallback", { error: dbErr instanceof Error ? dbErr.message : String(dbErr) });
         }
       }
 
@@ -650,7 +651,7 @@ export function SynthesizeReportModal({
       onReportGenerated(newReportPayload);
       onClose();
     } catch (err: any) {
-      console.error(err);
+      clientLogger.error("report_modal.synthesize_failed", { error: err?.message || String(err) });
       toast.error("Failed to synthesize report: " + (err.message || "Unknown error"));
     } finally {
       setIsGenerating(false);

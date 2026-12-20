@@ -1,5 +1,6 @@
 import { User } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import { clientLogger } from "./clientLogger";
 
 export async function syncUserAndWorkspace(user: User) {
   if (!user || !user.id) return;
@@ -27,7 +28,7 @@ export async function syncUserAndWorkspace(user: User) {
       }, { onConflict: 'id' });
 
       if (userErr) {
-        console.warn("syncUserAndWorkspace user upsert note:", userErr.message);
+        clientLogger.warn("sync_user_upsert_note", { error: userErr.message });
       }
     }
 
@@ -42,7 +43,7 @@ export async function syncUserAndWorkspace(user: User) {
         updated_at: new Date().toISOString()
       }, { onConflict: 'user_id' });
       if (profileErr) {
-        console.warn("syncUserAndWorkspace profile upsert note:", profileErr.message);
+        clientLogger.warn("sync_profile_upsert_note", { error: profileErr.message });
       }
     }
 
@@ -68,10 +69,10 @@ export async function syncUserAndWorkspace(user: User) {
       if (newWs && newWs.length > 0) {
         workspaceId = newWs[0].id;
       } else if (wsErr) {
-        console.warn("syncUserAndWorkspace workspace insert note:", wsErr.message);
+        clientLogger.warn("sync_workspace_insert_note", { error: wsErr.message });
       }
     } else {
-      console.warn("syncUserAndWorkspace select error:", selectErr.message);
+      clientLogger.warn("sync_workspace_select_error", { error: selectErr.message });
     }
 
     // 4. Sync workspace_members
@@ -141,7 +142,7 @@ export async function syncUserAndWorkspace(user: User) {
       } catch (_) {}
     }
   } catch (err) {
-    console.error("Error in syncUserAndWorkspace:", err);
+    clientLogger.error("sync_user_workspace_error", { error: String(err) });
   }
 }
 

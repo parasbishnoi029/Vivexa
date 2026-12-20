@@ -13,31 +13,64 @@ import { Skeleton } from "./components/ui/skeleton";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { useAuthStore } from "./stores/authStore";
 import { AnimatePresence, motion } from "motion/react";
+import WorkspaceLayout from "./layouts/WorkspaceLayout";
 
-// Helper for resilient lazy imports
+// Helper for resilient lazy imports with in-memory backoff and time-scoped reload guard
+const CHUNK_RELOAD_KEY = "page_reloaded_for_chunk_error_at";
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
+
+function isDynamicImportError(error: unknown): boolean {
+  const msg = String((error as any)?.message || error || "");
+  return (
+    msg.includes("Failed to fetch dynamically imported module") ||
+    msg.includes("Importing a module script failed") ||
+    msg.includes("Loading chunk") ||
+    msg.includes("ChunkLoadError")
+  );
+}
+
 function lazyWithRetry<T extends React.ComponentType<any>>(factory: () => Promise<{ default: T }>) {
   return lazy(async () => {
-    const pageHasAlreadyBeenReloaded = JSON.parse(
-      window.sessionStorage.getItem('page_reloaded_for_chunk_error') || 'false'
-    );
+    const delays = [0, 250, 750, 1500];
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+      try {
+        const component = await factory();
+        try {
+          window.sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+          window.sessionStorage.removeItem("page_reloaded_for_chunk_error");
+        } catch {
+          // ignore storage errors
+        }
+        return component;
+      } catch (error) {
+        lastError = error;
+        if (!isDynamicImportError(error)) {
+          throw error;
+        }
+      }
+    }
 
     try {
-      const component = await factory();
-      window.sessionStorage.setItem('page_reloaded_for_chunk_error', 'false');
-      return component;
-    } catch (error: any) {
-      if (!pageHasAlreadyBeenReloaded) {
-        window.sessionStorage.setItem('page_reloaded_for_chunk_error', 'true');
+      const lastReloadAt = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || "0");
+      if (!lastReloadAt || Date.now() - lastReloadAt > CHUNK_RELOAD_COOLDOWN_MS) {
+        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
         window.location.reload();
         return new Promise<{ default: T }>(() => {});
       }
-      throw error;
+    } catch {
+      // ignore storage errors and fall through to throw
     }
+
+    throw lastError;
   });
 }
 
-// Core layouts - Lazy loaded for code splitting
-const WorkspaceLayout = lazyWithRetry(() => import("./layouts/WorkspaceLayout"));
+// Secondary layouts - Lazy loaded for code splitting (WorkspaceLayout is imported statically for instant shell stability)
 const AdminLayout = lazyWithRetry(() => import("./layouts/AdminLayout"));
 const PublicLayout = lazyWithRetry(() => import("./layouts/PublicLayout"));
 

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { getAuthHeaders } from "@/lib/workspaceApi";
+import { fetchVerifiedMetricsBlock, detectMetricDrift, type VerifiedMetricRecord } from "@/lib/verifiedMetricsClient";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
@@ -136,6 +137,23 @@ export default function ExecutiveReportViewer({
     loadCollabState();
     return () => { active = false; };
   }, [report.id]);
+
+  const [governedMetrics, setGovernedMetrics] = useState<VerifiedMetricRecord[]>([]);
+  useEffect(() => {
+    let active = true;
+    fetchVerifiedMetricsBlock().then(({ metrics }) => {
+      if (active) setGovernedMetrics(metrics);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const metricDriftWarnings = useMemo(() => {
+    if (!governedMetrics.length || !report) return [];
+    const blob = typeof report.content === "string" ? report.content : JSON.stringify(report.content || "");
+    return detectMetricDrift(blob, governedMetrics);
+  }, [governedMetrics, report]);
 
   const [isNotesSaved, setIsNotesSaved] = useState(false);
   const [selectedMetricLineage, setSelectedMetricLineage] = useState<{
@@ -616,6 +634,24 @@ export default function ExecutiveReportViewer({
             </Button>
           </div>
         </div>
+
+        {/* Verified Metric Layer Enforcement Strip */}
+        {governedMetrics.length > 0 && (
+          <div className="px-4 py-1.5 border-b border-zinc-800 bg-[#0d0d10] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+            <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {governedMetrics.length} Verified Metric{governedMetrics.length === 1 ? "" : "s"} Enforced
+            </span>
+            {metricDriftWarnings.length > 0 ? (
+              <span className="flex items-center gap-1 text-amber-400">
+                <AlertTriangle className="h-3 w-3" />
+                Drift check: {metricDriftWarnings[0].metricName} ({metricDriftWarnings[0].formulaSql})
+              </span>
+            ) : (
+              <span className="text-zinc-500">All referenced KPIs match governed definitions</span>
+            )}
+          </div>
+        )}
 
         {/* Tab Navigation Bar */}
         <div className="px-4 py-2 border-b border-zinc-800 bg-[#111114] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-xs font-semibold">

@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { createNotification } from './notifications';
 import { createAuditLog } from './auditLogs';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { clientLogger } from './clientLogger';
 
 export interface WorkspaceInvitation {
   id: string;
@@ -40,7 +41,7 @@ export async function validateInvitationToken(inviteId: string): Promise<{
     const json = await res.json();
     return json.data || null;
   } catch (err: any) {
-    console.warn("[validateInvitationToken] Token validation note:", err.message);
+    clientLogger.warn("invitation_token_validation_note", { error: err.message });
     return null;
   }
 }
@@ -88,7 +89,7 @@ export async function sendWorkspaceInvitation({
 
     if (!response.ok || !result.success) {
       const errorMessage = result.error || 'Failed to dispatch workspace invitation';
-      console.error(`[sendWorkspaceInvitation] Server responded with error (${response.status}):`, errorMessage);
+      clientLogger.error("invitation_send_http_error", { status: response.status, error: errorMessage });
       throw new Error(errorMessage);
     }
 
@@ -115,7 +116,7 @@ export async function sendWorkspaceInvitation({
 
     return invitationData as WorkspaceInvitation;
   } catch (err: any) {
-    console.error("[sendWorkspaceInvitation] Error:", err);
+    clientLogger.error("invitation_send_error", { error: String(err) });
     throw err;
   }
 }
@@ -129,13 +130,13 @@ export async function fetchWorkspaceInvitations(workspaceId: string): Promise<Wo
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.warn("fetchWorkspaceInvitations error:", error.message);
+      clientLogger.warn("invitation_fetch_error", { error: error.message });
       return [];
     }
 
     return (data || []) as WorkspaceInvitation[];
   } catch (err) {
-    console.error("fetchWorkspaceInvitations exception:", err);
+    clientLogger.error("invitation_fetch_exception", { error: String(err) });
     return [];
   }
 }
@@ -158,7 +159,7 @@ export async function cancelWorkspaceInvitation(invitationId: string, userId: st
 
     return true;
   } catch (err) {
-    console.error("cancelWorkspaceInvitation error:", err);
+    clientLogger.error("invitation_cancel_error", { error: String(err) });
     return false;
   }
 }

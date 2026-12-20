@@ -34,6 +34,8 @@ import { cleanDataset } from "@/lib/dataCleaning";
 import { AnalystConsensusTab } from "@/components/workspace/analyst/AnalystConsensusTab";
 import { AnalystMlBenchmarksTab, AnalystDomainTab } from "@/components/workspace/analyst/AnalystMlDomainTabs";
 import { AnalystFeaturesTab } from "@/components/workspace/analyst/AnalystFeaturesTab";
+import { fetchVerifiedMetricsBlock } from "@/lib/verifiedMetricsClient";
+import { clientLogger } from "@/lib/clientLogger";
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell
 } from "recharts";
@@ -133,6 +135,17 @@ export default function AIAnalyst() {
   const [twoStepPipeline, setTwoStepPipeline] = useState<TwoStepPipelineData | null>(null);
   const [datasetCache, setDatasetCache] = useState<Record<string, any[]>>({});
   const [statusText, setStatusText] = useState("");
+  const [governedMetricsBlock, setGovernedMetricsBlock] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    fetchVerifiedMetricsBlock().then(({ promptBlock }) => {
+      if (active) setGovernedMetricsBlock(promptBlock);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Autosave status & indicators
   const [lastAutosavedAt, setLastAutosavedAt] = useState<Date | null>(null);
@@ -162,7 +175,7 @@ export default function AIAnalyst() {
         return true;
       }
     } catch (err) {
-      console.warn("[AIAnalyst] Failed to hydrate autosaved state:", err);
+      clientLogger.warn("ai_analyst_hydrate_failed", { error: String(err) });
     }
     return false;
   }, [urlCleanedFlag]);
@@ -201,7 +214,7 @@ export default function AIAnalyst() {
       localStorage.setItem(`${STORAGE_KEY_PREFIX}active_dataset_id`, selectedDatasetId);
       setLastAutosavedAt(now);
     } catch (err) {
-      console.warn("[AIAnalyst] Failed to autosave state to localStorage:", err);
+      clientLogger.warn("ai_analyst_autosave_failed", { error: String(err) });
     } finally {
       setIsAutosaving(false);
     }
@@ -364,7 +377,7 @@ export default function AIAnalyst() {
       setLastAutosavedAt(null);
       toast.success("Autosaved analysis state cleared for this dataset.");
     } catch (err) {
-      console.warn("Failed to clear local storage:", err);
+      clientLogger.warn("ai_analyst_clear_storage_failed", { error: String(err) });
     }
   };
 
@@ -469,7 +482,7 @@ export default function AIAnalyst() {
           rows: profile.totalRows,
           cols: profile.totalCols,
           customHypothesis: customHypothesis.trim() || undefined,
-          analystNotes: analystNotes.trim() || undefined,
+          analystNotes: [governedMetricsBlock, analystNotes.trim()].filter(Boolean).join("\n\n") || undefined,
           model: 'openai/gpt-oss-120b'
         })
       });
@@ -502,7 +515,7 @@ export default function AIAnalyst() {
 
       await checkAndConsumeQuota(1);
     } catch (err: any) {
-      console.error("AI Analysis error:", err);
+      clientLogger.error("ai_analyst_run_failed", { error: String(err) });
       toast.error(err.message || "An unexpected error occurred running AI analysis.");
     } finally {
       setIsAnalyzing(false);

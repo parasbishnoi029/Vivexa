@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/authStore";
 import { useLocation } from "react-router-dom";
 import { syncUserAndWorkspace } from "@/lib/syncUser";
+import { clientLogger } from "@/lib/clientLogger";
 import { profileDataset, DatasetProfile } from "@/lib/dataEngine";
 import { ENTERPRISE_SAMPLE_DATASETS } from "@/lib/biDatasets";
 import { fetchWorkspaceDatasets, fetchWorkspaceDatasetById, fetchDatasetRows } from "@/lib/workspaceApi";
@@ -29,6 +30,7 @@ import { EmbeddedDuckDBWorkbench } from "@/components/workspace/EmbeddedDuckDBWo
 import { TwoStepResultPanel, TwoStepPipelineData } from "@/components/workspace/TwoStepResultPanel";
 import { CopilotChart } from "@/components/workspace/chat/CopilotChart";
 import { ChatContextSidebar } from "@/components/workspace/chat/ChatContextSidebar";
+import { fetchVerifiedMetricsBlock, detectMetricDrift, type VerifiedMetricRecord } from "@/lib/verifiedMetricsClient";
 
 type MessageRole = "user" | "assistant" | "system" | "error";
 
@@ -118,13 +120,28 @@ export default function AIChat() {
       return "";
     }
   });
+  const [governedMetrics, setGovernedMetrics] = useState<VerifiedMetricRecord[]>([]);
+  const [governedMetricsBlock, setGovernedMetricsBlock] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    fetchVerifiedMetricsBlock().then(({ metrics, promptBlock }) => {
+      if (active) {
+        setGovernedMetrics(metrics);
+        setGovernedMetricsBlock(promptBlock);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Auto-save input state to localStorage
   useEffect(() => {
     try {
       localStorage.setItem("vivexa_aichat_input", input);
     } catch (e) {
-      console.warn("localStorage write failed:", e);
+      clientLogger.warn("ai_chat.local_storage_write_failed", { error: e instanceof Error ? e.message : String(e) });
     }
   }, [input]);
 
@@ -235,7 +252,7 @@ export default function AIChat() {
           );
         }
       } catch (err) {
-        console.error("Failed to hydrate dataset for AI Chat:", err);
+        clientLogger.error("ai_chat.dataset_hydrate_failed", { error: err instanceof Error ? err.message : String(err) });
       }
     }
 
@@ -467,7 +484,10 @@ print(df.describe())`,
         },
         body: JSON.stringify({
           message: userText,
-          context: datasetContext || `Dataset: ${datasetName || 'Enterprise Workspace Dataset'}`,
+          context: [
+            governedMetricsBlock,
+            datasetContext || `Dataset: ${datasetName || 'Enterprise Workspace Dataset'}`
+          ].filter(Boolean).join("\n\n"),
           conversation_history: messages.map(m => ({ role: m.role, content: m.content })),
           profile: computedProfile,
           rawRows: computedProfile?.rawSampleRows?.slice(0, 1000),
@@ -490,6 +510,10 @@ print(df.describe())`,
 
       const data = result.data;
       const assistantText = data.text || "Analysis completed.";
+      const driftWarnings = detectMetricDrift(assistantText, governedMetrics);
+      if (driftWarnings.length > 0) {
+        toast.warning(`Metric Layer Drift Check: ${driftWarnings[0].reason}`);
+      }
       const confidence = data.confidence || 95;
 
       // Extract actual analytical products returned from Gemini
@@ -565,7 +589,7 @@ print(df.describe())`,
         total: prev.total + 700
       }));
     } catch (error) {
-      console.error(error);
+      clientLogger.error("ai_chat.request_failed", { error: error instanceof Error ? error.message : String(error) });
       setIsStreaming(false);
       const errorMsg: Message = {
         id: `msg-err-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,

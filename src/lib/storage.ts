@@ -2,6 +2,7 @@
  * Safe LocalStorage and SessionStorage Wrapper
  * Handles quota limits, disabled cookies/storage, and JSON parsing errors without crashing app state.
  */
+import { clientLogger } from './clientLogger';
 
 export const safeStorage = {
   getItem<T>(key: string, defaultValue: T): T {
@@ -13,7 +14,7 @@ export const safeStorage = {
       if (!item) return defaultValue;
       return JSON.parse(item) as T;
     } catch (error) {
-      console.warn(`[SafeStorage] Failed to read or parse key "${key}":`, error);
+      clientLogger.warn('storage.read_failed', { key, error: error instanceof Error ? error.message : String(error) });
       return defaultValue;
     }
   },
@@ -27,7 +28,7 @@ export const safeStorage = {
       window.localStorage.setItem(key, serialized);
       return true;
     } catch (error) {
-      console.error(`[SafeStorage] Failed to save key "${key}":`, error);
+      clientLogger.error('storage.write_failed', { key, error: error instanceof Error ? error.message : String(error) });
       return false;
     }
   },
@@ -38,7 +39,7 @@ export const safeStorage = {
         window.localStorage.removeItem(key);
       }
     } catch (error) {
-      console.warn(`[SafeStorage] Failed to remove key "${key}":`, error);
+      clientLogger.warn('storage.remove_failed', { key, error: error instanceof Error ? error.message : String(error) });
     }
   },
 
@@ -48,7 +49,7 @@ export const safeStorage = {
         window.localStorage.clear();
       }
     } catch (error) {
-      console.warn(`[SafeStorage] Failed to clear localStorage:`, error);
+      clientLogger.warn('storage.clear_failed', { error: error instanceof Error ? error.message : String(error) });
     }
   }
 };

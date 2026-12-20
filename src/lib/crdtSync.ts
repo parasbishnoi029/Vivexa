@@ -3,6 +3,7 @@
  * Powered by Lamport Timestamps, Vector Clocks, and Last-Write-Wins (LWW) deterministic conflict resolution.
  * Provides real-time collaborative state sync for notebooks, canvas dashboards, and semantic models.
  */
+import { clientLogger } from "./clientLogger";
 
 export interface CRDTOperation<T = any> {
   id: string;
@@ -99,7 +100,7 @@ export class CRDTSyncEngine {
         };
       }
     } catch (e) {
-      console.warn("BroadcastChannel initialization warning (running in sandboxed context):", e);
+      clientLogger.warn("crdt.broadcast_init_warning", { error: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -360,7 +361,7 @@ export class CRDTSyncEngine {
       const json = await res.json();
       return json?.data?.history || [];
     } catch (e) {
-      console.warn("Failed to fetch WAL history:", e);
+      clientLogger.warn("crdt.wal_history_failed", { error: e instanceof Error ? e.message : String(e) });
       return [];
     }
   }
@@ -371,7 +372,7 @@ export class CRDTSyncEngine {
       const json = await res.json();
       return json?.data?.state || {};
     } catch (e) {
-      console.warn("Failed to perform time-travel:", e);
+      clientLogger.warn("crdt.time_travel_failed", { error: e instanceof Error ? e.message : String(e) });
       return {};
     }
   }
@@ -402,7 +403,7 @@ export class CRDTSyncEngine {
       }
       return false;
     } catch (e) {
-      console.warn("Failed to execute rollback:", e);
+      clientLogger.warn("crdt.rollback_failed", { error: e instanceof Error ? e.message : String(e) });
       return false;
     }
   }

@@ -33,8 +33,8 @@ export function makeUniqueColumns(cols: string[]): string[] {
     if (!clean) {
       clean = `Column_${index + 1}`;
     }
-    // Remove control characters
-    clean = clean.replace(/[\\r\\n\\t]+/g, " ").trim();
+    // Remove control characters (CR, LF, TAB)
+    clean = clean.replace(/[\r\n\t]+/g, " ").trim();
     
     if (seen[clean]) {
       seen[clean] += 1;
@@ -56,13 +56,16 @@ export function cleanParsedValue(val: any): any {
   if (val instanceof Date) return val.toISOString().split("T")[0];
 
   const str = String(val).trim();
+  const lower = str.toLowerCase();
   if (
     str === "" ||
-    str.toLowerCase() === "null" ||
-    str.toLowerCase() === "undefined" ||
-    str.toLowerCase() === "nan" ||
-    str.toLowerCase() === "n/a" ||
-    str.toLowerCase() === "none"
+    str === "-" ||
+    lower === "null" ||
+    lower === "undefined" ||
+    lower === "nan" ||
+    lower === "n/a" ||
+    lower === "na" ||
+    lower === "none"
   ) {
     return null;
   }
@@ -213,7 +216,7 @@ async function parseExcelBuffer(
 function parseCsvContent(text: string, fileName: string, encoding: string = "UTF-8"): ParsedDatasetResult {
   // Detect delimiter
   let delimiter = ",";
-  const sampleLines = text.split(/\\r?\\n/).slice(0, 10).join("\\n");
+  const sampleLines = text.split(/\r?\n/).slice(0, 10).join("\n");
   const commaCount = (sampleLines.match(/,/g) || []).length;
   const semiCount = (sampleLines.match(/;/g) || []).length;
   const tabCount = (sampleLines.match(/\t/g) || []).length;
@@ -276,7 +279,7 @@ function parseJsonContent(text: string, fileName: string, fileType: string): Par
     parsed = JSON.parse(text);
   } catch (e) {
     // Try NDJSON / JSON lines
-    const lines = text.split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const jsonlRows: any[] = [];
     for (const line of lines) {
       try {
@@ -489,9 +492,16 @@ function finalizeParsedResult(
           continue;
         }
         const str = String(v).trim();
-        const cleanStr = str.replace(/[\$,€,£,₹,¥\s,]/g, "").replace(/%$/, "").trim();
-        if (cleanStr !== "" && !isNaN(Number(cleanStr))) {
-          row[col] = Number(cleanStr);
+        let norm = str;
+        let isNeg = false;
+        if (/^\([^()]+\)$/.test(norm)) {
+          norm = norm.slice(1, -1).trim();
+          isNeg = true;
+        }
+        const cleanStr = norm.replace(/[\$€£₹¥\s,]/g, "").replace(/%$/, "").trim();
+        if (cleanStr !== "" && !isNaN(Number(cleanStr)) && isFinite(Number(cleanStr))) {
+          const parsed = Number(cleanStr);
+          row[col] = isNeg ? -parsed : parsed;
         } else {
           row[col] = null;
         }

@@ -358,8 +358,20 @@ export class PythonCalculationClient {
     const jbPVal = chi2Sf(jbStat, 2);
 
     const stdErr = n > 0 ? stdVal / Math.sqrt(n) : 0;
-    const ciLower = meanVal - 1.95996 * stdErr;
-    const ciUpper = meanVal + 1.95996 * stdErr;
+    let tCrit = 1.959964;
+    if (n >= 2 && n < 200) {
+      const df = n - 1;
+      let lo = 1.95;
+      let hi = df === 1 ? 13.0 : df === 2 ? 4.5 : 3.5;
+      for (let iter = 0; iter < 30; iter++) {
+        const mid = (lo + hi) / 2;
+        if (studentTTwoSidedPValue(mid, df) > 0.05) lo = mid;
+        else hi = mid;
+      }
+      tCrit = (lo + hi) / 2;
+    }
+    const ciLower = meanVal - tCrit * stdErr;
+    const ciUpper = meanVal + tCrit * stdErr;
 
     // 10% Trimmed Mean
     const kTrim = Math.floor(n * 0.1);

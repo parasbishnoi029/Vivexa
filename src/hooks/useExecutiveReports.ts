@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { clientLogger } from "@/lib/clientLogger";
 
 export function safeParseReportContent(content: any): Record<string, any> {
   if (!content) return {};
@@ -43,7 +44,7 @@ export function useExecutiveReports(params: {
         }
       }
     } catch (e) {
-      console.warn("Could not load local reports:", e);
+      clientLogger.warn("reports_load_local_failed", { error: String(e) });
     }
     return [];
   });
@@ -66,7 +67,7 @@ export function useExecutiveReports(params: {
       try {
         localStorage.setItem("executive_reports_history_v1", JSON.stringify(resolved));
       } catch (err) {
-        console.warn("Error saving reports to localStorage:", err);
+        clientLogger.warn("reports_save_local_failed", { error: String(err) });
       }
       return resolved;
     });
@@ -159,7 +160,7 @@ export function useExecutiveReports(params: {
           );
         }
       } catch (err) {
-        console.error(err);
+        clientLogger.error("reports_operation_failed", { error: String(err) });
       }
     }
     initData();
@@ -186,7 +187,7 @@ export function useExecutiveReports(params: {
       try {
         await supabase.from("reports").delete().eq("id", reportId).eq("user_id", userId);
       } catch (err) {
-        console.warn("Could not delete from remote DB:", err);
+        clientLogger.warn("reports_delete_remote_failed", { error: String(err) });
       }
     }
     toast.success("Executive report removed from history.");
@@ -198,7 +199,7 @@ export function useExecutiveReports(params: {
       try {
         localStorage.setItem("pinned_reports_v1", JSON.stringify(updated));
       } catch (err) {
-        console.error(err);
+        clientLogger.error("reports_operation_failed", { error: String(err) });
       }
       toast.success(prev.includes(id) ? "Report unpinned from favorites." : "Report pinned to top of history!");
       return updated;

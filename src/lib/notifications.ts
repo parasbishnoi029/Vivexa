@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/stores/authStore";
 import { toast } from "sonner";
+import { clientLogger } from "@/lib/clientLogger";
 import {
   Bell, Database, FolderKanban, Sparkles, Cpu, LineChart, FileText,
   BookOpen, Key, Mail, Users, CreditCard, Shield, AlertTriangle, CheckCircle2, Info, XCircle
@@ -66,7 +67,7 @@ export function getLocalNotifications(userId: string): NotificationItem[] {
       return JSON.parse(raw);
     }
   } catch (err) {
-    console.error("[getLocalNotifications]", err);
+    clientLogger.error("notifications.local_read_failed", { error: err instanceof Error ? err.message : String(err) });
   }
   return [];
 }
@@ -77,7 +78,7 @@ export function saveLocalNotifications(userId: string, items: NotificationItem[]
     localStorage.setItem(`vivexa_notifications_${userId}`, JSON.stringify(items));
     window.dispatchEvent(new Event("vivexa_notifications_updated"));
   } catch (err) {
-    console.error("[saveLocalNotifications]", err);
+    clientLogger.error("notifications.local_save_failed", { error: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -182,7 +183,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
           newItem.id = data.id;
         }
       } catch (dbErr) {
-        console.warn("[Notifications DB Insert Notice]", dbErr);
+        clientLogger.warn("notifications.db_insert_skipped", { error: dbErr instanceof Error ? dbErr.message : String(dbErr) });
       }
     }
 
@@ -192,7 +193,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
 
     return newItem;
   } catch (err) {
-    console.error("[createNotification Exception]", err);
+    clientLogger.error("notifications.create_failed", { error: err instanceof Error ? err.message : String(err) });
     return null;
   }
 }

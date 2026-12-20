@@ -21,6 +21,8 @@ import {
   globalApiRateLimiter,
 } from "./server/middleware/rateLimiter";
 import { requireAuth } from "./server/middleware/authMiddleware";
+import { isStrictPostgresOnly } from "./server/db/strictMode";
+import { startDecisionCheckpointScheduler } from "./server/services/decisionCheckpointScheduler";
 import { publicCommsRouter, protectedCommsRouter } from "./server/routes/accountAndComms";
 import { getAuditSigningKey } from "./server/services/auditCertificateService";
 import { apiKeysRouter } from "./server/apiKeys";
@@ -50,6 +52,8 @@ import {
   getObservabilitySnapshot,
 } from "./server/middleware/requestObservability";
 import { workspaceCollabRouter } from "./server/routes/workspaceCollab";
+import { verifiedMetricsRouter } from "./server/routes/verifiedMetrics";
+import { decisionLedgerRouter } from "./server/routes/decisionLedger";
 import { isUserAdmin } from "./server/utils/rbac";
 
 export function assertProductionSecurityConfig(): void {
@@ -224,6 +228,8 @@ async function startServer() {
   apiRouter.use("/connectors", connectorsRouter);
   apiRouter.use("/pipeline", twoStepPipelineRouter);
   apiRouter.use("/workspace-collab", workspaceCollabRouter);
+  apiRouter.use("/metrics", verifiedMetricsRouter);
+  apiRouter.use("/decisions", decisionLedgerRouter);
   apiRouter.get("/admin/observability/metrics", (req, res) => {
     const user = (req as { user?: Record<string, unknown> }).user;
     if (!isUserAdmin(user as any)) {
@@ -242,7 +248,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: { server: httpServer },
+        hmr: false,
       },
       appType: "spa",
     });
@@ -279,7 +285,7 @@ async function startServer() {
 
   httpServer.on("error", (err: any) => {
     if (err.code === "EADDRINUSE") {
-      console.warn(`[Vivexa] Port ${PORT} busy, retrying in 1.5s...`);
+      logger.warn({ port: PORT }, "vivexa_port_busy_retrying");
       setTimeout(() => {
         try {
           httpServer.close();
@@ -289,7 +295,7 @@ async function startServer() {
         httpServer.listen(PORT, "0.0.0.0");
       }, 1500);
     } else {
-      console.error("[Vivexa Server Error]", err);
+      logger.error({ err: err?.message || err }, "vivexa_http_server_error");
     }
   });
 
@@ -298,7 +304,8 @@ async function startServer() {
   httpServer.headersTimeout = 66_000;
 
   httpServer.listen(PORT, "0.0.0.0", () => {
-    logger.info({ port: PORT, host: "0.0.0.0", strictPostgresOnly: process.env.STRICT_POSTGRES_ONLY === "true" }, "vivexa_server_started");
+    startDecisionCheckpointScheduler();
+    logger.info({ port: PORT, host: "0.0.0.0", strictPostgresOnly: isStrictPostgresOnly() }, "vivexa_server_started");
   });
 }
 

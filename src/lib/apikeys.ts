@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { createAuditLog } from './auditLogs';
 import { createNotification } from './notifications';
+import { clientLogger } from './clientLogger';
 
 export interface ApiKeyItem {
   id: string;
@@ -95,7 +96,7 @@ export async function generateApiKey({
     .single();
 
   if (error) {
-    console.warn("generateApiKey DB insert error:", error.message);
+    clientLogger.warn("api_keys.insert_error", { name, error: error.message });
   }
 
   const resultApiKey: ApiKeyItem = {
@@ -180,7 +181,7 @@ export async function fetchUserApiKeys(userId: string): Promise<ApiKeyItem[]> {
       expires_at: item.expires_at
     }));
   } catch (err) {
-    console.error("fetchUserApiKeys exception:", err);
+    clientLogger.error("api_keys.fetch_failed", { error: err instanceof Error ? err.message : String(err) });
     return [];
   }
 }
@@ -192,7 +193,7 @@ export async function revokeApiKey(keyId: string, userId: string): Promise<boole
       .update({ status: 'revoked', is_active: false })
       .eq('id', keyId);
 
-    if (error) console.warn("revokeApiKey warning:", error.message);
+    if (error) clientLogger.warn("api_keys.revoke_warning", { keyId, error: error.message });
 
     await createAuditLog({
       action: "API Key Revoked",
@@ -211,7 +212,7 @@ export async function revokeApiKey(keyId: string, userId: string): Promise<boole
 
     return true;
   } catch (err) {
-    console.error("revokeApiKey error:", err);
+    clientLogger.error("api_keys.revoke_failed", { keyId, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
 }

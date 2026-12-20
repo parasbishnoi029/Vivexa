@@ -1730,10 +1730,263 @@ async function main() {
     assert.equal(ownerDelRes.status, 200, `Owner widget delete must return 200, got ${ownerDelRes.status}`);
   });
 
+  // 34. Verified Metric Layer CRUD, Cross-User Isolation & Ed25519 Point Lineage Signing
+  await runTest("34. Verified Metric Layer auth, cross-user isolation, CRUD & Ed25519 point signing", async () => {
+    const unauthRes = await fetch(`${BASE_URL}/api/v1/metrics`);
+    assert.equal(unauthRes.status, 401, "Unauthenticated metrics list must return 401");
+
+    const createRes = await fetch(`${BASE_URL}/api/v1/metrics`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${memberToken}` },
+      body: JSON.stringify({
+        label: "Net Revenue Retention",
+        sqlExpression: "SUM(expansion_mrr - churn_mrr) / NULLIF(SUM(start_mrr), 0) * 100",
+        unit: "%",
+        owner: "Finance Ops",
+        assertionRule: "non_negative",
+      }),
+    });
+    assert.equal(createRes.status, 201, `Creating verified metric must return 201, got ${createRes.status}`);
+    const createJson = (await createRes.json()) as any;
+    const metricId = createJson?.data?.metric?.id;
+    assert.ok(metricId, "Created metric must return an id");
+    assert.ok(createJson?.data?.metric?.yamlSpec?.includes("version: 1"), "Metric must include generated YAML spec");
+
+    const listRes = await fetch(`${BASE_URL}/api/v1/metrics`, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listJson = (await listRes.json()) as any;
+    assert.ok(listJson?.data?.metrics?.some((m: any) => m.id === metricId), "Created metric must appear in owner list");
+
+    // Cross-user cannot delete another user's metric
+    const otherDelRes = await fetch(`${BASE_URL}/api/v1/metrics/${encodeURIComponent(metricId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken2}` },
+    });
+    assert.equal(otherDelRes.status, 404, `Cross-user metric delete must return 404, got ${otherDelRes.status}`);
+
+    // Owner cleans up metric
+    const ownDelRes = await fetch(`${BASE_URL}/api/v1/metrics/${encodeURIComponent(metricId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    assert.equal(ownDelRes.status, 200, `Owner metric delete must return 200, got ${ownDelRes.status}`);
+
+    // Ed25519 Point Lineage Receipt Signing + Public Verification
+    const signRes = await fetch(`${BASE_URL}/api/v1/metrics/sign-point`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${memberToken}` },
+      body: JSON.stringify({
+        datasetName: "Q4 Revenue Bridge",
+        label: "North America Expansion",
+        metric: "Waterfall Delta",
+        value: 420000,
+        sqlQuery: "SELECT region, SUM(revenue) FROM revenue_q4 GROUP BY 1;",
+        pythonFormula: "df_b.groupby('region')['revenue'].sum() - df_a.groupby('region')['revenue'].sum()",
+        rowCount: 412,
+        excludedNulls: 3,
+      }),
+    });
+    assert.equal(signRes.status, 201, `Signing point lineage must return 201, got ${signRes.status}`);
+    const signJson = (await signRes.json()) as any;
+    const certId = signJson?.data?.certificateId;
+    assert.ok(certId?.startsWith("cert_"), "Point receipt must mint a cert_ id");
+    assert.ok(String(signJson?.data?.signature || "").startsWith("ed25519:"), "Point receipt signature must be Ed25519");
+
+    const verifyRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(certId)}/verify`);
+    assert.equal(verifyRes.status, 200);
+    const verifyJson = (await verifyRes.json()) as any;
+    assert.equal(verifyJson?.data?.valid, true, "Signed chart point receipt must verify cryptographically");
+  });
+
+  await runTest("35. Decision Ledger (/api/v1/decisions) auth, CRUD isolation & signed Ed25519 anomaly receipt", async () => {
+    // Unauthenticated rejected with 401
+    const unauthRes = await fetch(`${BASE_URL}/api/v1/decisions`);
+    assert.equal(unauthRes.status, 401, `Unauthenticated GET /decisions must return 401, got ${unauthRes.status}`);
+
+    // Register isolated owner token so per-user RPM cap is untouched across the 35-test suite
+    const decEmail = `dec_test_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const decPass = `Vx!DecTest_${crypto.randomBytes(6).toString("hex")}`;
+    const regRes = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: decEmail, password: decPass, firstName: "Decision", lastName: "Owner" }),
+    });
+    assert.ok(regRes.status === 200 || regRes.status === 201, `Registering decOwner must succeed, got ${regRes.status}`);
+    const regJson = (await regRes.json()) as any;
+    const decToken = regJson?.data?.session?.access_token || regJson?.session?.access_token || "";
+    assert.ok(decToken.startsWith("vx_sess_"));
+
+    try {
+      // Create decision
+      const createRes = await fetch(`${BASE_URL}/api/v1/decisions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${decToken}` },
+        body: JSON.stringify({
+          title: "Q4 Pricing Tier Experiment",
+          metricName: "net_mrr",
+          expectedLiftPct: 12,
+          owner: "RevOps",
+          status: "tracking",
+          baselineValue: 1000,
+          currentValue: 1140,
+          pValue: 0.012,
+        }),
+      });
+      assert.equal(createRes.status, 201, `Creating decision must return 201, got ${createRes.status}`);
+      const createJson = (await createRes.json()) as any;
+      const decId = createJson?.data?.decision?.id;
+      assert.ok(decId?.startsWith("dec_"), "Decision must return dec_ id");
+
+      // List contains created decision
+      const listRes = await fetch(`${BASE_URL}/api/v1/decisions`, {
+        headers: { Authorization: `Bearer ${decToken}` },
+      });
+      assert.equal(listRes.status, 200);
+      const listJson = (await listRes.json()) as any;
+      assert.ok(listJson?.data?.decisions?.some((d: any) => d.id === decId), "Created decision must appear in owner list");
+
+      // Cross-user delete must return 404
+      const crossDelRes = await fetch(`${BASE_URL}/api/v1/decisions/${encodeURIComponent(decId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${memberToken2}` },
+      });
+      assert.equal(crossDelRes.status, 404, `Cross-user decision delete must return 404, got ${crossDelRes.status}`);
+
+      // Owner delete returns 200
+      const ownDelRes = await fetch(`${BASE_URL}/api/v1/decisions/${encodeURIComponent(decId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${decToken}` },
+      });
+      assert.equal(ownDelRes.status, 200, `Owner decision delete must return 200, got ${ownDelRes.status}`);
+
+      // Signed Ed25519 anomaly alert receipt
+      const receiptRes = await fetch(`${BASE_URL}/api/v1/decisions/anomaly-receipt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${decToken}` },
+        body: JSON.stringify({
+          metricName: "net_mrr",
+          datasetName: "Enterprise Revenue",
+          deltaText: "+14.0% (p=0.012)",
+          qualitySummary: "412 rows scanned; finite check passed",
+          topDrivers: ["North America: +18.2%", "Enterprise: +11.5%"],
+        }),
+      });
+      assert.equal(receiptRes.status, 201, `Anomaly receipt must return 201, got ${receiptRes.status}`);
+      const receiptJson = (await receiptRes.json()) as any;
+      const certId = receiptJson?.data?.certificateId;
+      assert.ok(certId?.startsWith("cert_"), "Anomaly receipt must mint a cert_ id");
+      assert.ok(String(receiptJson?.data?.signature || "").startsWith("ed25519:"), "Anomaly receipt signature must be Ed25519");
+      assert.ok(String(receiptJson?.data?.slackMarkdown || "").includes("Vivexa Verified Anomaly Receipt"), "Must return copyable Slack markdown");
+
+      const verifyRes = await fetch(`${BASE_URL}/api/v1/audit/certificates/${encodeURIComponent(certId)}/verify`);
+      assert.equal(verifyRes.status, 200);
+      const verifyJson = (await verifyRes.json()) as any;
+      assert.equal(verifyJson?.data?.valid, true, "Signed anomaly receipt certificate must verify cryptographically");
+
+      // 30/60/90-day checkpoint evaluator endpoint
+      const evalRes = await fetch(`${BASE_URL}/api/v1/decisions/evaluate-checkpoints`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${decToken}` },
+      });
+      assert.equal(evalRes.status, 200, `Checkpoint evaluation must return 200, got ${evalRes.status}`);
+      const evalJson = (await evalRes.json()) as any;
+      assert.equal(evalJson?.success, true);
+      assert.equal(typeof evalJson?.data?.evaluatedCount, "number");
+    } finally {
+      ServerStateStore.deleteLocalUser(decEmail);
+    }
+  });
+
+  await runTest("36. Warehouse SQL pushdown planner (/api/v1/enterprise-compute/pushdown-plan) auth, dialect validation & identifier sanitization", async () => {
+    // 1. Unauthenticated must be rejected with 401
+    const unauthRes = await fetch(`${BASE_URL}/api/v1/enterprise-compute/pushdown-plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dialect: "snowflake",
+        tableName: "analytics.revenue",
+        dimensionCol: "region",
+        measureCol: "arr",
+      }),
+    });
+    assert.equal(unauthRes.status, 401, `Unauthenticated pushdown-plan must return 401, got ${unauthRes.status}`);
+
+    // Register isolated user so RPM cap is untouched
+    const pdEmail = `pushdown_test_${crypto.randomBytes(4).toString("hex")}@example.com`;
+    const pdPass = `Vx!PushTest_${crypto.randomBytes(6).toString("hex")}`;
+    const regRes = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: pdEmail, password: pdPass, firstName: "Pushdown", lastName: "Tester" }),
+    });
+    assert.ok(regRes.status === 200 || regRes.status === 201, `Registering pushdown user must succeed, got ${regRes.status}`);
+    const regJson = (await regRes.json()) as any;
+    const pdToken = regJson?.data?.session?.access_token || regJson?.session?.access_token || "";
+    assert.ok(pdToken.startsWith("vx_sess_"));
+
+    try {
+      // 2. Unsupported dialect -> 400
+      const badDialect = await fetch(`${BASE_URL}/api/v1/enterprise-compute/pushdown-plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pdToken}` },
+        body: JSON.stringify({
+          dialect: "oracle_untrusted",
+          tableName: "revenue",
+          dimensionCol: "region",
+          measureCol: "arr",
+        }),
+      });
+      assert.equal(badDialect.status, 400, "Invalid dialect must return 400");
+
+      // 3. Large dataset (>=100K rows) triggers warehouse_pushdown with Snowflake double-quoting & safe identifier stripping
+      const sfRes = await fetch(`${BASE_URL}/api/v1/enterprise-compute/pushdown-plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pdToken}` },
+        body: JSON.stringify({
+          dialect: "snowflake",
+          tableName: "prod.revenue_fact; DROP TABLE users;--",
+          dimensionCol: "region",
+          measureCol: "arr",
+          agg: "SUM",
+          dateCol: "closed_at",
+          limit: 25,
+          estimatedRowCount: 500000,
+        }),
+      });
+      assert.equal(sfRes.status, 200, `Snowflake pushdown plan must return 200, got ${sfRes.status}`);
+      const sfJson = (await sfRes.json()) as any;
+      assert.equal(sfJson?.data?.strategy, "warehouse_pushdown");
+      assert.ok(String(sfJson?.data?.sql || "").includes('"prod"."revenue_factDROPTABLEusers"'), "SQL identifier must be sanitized and double-quoted");
+      assert.ok(!String(sfJson?.data?.sql || "").includes("; DROP"), "SQL injection payload must be stripped");
+
+      // 4. Small dataset (<100K rows) keeps in_memory_ipc with BigQuery backtick quoting
+      const bqRes = await fetch(`${BASE_URL}/api/v1/enterprise-compute/pushdown-plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pdToken}` },
+        body: JSON.stringify({
+          dialect: "bigquery",
+          tableName: "finance.mrr_daily",
+          dimensionCol: "segment",
+          measureCol: "mrr",
+          agg: "AVG",
+          estimatedRowCount: 5000,
+        }),
+      });
+      assert.equal(bqRes.status, 200);
+      const bqJson = (await bqRes.json()) as any;
+      assert.equal(bqJson?.data?.strategy, "in_memory_ipc");
+      assert.ok(String(bqJson?.data?.sql || "").includes("`finance`.`mrr_daily`"), "BigQuery SQL must use backtick identifiers");
+    } finally {
+      ServerStateStore.deleteLocalUser(pdEmail);
+    }
+  });
+
   ServerStateStore.deleteLocalUser(testEmail);
   ServerStateStore.deleteLocalUser(testEmail2);
   ServerStateStore.deleteLocalUser(orgTestEmail3);
-  console.log("\n🎉 ALL 33 HTTP SECURITY, RBAC, ORGANIZATION ISOLATION, ED25519 JWKS, CSP, BENCHMARKS, COLLAB, STRIPE, SSO/C14N, SCIM 2.0, CONNECTORS, S3 PARQUET & BRIEFING TESTS PASSED!\n");
+  console.log("\n🎉 ALL 36 HTTP SECURITY, RBAC, ORGANIZATION ISOLATION, METRIC LAYER, DECISION LEDGER, ED25519 RECEIPTS, JWKS, CSP, BENCHMARKS, COLLAB, STRIPE, SSO/C14N, SCIM 2.0, CONNECTORS, S3 PARQUET, BRIEFING & PUSHDOWN TESTS PASSED!\n");
   process.exit(0);
 }
 

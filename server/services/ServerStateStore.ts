@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { pgQuery, isPostgresConfigured, getPersistenceBackendInfo } from "../db/postgresPool";
+import { isStrictPostgresOnly } from "../db/strictMode";
 import { logger } from "../utils/logger";
 import {
   ConnectorScheduleCadence,
@@ -285,7 +286,7 @@ class ServerStateStoreImpl {
   }
 
   private writeLocalCache(): void {
-    if (process.env.STRICT_POSTGRES_ONLY === "true" && isPostgresConfigured()) {
+    if (isStrictPostgresOnly() && isPostgresConfigured()) {
       return;
     }
     try {

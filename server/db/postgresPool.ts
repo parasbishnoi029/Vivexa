@@ -371,6 +371,44 @@ const UNIFIED_DDL_STATEMENTS = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (report_id, workspace_scope)
   )`,
+  `CREATE TABLE IF NOT EXISTS vivexa_metric_definitions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    workspace_id TEXT,
+    name TEXT NOT NULL,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    sql_expression TEXT NOT NULL,
+    yaml_spec TEXT NOT NULL DEFAULT '',
+    unit TEXT NOT NULL DEFAULT '',
+    owner TEXT NOT NULL DEFAULT '',
+    assertion_rule TEXT NOT NULL DEFAULT 'non_negative',
+    status TEXT NOT NULL DEFAULT 'verified',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_metric_defs_ws ON vivexa_metric_definitions (workspace_id, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_metric_defs_user ON vivexa_metric_definitions (user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS vivexa_decision_ledger (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    workspace_id TEXT,
+    title TEXT NOT NULL,
+    decision_date TEXT NOT NULL,
+    metric_name TEXT NOT NULL,
+    expected_lift_pct NUMERIC NOT NULL DEFAULT 0,
+    owner TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'tracking',
+    notes TEXT NOT NULL DEFAULT '',
+    baseline_value NUMERIC,
+    current_value NUMERIC,
+    p_value NUMERIC,
+    certificate_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_decision_ledger_ws ON vivexa_decision_ledger (workspace_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_vivexa_decision_ledger_user ON vivexa_decision_ledger (user_id, created_at DESC)`,
 ];
 
 export async function ensureUnifiedSchema(): Promise<boolean> {

@@ -18,6 +18,7 @@ import DataProcessorWorker from "@/workers/dataProcessor?worker";
 import DataCleaningStudio from "@/components/workspace/DataCleaningStudio";
 import InteractiveVisualizationStudio from "@/components/workspace/InteractiveVisualizationStudio";
 import ExportPackModal from "@/components/workspace/ExportPackModal";
+import { clientLogger } from "@/lib/clientLogger";
 import { AnalysisValidatorCard } from "@/components/workspace/AnalysisValidatorCard";
 import { ConfidenceScoreMetricCard } from "@/components/workspace/ConfidenceScoreMetricCard";
 import StatisticalDiagnosticsView from "@/components/workspace/StatisticalDiagnosticsView";
@@ -108,7 +109,7 @@ export default function DatasetDetail() {
         setVirtualMetrics(json.data.virtualizationMetrics || null);
       }
     } catch (e) {
-      console.error("Virtual chunk fetch error:", e);
+      clientLogger.error("dataset_detail.virtual_chunk_failed", { error: e instanceof Error ? e.message : String(e) });
     } finally {
       setIsVirtualLoading(false);
     }
@@ -232,13 +233,13 @@ export default function DatasetDetail() {
               setProfile(profileResult);
             }
           } catch (parseErr: any) {
-            console.error("[DATASET DETAIL] Hydration error:", parseErr);
+            clientLogger.error("dataset_detail.hydration_failed", { error: parseErr?.message || String(parseErr) });
             toast.error(`Failed to load dataset rows for '${data.name}': ${parseErr.message || String(parseErr)}`);
           }
           setIsPreviewLoading(false);
         }
       } catch (err) {
-        console.error("Failed to load dataset", err);
+        clientLogger.error("dataset_detail.load_failed", { error: err instanceof Error ? err.message : String(err) });
       } finally {
         setIsLoading(false);
       }

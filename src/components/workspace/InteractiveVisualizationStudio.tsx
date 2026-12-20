@@ -13,6 +13,17 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { exportRowsToCsv } from '@/lib/excelExport';
+import { ExecutiveDecisionCharts, type ExecutiveChartMode } from '@/components/workspace/charts/ExecutiveDecisionCharts';
+import { StatisticalDiagnosticCharts, type DiagnosticChartMode } from '@/components/workspace/charts/StatisticalDiagnosticCharts';
+import { MlEvaluationCharts } from '@/components/workspace/charts/MlEvaluationCharts';
+import { ChartQualityAndAnnotationBar } from '@/components/workspace/charts/ChartQualityAndAnnotationBar';
+import { ChartLineageDrawer, type AuditPointPayload } from '@/components/workspace/charts/ChartLineageDrawer';
+import { VerifiedMetricLayerPanel } from '@/components/workspace/charts/VerifiedMetricLayerPanel';
+import { AdvancedDecisionCharts, type AdvancedDecisionChartMode } from '@/components/workspace/charts/AdvancedDecisionCharts';
+import { TrustDiffAndHypothesisPanel } from '@/components/workspace/charts/TrustDiffAndHypothesisPanel';
+import { DecisionLedgerPanel } from '@/components/workspace/charts/DecisionLedgerPanel';
+import { BoardMeetingModeModal } from '@/components/workspace/charts/BoardMeetingModeModal';
+import { ShieldCheck, GitCompareArrows, BookmarkCheck, Presentation } from 'lucide-react';
 
 interface Props {
   rows: Record<string, any>[];
@@ -89,6 +100,11 @@ export default function InteractiveVisualizationStudio({ rows, columns, datasetN
   const [customTitle, setCustomTitle] = useState<string>('');
   const [customXLabel, setCustomXLabel] = useState<string>('');
   const [customYLabel, setCustomYLabel] = useState<string>('');
+  const [auditPoint, setAuditPoint] = useState<AuditPointPayload | null>(null);
+  const [metricPanelOpen, setMetricPanelOpen] = useState<boolean>(false);
+  const [trustDiffOpen, setTrustDiffOpen] = useState<boolean>(false);
+  const [decisionLedgerOpen, setDecisionLedgerOpen] = useState<boolean>(false);
+  const [boardModeOpen, setBoardModeOpen] = useState<boolean>(false);
 
   // AI Copilot Chat State
   const [showCopilot, setShowCopilot] = useState<boolean>(false);
@@ -437,11 +453,11 @@ LIMIT ${topLimit};
                 onClick={() => {
                   setChartCategory(cat.id as any);
                   if (cat.id === 'basic') setSelectedChartType('bar');
-                  if (cat.id === 'relationship') setSelectedChartType('scatter');
-                  if (cat.id === 'timeseries') setSelectedChartType('line');
-                  if (cat.id === 'categorical') setSelectedChartType('donut');
-                  if (cat.id === 'business') setSelectedChartType('kpi');
-                  if (cat.id === 'ml') setSelectedChartType('feature_importance');
+                  if (cat.id === 'relationship') setSelectedChartType('corr_heatmap');
+                  if (cat.id === 'timeseries') setSelectedChartType('spc_control');
+                  if (cat.id === 'categorical') setSelectedChartType('pareto');
+                  if (cat.id === 'business') setSelectedChartType('waterfall');
+                  if (cat.id === 'ml') setSelectedChartType('ml_suite');
                 }}
                 className={`rounded-lg transition-all text-xs ${
                   chartCategory === cat.id ? 'bg-zinc-100 text-zinc-950 shadow-md' : 'text-zinc-400 hover:text-zinc-50'
@@ -455,6 +471,42 @@ LIMIT ${topLimit};
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setMetricPanelOpen(true)}
+            className="border-zinc-700 bg-zinc-800 text-xs text-emerald-300 hover:bg-zinc-700"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 mr-1.5" />
+            Verified Metrics
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setTrustDiffOpen(true)}
+            className="border-zinc-700 bg-zinc-800 text-xs text-sky-300 hover:bg-zinc-700"
+          >
+            <GitCompareArrows className="h-3.5 w-3.5 mr-1.5" />
+            Trust Diff
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setDecisionLedgerOpen(true)}
+            className="border-zinc-700 bg-zinc-800 text-xs text-amber-300 hover:bg-zinc-700"
+          >
+            <BookmarkCheck className="h-3.5 w-3.5 mr-1.5" />
+            Decisions
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setBoardModeOpen(true)}
+            className="border-zinc-700 bg-zinc-800 text-xs text-zinc-200 hover:bg-zinc-700"
+          >
+            <Presentation className="h-3.5 w-3.5 mr-1.5" />
+            Board Mode
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -605,13 +657,18 @@ LIMIT ${topLimit};
               )}
               {chartCategory === 'relationship' && (
                 <>
+                  <option value="corr_heatmap">Correlation Matrix (FDR q-value)</option>
+                  <option value="boxplot_hist">Box / Violin Plot & Histogram</option>
                   <option value="scatter">Scatter Plot</option>
                   <option value="bubble">Bubble Chart</option>
-                  <option value="residual">Residual Plot</option>
+                  <option value="ml_suite">Residual & Q-Q Diagnostics</option>
                 </>
               )}
               {chartCategory === 'timeseries' && (
                 <>
+                  <option value="spc_control">SPC Control Chart (±2σ / ±3σ)</option>
+                  <option value="bump">Bump / Slope Ranking Chart</option>
+                  <option value="calendar_heatmap">Calendar (Day × Hour) Heatmap</option>
                   <option value="line">Trend Line</option>
                   <option value="moving_avg">Moving Average</option>
                   <option value="area">Cumulative Area</option>
@@ -619,21 +676,39 @@ LIMIT ${topLimit};
               )}
               {chartCategory === 'categorical' && (
                 <>
+                  <option value="pareto">Pareto Chart (80/20)</option>
+                  <option value="sankey">Sankey Flow Attribution</option>
+                  <option value="treemap">Treemap & Small Multiples</option>
+                  <option value="geo_map">Geographic Bubble Map</option>
+                  <option value="radar">Multi-KPI Radar Profile</option>
+                  <option value="parallel_coords">Parallel Coordinates</option>
                   <option value="bar">Count Plot</option>
                   <option value="donut">Category Distribution</option>
                 </>
               )}
               {chartCategory === 'business' && (
                 <>
+                  <option value="waterfall">Waterfall / Variance Bridge</option>
+                  <option value="dumbbell">Lollipop / Dumbbell Variance</option>
+                  <option value="marimekko">Marimekko (Variable-Width Mix)</option>
+                  <option value="ltv_cac">LTV:CAC & Payback Curve</option>
+                  <option value="gantt">Gantt / Initiative Timeline</option>
+                  <option value="cohort">Cohort Retention Heatmap</option>
+                  <option value="funnel">Funnel & Conversion Drop-off (z-test)</option>
+                  <option value="pareto">Pareto Revenue Chart (80/20)</option>
+                  <option value="treemap">Treemap & Small Multiples</option>
+                  <option value="bullet">Bullet / Actual-vs-Target Gauge</option>
                   <option value="kpi">KPI Summary Cards</option>
-                  <option value="bar">Pareto Revenue Chart</option>
-                  <option value="area">Retention Curve</option>
                 </>
               )}
               {chartCategory === 'ml' && (
                 <>
-                  <option value="feature_importance">Feature Importance</option>
-                  <option value="bar">Model Confusion Metrics</option>
+                  <option value="ml_suite">ML Evaluation Suite (ROC / PR / Calibration / Confusion)</option>
+                  <option value="kaplan_meier">Kaplan–Meier Survival Curve (95% CI)</option>
+                  <option value="radar">Multi-KPI Radar Comparison</option>
+                  <option value="boxplot_hist">Distribution & Tukey Outliers</option>
+                  <option value="corr_heatmap">Correlation Matrix Heatmap</option>
+                  <option value="spc_control">SPC Anomaly Control Chart</option>
                 </>
               )}
             </select>
@@ -726,7 +801,70 @@ LIMIT ${topLimit};
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="pt-4">
+          <CardContent className="pt-4 space-y-4">
+            <ChartQualityAndAnnotationBar
+              title={customTitle || `${datasetName} — ${yAxisCol} by ${xAxisCol}`}
+              rows={rows}
+              dimensionCol={xAxisCol}
+              measureCol={yAxisCol}
+              datasetName={datasetName}
+              onOpenAudit={() =>
+                setAuditPoint({
+                  label: `${xAxisCol} → ${yAxisCol}`,
+                  metric: `${aggregation.toUpperCase()} (${selectedChartType})`,
+                  value: `${rows.length.toLocaleString()} rows`,
+                  rowCount: rows.length,
+                  datasetName,
+                  dimensionCol: xAxisCol,
+                  measureCol: yAxisCol,
+                  dateCol: columns.find((c) => /date|time|month|year/i.test(c)) || null,
+                  sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") AS value, COUNT(*) AS n FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" GROUP BY 1 ORDER BY 2 DESC LIMIT ${topLimit};`,
+                  pythonFormula: `df.groupby("${xAxisCol}")["${yAxisCol}"].agg("${aggregation}").nlargest(${topLimit})`,
+                })
+              }
+            />
+            {(['waterfall', 'cohort', 'funnel', 'pareto', 'treemap', 'bullet'] as string[]).includes(selectedChartType) ? (
+              <ExecutiveDecisionCharts
+                mode={selectedChartType as ExecutiveChartMode}
+                rows={rows}
+                dimensionCol={xAxisCol}
+                measureCol={yAxisCol}
+                dateCol={columns.find((c) => /date|time|month|year/i.test(c)) || null}
+                datasetName={datasetName}
+                onAuditPoint={setAuditPoint}
+              />
+            ) : (['boxplot_hist', 'corr_heatmap', 'spc_control'] as string[]).includes(selectedChartType) ? (
+              <StatisticalDiagnosticCharts
+                mode={selectedChartType as DiagnosticChartMode}
+                rows={rows}
+                measureCol={yAxisCol}
+                dimensionCol={xAxisCol}
+                numericCols={numericCols}
+                datasetName={datasetName}
+                onAuditPoint={setAuditPoint}
+              />
+            ) : selectedChartType === 'ml_suite' || selectedChartType === 'feature_importance' ? (
+              <MlEvaluationCharts
+                rows={rows}
+                targetCol={yAxisCol}
+                numericCols={numericCols}
+                datasetName={datasetName}
+                onAuditPoint={setAuditPoint}
+              />
+            ) : (['dumbbell', 'marimekko', 'ltv_cac', 'sankey', 'bump', 'calendar_heatmap', 'gantt', 'kaplan_meier', 'geo_map', 'radar', 'parallel_coords'] as string[]).includes(selectedChartType) ? (
+              <AdvancedDecisionCharts
+                mode={selectedChartType as AdvancedDecisionChartMode}
+                rows={rows}
+                dimensionCol={xAxisCol}
+                secondaryDimCol={categoricalCols.find((c) => c !== xAxisCol) || xAxisCol}
+                tertiaryDimCol={categoricalCols.filter((c) => c !== xAxisCol)[1] || categoricalCols.find((c) => c !== xAxisCol) || xAxisCol}
+                measureCol={yAxisCol}
+                numericCols={numericCols}
+                dateCol={columns.find((c) => /date|time|month|year/i.test(c)) || null}
+                datasetName={datasetName}
+                onAuditPoint={setAuditPoint}
+              />
+            ) : (
             <div className="h-[380px] w-full">
               {chartData.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-zinc-500 space-y-2 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/40">
@@ -771,9 +909,23 @@ LIMIT ${topLimit};
                       outerRadius={120}
                       paddingAngle={3}
                       label={showLabels ? ({ name, percent }) => `${name} (${((percent || 0) * 100).toFixed(0)}%)` : false}
+                      onClick={(d: any) =>
+                        d?.name &&
+                        setAuditPoint({
+                          label: String(d.name),
+                          metric: `${aggregation.toUpperCase()}(${yAxisCol})`,
+                          value: Number(d.value || 0),
+                          rowCount: Number(d.count || rows.length),
+                          datasetName,
+                          dimensionCol: xAxisCol,
+                          measureCol: yAxisCol,
+                          sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" WHERE "${xAxisCol}" = '${String(d.name).replace(/'/g, "''")}' GROUP BY 1;`,
+                          pythonFormula: `df[df["${xAxisCol}"] == "${String(d.name)}"]["${yAxisCol}"].${aggregation}()`,
+                        })
+                      }
                     >
                       {chartData.map((_, index) => (
-                        <Cell key={`cell-${index}`} fill={currentColors[index % currentColors.length]} />
+                        <Cell key={`cell-${index}`} fill={currentColors[index % currentColors.length]} cursor="pointer" />
                       ))}
                     </Pie>
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
@@ -788,7 +940,33 @@ LIMIT ${topLimit};
                     <YAxis stroke="#64748b" tick={{ fontSize: 11 }} domain={isLogScale ? ['auto', 'auto'] : undefined} label={customYLabel ? { value: customYLabel, angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 } : undefined} />
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
                     {showLegend && <Legend wrapperStyle={{ fontSize: '11px', color: '#cbd5e1' }} />}
-                    <Line type="monotone" dataKey="value" name="Actual Measure" stroke={primaryColor} strokeWidth={2} dot={{ fill: primaryColor, r: 4 }} />
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      name="Actual Measure"
+                      stroke={primaryColor}
+                      strokeWidth={2}
+                      dot={{ fill: primaryColor, r: 4, cursor: 'pointer' }}
+                      activeDot={{
+                        r: 6,
+                        cursor: 'pointer',
+                        onClick: (_e: unknown, payload: any) => {
+                          const d = payload?.payload;
+                          if (!d?.name) return;
+                          setAuditPoint({
+                            label: String(d.name),
+                            metric: `${aggregation.toUpperCase()}(${yAxisCol})`,
+                            value: Number(d.value || 0),
+                            rowCount: Number(d.count || rows.length),
+                            datasetName,
+                            dimensionCol: xAxisCol,
+                            measureCol: yAxisCol,
+                            sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" WHERE "${xAxisCol}" = '${String(d.name).replace(/'/g, "''")}' GROUP BY 1;`,
+                            pythonFormula: `df[df["${xAxisCol}"] == "${String(d.name)}"]["${yAxisCol}"].${aggregation}()`,
+                          });
+                        },
+                      }}
+                    />
                     <Line type="monotone" dataKey="movingAvg" name="3-Period Moving Avg" stroke={secondaryColor} strokeWidth={3} strokeDasharray="5 5" dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
@@ -800,7 +978,32 @@ LIMIT ${topLimit};
                     <YAxis stroke="#64748b" tick={{ fontSize: 11 }} domain={isLogScale ? ['auto', 'auto'] : undefined} label={customYLabel ? { value: customYLabel, angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 } : undefined} />
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
                     {showLegend && <Legend wrapperStyle={{ fontSize: '11px', color: '#cbd5e1' }} />}
-                    <Line type="monotone" dataKey="value" stroke={primaryColor} strokeWidth={3} dot={{ fill: primaryColor, r: 5 }}>
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      stroke={primaryColor}
+                      strokeWidth={3}
+                      dot={{ fill: primaryColor, r: 5, cursor: 'pointer' }}
+                      activeDot={{
+                        r: 7,
+                        cursor: 'pointer',
+                        onClick: (_e: unknown, payload: any) => {
+                          const d = payload?.payload;
+                          if (!d?.name) return;
+                          setAuditPoint({
+                            label: String(d.name),
+                            metric: `${aggregation.toUpperCase()}(${yAxisCol})`,
+                            value: Number(d.value || 0),
+                            rowCount: Number(d.count || rows.length),
+                            datasetName,
+                            dimensionCol: xAxisCol,
+                            measureCol: yAxisCol,
+                            sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" WHERE "${xAxisCol}" = '${String(d.name).replace(/'/g, "''")}' GROUP BY 1;`,
+                            pythonFormula: `df[df["${xAxisCol}"] == "${String(d.name)}"]["${yAxisCol}"].${aggregation}()`,
+                          });
+                        },
+                      }}
+                    >
                       {showLabels && <LabelList dataKey="value" position="top" fill="#cbd5e1" fontSize={10} />}
                     </Line>
                   </LineChart>
@@ -813,7 +1016,32 @@ LIMIT ${topLimit};
                     <YAxis stroke="#64748b" tick={{ fontSize: 11 }} domain={isLogScale ? ['auto', 'auto'] : undefined} />
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
                     {showLegend && <Legend wrapperStyle={{ fontSize: '11px', color: '#cbd5e1' }} />}
-                    <Area type="monotone" dataKey="value" stroke={primaryColor} fill={`${primaryColor}33`} strokeWidth={3} />
+                    <Area
+                      type="monotone"
+                      dataKey="value"
+                      stroke={primaryColor}
+                      fill={`${primaryColor}33`}
+                      strokeWidth={3}
+                      activeDot={{
+                        r: 6,
+                        cursor: 'pointer',
+                        onClick: (_e: unknown, payload: any) => {
+                          const d = payload?.payload;
+                          if (!d?.name) return;
+                          setAuditPoint({
+                            label: String(d.name),
+                            metric: `${aggregation.toUpperCase()}(${yAxisCol})`,
+                            value: Number(d.value || 0),
+                            rowCount: Number(d.count || rows.length),
+                            datasetName,
+                            dimensionCol: xAxisCol,
+                            measureCol: yAxisCol,
+                            sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" WHERE "${xAxisCol}" = '${String(d.name).replace(/'/g, "''")}' GROUP BY 1;`,
+                            pythonFormula: `df[df["${xAxisCol}"] == "${String(d.name)}"]["${yAxisCol}"].${aggregation}()`,
+                          });
+                        },
+                      }}
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : selectedChartType === 'scatter' || selectedChartType === 'bubble' || selectedChartType === 'residual' ? (
@@ -825,7 +1053,26 @@ LIMIT ${topLimit};
                     <ZAxis type="number" dataKey="z" range={[50, 400]} />
                     <Tooltip cursor={{ strokeDasharray: '3 3' }} contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
                     {showLegend && <Legend wrapperStyle={{ fontSize: '11px', color: '#cbd5e1' }} />}
-                    <Scatter name="Observations" data={chartData} fill={primaryColor} />
+                    <Scatter
+                      name="Observations"
+                      data={chartData}
+                      fill={primaryColor}
+                      cursor="pointer"
+                      onClick={(d: any) =>
+                        d?.name &&
+                        setAuditPoint({
+                          label: String(d.name),
+                          metric: `Scatter Point (${yAxisCol} vs ${xAxisCol})`,
+                          value: `x=${d.x}, y=${d.y}`,
+                          rowCount: rows.length,
+                          datasetName,
+                          dimensionCol: xAxisCol,
+                          measureCol: yAxisCol,
+                          sqlQuery: `SELECT "${xAxisCol}", "${yAxisCol}" FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" LIMIT 100;`,
+                          pythonFormula: `sns.scatterplot(data=df, x="${xAxisCol}", y="${yAxisCol}")`,
+                        })
+                      }
+                    />
                   </ScatterChart>
                 </ResponsiveContainer>
               ) : (
@@ -836,13 +1083,33 @@ LIMIT ${topLimit};
                     <YAxis stroke="#64748b" tick={{ fontSize: 11 }} domain={isLogScale ? ['auto', 'auto'] : undefined} label={customYLabel ? { value: customYLabel, angle: -90, position: 'insideLeft', fill: '#94a3b8', fontSize: 11 } : undefined} />
                     <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff', fontSize: '12px', borderRadius: '12px' }} />
                     {showLegend && <Legend wrapperStyle={{ fontSize: '11px', color: '#cbd5e1' }} />}
-                    <Bar dataKey="value" fill={primaryColor} radius={[6, 6, 0, 0]}>
+                    <Bar
+                      dataKey="value"
+                      fill={primaryColor}
+                      radius={[6, 6, 0, 0]}
+                      cursor="pointer"
+                      onClick={(d: any) =>
+                        d?.name &&
+                        setAuditPoint({
+                          label: String(d.name),
+                          metric: `${aggregation.toUpperCase()}(${yAxisCol})`,
+                          value: Number(d.value || 0),
+                          rowCount: Number(d.count || rows.length),
+                          datasetName,
+                          dimensionCol: xAxisCol,
+                          measureCol: yAxisCol,
+                          sqlQuery: `SELECT "${xAxisCol}", ${aggregation.toUpperCase()}("${yAxisCol}") FROM public."${datasetName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}" WHERE "${xAxisCol}" = '${String(d.name).replace(/'/g, "''")}' GROUP BY 1;`,
+                          pythonFormula: `df[df["${xAxisCol}"] == "${String(d.name)}"]["${yAxisCol}"].${aggregation}()`,
+                        })
+                      }
+                    >
                       {showLabels && <LabelList dataKey="value" position="top" fill="#cbd5e1" fontSize={10} />}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </div>
+            )}
           </CardContent>
         </Card>
 
@@ -960,6 +1227,61 @@ LIMIT ${topLimit};
           </CardContent>
         </Card>
       )}
+
+      <ChartLineageDrawer
+        point={auditPoint}
+        rows={rows}
+        availableDimensions={categoricalCols}
+        onClose={() => setAuditPoint(null)}
+      />
+
+      <VerifiedMetricLayerPanel
+        open={metricPanelOpen}
+        onClose={() => setMetricPanelOpen(false)}
+        rows={rows}
+        numericCols={numericCols}
+        onApplyMetric={(m) => {
+          setCustomTitle(m.label);
+          toast.success(`Applied verified metric definition: ${m.label}`);
+          setMetricPanelOpen(false);
+        }}
+      />
+
+      <TrustDiffAndHypothesisPanel
+        open={trustDiffOpen}
+        onClose={() => setTrustDiffOpen(false)}
+        rows={rows}
+        numericCols={numericCols}
+        allCols={columns}
+        dimCol={xAxisCol}
+        measureCol={yAxisCol}
+        datasetName={datasetName}
+        onAuditPoint={setAuditPoint}
+        onSelectChartMode={(mode) => setSelectedChartType(mode)}
+      />
+
+      <DecisionLedgerPanel
+        open={decisionLedgerOpen}
+        onClose={() => setDecisionLedgerOpen(false)}
+        rows={rows}
+        measureCol={yAxisCol}
+        dimCol={xAxisCol}
+        datasetName={datasetName}
+      />
+
+      <BoardMeetingModeModal
+        open={boardModeOpen}
+        onClose={() => setBoardModeOpen(false)}
+        rows={rows}
+        dimCol={xAxisCol}
+        secondaryDimCol={categoricalCols.find((c) => c !== xAxisCol) || xAxisCol}
+        tertiaryDimCol={categoricalCols.filter((c) => c !== xAxisCol)[1] || categoricalCols.find((c) => c !== xAxisCol) || xAxisCol}
+        measureCol={yAxisCol}
+        numericCols={numericCols}
+        dateCol={columns.find((c) => /date|time|month|year/i.test(c)) || null}
+        datasetName={datasetName}
+        onAuditPoint={setAuditPoint}
+      />
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger";
+import { isStrictPostgresOnly } from "../db/strictMode";
+
+export { isStrictPostgresOnly };
 
 const UNCONFIGURED_PLACEHOLDER_URL = "https://placeholder.supabase.invalid";
 let warnedUnconfigured = false;
@@ -36,10 +39,6 @@ export function getSupabaseEnvKey(preferServiceRole = false): string | undefined
 
 export function isSupabaseEnvConfigured(): boolean {
   return Boolean(getSupabaseEnvUrl() && getSupabaseEnvKey(false));
-}
-
-export function isStrictPostgresOnly(): boolean {
-  return process.env.STRICT_POSTGRES_ONLY === "true";
 }
 
 /**

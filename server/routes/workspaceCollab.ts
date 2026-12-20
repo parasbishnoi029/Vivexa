@@ -1,6 +1,7 @@
 import express from "express";
 import crypto from "crypto";
 import { pgQuery, isPostgresConfigured } from "../db/postgresPool";
+import { isStrictPostgresOnly } from "../db/strictMode";
 import {
   extractRequestedWorkspaceId,
   resolvePureWorkspaceAccess,
@@ -28,13 +29,9 @@ interface ReportCollabRecord {
   updated_at: string;
 }
 
-// Memory cache only used when DATABASE_URL is absent in local dev; STRICT_POSTGRES_ONLY disables fallback.
+// Memory cache only used when DATABASE_URL is absent in local dev; production defaults to STRICT_POSTGRES_ONLY=true.
 const memWidgets = new Map<string, WidgetRecord>();
 const memReportState = new Map<string, ReportCollabRecord>();
-
-function isStrictPostgresOnly(): boolean {
-  return process.env.STRICT_POSTGRES_ONLY === "true";
-}
 
 function resolveScopeKey(workspaceId: string | null, userId: string): string {
   return workspaceId ? `ws:${workspaceId}` : `user:${userId}`;
