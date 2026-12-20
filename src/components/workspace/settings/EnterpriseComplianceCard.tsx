@@ -186,7 +186,7 @@ export function EnterpriseComplianceCard() {
             Enterprise Compliance, Retention, SIEM &amp; SCIM 2.0
           </h4>
           <p className="text-[11px] text-zinc-500 mt-0.5">
-            Export immutable SOC 2 / ISO audit trails, enforce workspace retention windows, and connect SIEM or SCIM 2.0 provisioning.
+            Export immutable audit trails, enforce workspace retention windows, and connect SIEM or SCIM 2.0 provisioning.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">

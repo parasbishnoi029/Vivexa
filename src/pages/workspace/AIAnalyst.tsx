@@ -880,7 +880,6 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
                 label="ML Readiness"
                 score={computedProfile?.scores?.mlReadinessScore ?? analysisResult.computedScores?.mlReadinessScore ?? analysisResult.scores?.mlReadinessScore ?? 0}
                 subtitle="Feature Engineering Fit"
-                gradient="from-zinc-100 to-zinc-300"
                 validationReport={computedProfile?.validationReport}
                 metricKey="mlReadiness"
                 explanation={computedProfile?.scoreExplanations?.mlReadinessFormula}
@@ -1322,7 +1321,7 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
               <Card className="h-full bg-[#111114] border-zinc-800/50 backdrop-blur-xl shadow-xl hover:shadow-2xl transition-all group overflow-hidden relative">
                 <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                 <CardContent className="p-5 relative z-10 space-y-2">
-                  <div className={`h-9 w-9 rounded-xl flex items-center justify-center border ${feature.bg}group-hover:scale-110 transition-transform duration-300`}>
+                  <div className={`h-9 w-9 rounded-xl flex items-center justify-center border ${feature.bg} group-hover:scale-110 transition-transform duration-300`}>
                     <FeatureIcon className={`h-4 w-4 ${feature.color}`} />
                   </div>
                   <h3 className="text-sm font-bold text-zinc-200 group-hover:text-zinc-50 transition-colors flex items-center justify-between">

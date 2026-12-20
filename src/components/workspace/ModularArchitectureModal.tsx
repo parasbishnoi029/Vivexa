@@ -1,21 +1,11 @@
-import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Layers,
-  Cpu,
-  Database,
-  ShieldCheck,
-  Zap,
-  ArrowRight,
   GitBranch,
-  RefreshCw,
   Server,
   X,
-  CheckCircle2,
-  Lock,
   Workflow
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
@@ -25,26 +15,6 @@ interface ModularArchitectureModalProps {
 }
 
 export function ModularArchitectureModal({ isOpen, onClose }: ModularArchitectureModalProps) {
-  const [topology, setTopology] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) {
-      setLoading(true);
-      fetch('/api/v1/services/topology')
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success) {
-            setTopology(data.data);
-          }
-        })
-        .catch((err) => {
-          console.warn('Failed to load topology from API, using client-side registry:', err);
-        })
-        .finally(() => setLoading(false));
-    }
-  }, [isOpen]);
-
   if (!isOpen) return null;
 
   return (

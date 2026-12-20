@@ -241,9 +241,9 @@ export function ReproducibleBenchmarkSection() {
                 </div>
               </div>
               <p className="text-[11px] text-zinc-400 mb-3">
-                Third parties can verify exported certificates offline using{" "}
+                This public key only lets you re-check the signature on self-signed report receipts via{" "}
                 <span className="font-mono text-zinc-200">GET /api/v1/audit/certificates/.well-known/jwks.json</span>{" "}
-                without calling Vivexa&apos;s verification API.
+                — it is not a third-party certification.
               </p>
               <pre className="rounded-lg bg-[#09090b] border border-zinc-800/80 p-3 text-[11px] font-mono text-zinc-300 overflow-x-auto leading-relaxed">
                 {JSON.stringify(jwks, null, 2)}

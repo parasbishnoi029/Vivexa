@@ -121,7 +121,7 @@ export function ShareDialog({ isOpen, onClose, title, shareUrl }: ShareDialogPro
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span className="font-bold uppercase tracking-wider">Encrypted Handshake Active</span>
               </div>
-              <span className="text-zinc-500 font-mono">SOC2 Compliant</span>
+              <span className="text-zinc-500 font-mono">Workspace ACL</span>
             </div>
           </div>
         </div>

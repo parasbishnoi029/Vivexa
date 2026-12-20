@@ -208,12 +208,21 @@ export function ProjectWizard({ isOpen, onClose, onComplete }: WizardProps) {
                   <div className="space-y-3">
                     <label className="text-sm font-medium text-zinc-300">Project Theme</label>
                     <div className="flex gap-4">
-                      {['indigo', 'cyan', 'emerald', 'amber', 'rose', 'violet'].map((color) => (
+                      {([
+                        { id: "indigo", bg: "bg-indigo-500", shadow: "hover:shadow-indigo-500/50", activeShadow: "shadow-indigo-500/50" },
+                        { id: "cyan", bg: "bg-cyan-500", shadow: "hover:shadow-cyan-500/50", activeShadow: "shadow-cyan-500/50" },
+                        { id: "emerald", bg: "bg-emerald-500", shadow: "hover:shadow-emerald-500/50", activeShadow: "shadow-emerald-500/50" },
+                        { id: "amber", bg: "bg-amber-500", shadow: "hover:shadow-amber-500/50", activeShadow: "shadow-amber-500/50" },
+                        { id: "rose", bg: "bg-rose-500", shadow: "hover:shadow-rose-500/50", activeShadow: "shadow-rose-500/50" },
+                        { id: "violet", bg: "bg-violet-500", shadow: "hover:shadow-violet-500/50", activeShadow: "shadow-violet-500/50" },
+                      ]).map((swatch) => (
                         <button
-                          key={color}
-                          onClick={() => handleChange("theme", color)}
-                          className={`h-10 w-10 rounded-full bg-${color}-500 transition-all duration-300 shadow-lg hover:shadow-${color}-500/50 ${
-                            formData.theme === color ? `ring-2 ring-white ring-offset-4 ring-offset-slate-900 scale-110 shadow-${color}-500/50` : 'hover:scale-110 opacity-70 hover:opacity-100'
+                          key={swatch.id}
+                          type="button"
+                          aria-label={`Select ${swatch.id} theme`}
+                          onClick={() => handleChange("theme", swatch.id)}
+                          className={`h-10 w-10 rounded-full ${swatch.bg} transition-all duration-300 shadow-lg ${swatch.shadow} ${
+                            formData.theme === swatch.id ? `ring-2 ring-white ring-offset-4 ring-offset-slate-900 scale-110 ${swatch.activeShadow}` : "hover:scale-110 opacity-70 hover:opacity-100"
                           }`}
                         />
                       ))}

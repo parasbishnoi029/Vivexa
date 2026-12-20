@@ -53,13 +53,13 @@ const VERIFIED_BENCHMARKS = [
     metric: "100,000",
     label: "Max rows per connector sync",
     detail:
-      "AST-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
+      "Regex-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
   },
   {
-    metric: "33 / 33",
-    label: "HTTP security & RBAC checks",
+    metric: "36 Checks",
+    label: "HTTP security & RBAC suite",
     detail:
-      "Automated test coverage for 401/403 RBAC, Organization isolation, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM 2.0 Bearer auth, distributed locks, enterprise connector SSRF, and Ed25519 certificate verification.",
+      "Automated test definitions covering 401/403 RBAC, Organization isolation, mass-assignment & IDOR defense, cross-tenant SQL, S3 Parquet hydration, SAML C14N, SCIM 2.0 Bearer auth, distributed locks, enterprise connector SSRF, and Ed25519 report receipt signing.",
   },
 ];
 
@@ -77,7 +77,7 @@ const COMPARISON_ROWS = [
     chat: "Not guaranteed",
   },
   {
-    capability: "Cryptographic SHA-256 / HMAC audit certificate verification",
+    capability: "Self-signed SHA-256 / Ed25519 report receipt hash check",
     vivexa: "Server ledger on workspace exports",
     bi: "Static screenshots",
     chat: "None",

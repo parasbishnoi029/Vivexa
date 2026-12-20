@@ -70,9 +70,9 @@ function BIExecutiveCardsComponent({
         </div>
 
         <div className="p-4 pt-2 border-t border-zinc-700 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
-          <span>Data Lineage: <strong>99.98% Confidence</strong></span>
-          <span className="text-emerald-400 flex items-center gap-1">
-            <ShieldCheck className="h-3.5 w-3.5" /> SOC2 Audited
+          <span>Source Records: <strong>{filteredRowsCount.toLocaleString()}</strong></span>
+          <span className="text-zinc-300 flex items-center gap-1">
+            <ShieldCheck className="h-3.5 w-3.5" /> Read-Only Snapshot
           </span>
         </div>
       </Card>

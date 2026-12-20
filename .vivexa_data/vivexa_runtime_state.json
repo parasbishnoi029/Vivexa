@@ -305,6 +305,12 @@
       "profile": {
         "full_name": "Security Tester"
       }
+    },
+    "local-df038611-b180-4b85-bcf8-1aecf69b9682": {
+      "updated_at": "2026-12-20T15:23:01.175Z",
+      "profile": {
+        "full_name": "Security Tester"
+      }
     }
   },
   "userOverrides": {
@@ -1357,10 +1363,364 @@
       "company": "Pushdown's Workspace",
       "role": "Member",
       "createdAt": "2026-12-20T11:09:25.918Z"
+    },
+    "sec_test_a08ba65a@example.com": {
+      "id": "local-df038611-b180-4b85-bcf8-1aecf69b9682",
+      "email": "sec_test_a08ba65a@example.com",
+      "passwordHash": "0d47d8b47b26decdb9516de686dd7546f4e0de7c71cfe5adc257837f05666deb7d64518d732501ffb7cf6b3548aa7d11053c0ef6b3864354bf47564bc92b9a08",
+      "passwordSalt": "d1c56240633233291d4d0ff4ca966b23",
+      "firstName": "Security",
+      "lastName": "Tester",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-20T15:23:01.155Z"
+    },
+    "sec_test_2_f3973cea@example.com": {
+      "id": "local-cc20fd0f-c0fe-4a8a-9639-d12c2c5de8a9",
+      "email": "sec_test_2_f3973cea@example.com",
+      "passwordHash": "b1e4d97033d816566bafc167c20c1c343db404a1ae1f28719adb53111447f9e1f5d80319183e4f0a2e14d53a7ba6d5a2a740942cfc05e6a37a0db1eb410e1536",
+      "passwordSalt": "f49895aba94b86b7bb0d51a6b70f8ad6",
+      "firstName": "Security",
+      "lastName": "MemberTwo",
+      "company": "Security's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-20T15:23:08.824Z"
+    },
+    "sec_org_outsider_7f7d4d78@example.com": {
+      "id": "local-09134d05-fdff-4dc4-8e48-e707db719ab9",
+      "email": "sec_org_outsider_7f7d4d78@example.com",
+      "passwordHash": "97e6f658df9ccc47f02ee509f06c6890e7d3de0956a085aaf0984eb9ee0e0699be98c092f77676b9b31e59a07a75708551be0d119a4970e68218207fee15c79c",
+      "passwordSalt": "b369eb323f302abf43198798f2ce7e40",
+      "firstName": "Outsider",
+      "lastName": "User",
+      "company": "Outsider's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-20T15:23:10.934Z"
+    },
+    "dec_test_b8a160ae@example.com": {
+      "id": "local-90693533-3f2b-4f41-b259-439e31ca2111",
+      "email": "dec_test_b8a160ae@example.com",
+      "passwordHash": "cb432ecc6e3f930f8832552b2f8c79979b7fdb06d8558e296d983b10fd6803fe32e184a55934776c2f509029d5ec2fda695dd5315c94d75b8ddac3f374d96a50",
+      "passwordSalt": "bc0f01209d6d8f3a7dfd0339b59869e0",
+      "firstName": "Decision",
+      "lastName": "Owner",
+      "company": "Decision's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-20T15:23:11.111Z"
+    },
+    "pushdown_test_c8126c5c@example.com": {
+      "id": "local-1001a64f-6e99-401f-a87a-53940fdf377d",
+      "email": "pushdown_test_c8126c5c@example.com",
+      "passwordHash": "4e42d3e2f8a6f9d46712626c6e09d0e2ecb5523942a4c498b26a6e46efdea63d7734b0a30b32ace12f7920717e28e7af78fdfa25e3da22e42cf991c86a1cc448",
+      "passwordSalt": "82f41b4ea5e20be2a319989a14829644",
+      "firstName": "Pushdown",
+      "lastName": "Tester",
+      "company": "Pushdown's Workspace",
+      "role": "Member",
+      "createdAt": "2026-12-20T15:23:11.210Z"
     }
   },
   "dataConnectors": [],
   "auditCertificates": [
+    {
+      "id": "cert_mxvzwpeu_fdc39eee",
+      "user_id": "local-90693533-3f2b-4f41-b259-439e31ca2111",
+      "dataset_name": "Enterprise Revenue",
+      "dataset_hash": "1e29933ac559cd61c536f04b49dadbf93c6c8d452587d7c09b4d84751f98d154",
+      "python_version": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+      "sha256_hash": "9c96403453bf5c33763c2d2773c948cc6778d59ff4c11f6d3cb41ef74d340c29",
+      "signature": "ed25519:f113a529e8c0ada45d8157af4f5fbfdafebc6c071faeeedf80dd69567428019ea9e776df267faf78d1023d8eea9e4fda1d7dbeca48c6e61f34268555d2771a06",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/2.0",
+        "signatureAlgorithm": "Ed25519",
+        "keyId": "vx-ed25519-0ac43c3d08f2",
+        "certificateId": "cert_mxvzwpeu_fdc39eee",
+        "datasetName": "Enterprise Revenue",
+        "datasetHash": "1e29933ac559cd61c536f04b49dadbf93c6c8d452587d7c09b4d84751f98d154",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+        "reportTitle": "Verified Anomaly Alert Receipt: net_mrr",
+        "verifiedMetrics": [
+          {
+            "label": "net_mrr",
+            "value": "+14.0% (p=0.012)"
+          },
+          {
+            "label": "Data Quality Check",
+            "value": "412 rows scanned; finite check passed"
+          },
+          {
+            "label": "Top Driver #1",
+            "value": "North America: +18.2%"
+          },
+          {
+            "label": "Top Driver #2",
+            "value": "Enterprise: +11.5%"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": null,
+        "pythonCodePreview": null,
+        "sqlQueries": [],
+        "generatedAt": "2026-12-20T15:23:11.142Z"
+      },
+      "created_at": "2026-12-20T15:23:11.142Z"
+    },
+    {
+      "id": "cert_mxvzwpc0_b77919da",
+      "user_id": "local-df038611-b180-4b85-bcf8-1aecf69b9682",
+      "dataset_name": "Q4 Revenue Bridge",
+      "dataset_hash": "fea5e3f40d09f57e8f18dfb31a89b2928197364618e7e1e827a803b45b35e581",
+      "python_version": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+      "sha256_hash": "663a0acf0c564cb8b087b9ea0154b6c2b0592c796ca746b3f65727b88350f2d4",
+      "signature": "ed25519:d9d2ddfa58ef1842b3d0afd7e36df799594b3ef876dd0d8bbb5eb314ef888a09c198afab77da2cd4667363cbb54a7fe76ed32df1e8c13d75b406e50f82f71f00",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/2.0",
+        "signatureAlgorithm": "Ed25519",
+        "keyId": "vx-ed25519-0ac43c3d08f2",
+        "certificateId": "cert_mxvzwpc0_b77919da",
+        "datasetName": "Q4 Revenue Bridge",
+        "datasetHash": "fea5e3f40d09f57e8f18dfb31a89b2928197364618e7e1e827a803b45b35e581",
+        "rowCount": 412,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+        "reportTitle": "Point Lineage Receipt: North America Expansion (Waterfall Delta)",
+        "verifiedMetrics": [
+          {
+            "label": "North America Expansion — Waterfall Delta",
+            "value": "420000"
+          },
+          {
+            "label": "Included Rows",
+            "value": 412
+          },
+          {
+            "label": "Excluded Null Rows",
+            "value": 3
+          }
+        ],
+        "formulas": [
+          {
+            "label": "Waterfall Delta",
+            "formula": "df_b.groupby('region')['revenue'].sum() - df_a.groupby('region')['revenue'].sum()"
+          }
+        ],
+        "pythonCodeHash": "46e06c17f41cf129b02f65a77d65cf1941fe5088c0be3b1b50c86e017d5d2637",
+        "pythonCodePreview": "df_b.groupby('region')['revenue'].sum() - df_a.groupby('region')['revenue'].sum()",
+        "sqlQueries": [
+          "SELECT region, SUM(revenue) FROM revenue_q4 GROUP BY 1;"
+        ],
+        "generatedAt": "2026-12-20T15:23:11.040Z"
+      },
+      "created_at": "2026-12-20T15:23:11.040Z"
+    },
+    {
+      "id": "cert_mxvzwoya_af1252cd",
+      "user_id": "local-cc20fd0f-c0fe-4a8a-9639-d12c2c5de8a9",
+      "dataset_name": "Weekly Dept Spend Board Briefing (ds_ds_3e5843d8_80c7_488b_8f38_0eb5c2662f25)",
+      "dataset_hash": "6a175ed5a0241580ee6d98f5744ce61134eed42f86cd9efc28b478651dcfe507",
+      "python_version": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+      "sha256_hash": "fc87cb2ad5e239b321657018a546cc43e31a78c82be9a6273fa26d0c9bada18a",
+      "signature": "ed25519:e8d971bd1ffe4643a4e6c1030c35baf4967418dbd47b8333a884e9f8ea81ed222350205a31333e81a47201bec851873fdb2d4b353a3d6e42fef279da8b612b07",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/2.0",
+        "signatureAlgorithm": "Ed25519",
+        "keyId": "vx-ed25519-0ac43c3d08f2",
+        "certificateId": "cert_mxvzwoya_af1252cd",
+        "datasetName": "Weekly Dept Spend Board Briefing (ds_ds_3e5843d8_80c7_488b_8f38_0eb5c2662f25)",
+        "datasetHash": "6a175ed5a0241580ee6d98f5744ce61134eed42f86cd9efc28b478651dcfe507",
+        "rowCount": 3,
+        "columnCount": 2,
+        "pythonVersion": "Python 3.11 + SciPy/Statsmodels/DuckDB",
+        "reportTitle": "Weekly Dept Spend Board Briefing",
+        "verifiedMetrics": [
+          {
+            "label": "Total Verified Rows",
+            "value": 3
+          },
+          {
+            "label": "Verified Columns",
+            "value": 2
+          },
+          {
+            "label": "spend (Mean)",
+            "value": 30333.3333
+          },
+          {
+            "label": "spend (Sum, Sample)",
+            "value": 91000
+          },
+          {
+            "label": "Records Analyzed",
+            "value": "3"
+          },
+          {
+            "label": "Feature Columns",
+            "value": "2 (1 numeric, 1 categorical)"
+          },
+          {
+            "label": "Data Completeness",
+            "value": "100.0%"
+          },
+          {
+            "label": "Python Quality Index",
+            "value": "100.0/100"
+          },
+          {
+            "label": "Duplicate Rows",
+            "value": "0 (0.0%)"
+          },
+          {
+            "label": "Mean Outlier Rate",
+            "value": "0.0%"
+          },
+          {
+            "label": "spend Mean (95% CI)",
+            "value": "30,333.33 [16,738.62, 43,928.04]"
+          }
+        ],
+        "formulas": [
+          {
+            "label": "Scheduled Briefing Engine",
+            "formula": "2-Step Deterministic Python 3.11 + SQL Scheduled Board Briefing Pipeline"
+          },
+          {
+            "label": "Records Analyzed",
+            "formula": "N = |D|"
+          },
+          {
+            "label": "Feature Columns",
+            "formula": "k = |columns(D)|"
+          },
+          {
+            "label": "Data Completeness",
+            "formula": "(1 - (missing_cells / (N * k))) * 100"
+          },
+          {
+            "label": "Python Quality Index",
+            "formula": "clip(Completeness% - min(15, 0.5 * Duplicate%) - min(15, 0.4 * MeanOutlier%), 0, 100)"
+          },
+          {
+            "label": "Duplicate Rows",
+            "formula": "N - |distinct(D)|"
+          },
+          {
+            "label": "Mean Outlier Rate",
+            "formula": "(1 / k_num) * sum_j( |{x_ij < Q1_j - 1.5*IQR_j or x_ij > Q3_j + 1.5*IQR_j}| / n_j * 100 )"
+          },
+          {
+            "label": "spend Mean (95% CI)",
+            "formula": "mu = (1/n) * sum(x_i); CI_95 = mu ± 1.95996 * (s / sqrt(n))"
+          }
+        ],
+        "pythonCodeHash": "1cea6a26e341972f6ed34132e4667f609d86d8a17a6ab6beef1375d2e7c65e5f",
+        "pythonCodePreview": "total_rows = len(df)\ntotal_cols = len(df.columns)\ncompleteness_pct = round((1.0 - df.isna().sum().sum() / (len(df) * len(df.columns))) * 100, 2)\nquality_score = round(max(0.0, min(100.0, completeness_pct - min(15.0, dup_pct * 0.5) - min(15.0, avg_outlier_pct * 0.4))), 2)\nduplicate_rows = int(df.duplicated().sum())\niqr = q75 - q25; outliers = [x for x in col if x < q25 - 1.5*iqr or x > q75 + 1.5*iqr]\nmean = statistics.fmean(df['spend']); se = statistics.stdev(df['spend']) / math.sqrt(n)",
+        "sqlQueries": [
+          "SELECT COUNT(*) AS total_rows FROM \"ds_ds_3e5843d8_80c7_488b_8f38_0eb5c2662f25\"",
+          "SELECT * FROM \"ds_ds_3e5843d8_80c7_488b_8f38_0eb5c2662f25\" LIMIT 500"
+        ],
+        "generatedAt": "2026-12-20T15:23:10.547Z"
+      },
+      "created_at": "2026-12-20T15:23:10.547Z"
+    },
+    {
+      "id": "cert_mxvzwieh_dddfbb39",
+      "user_id": "local-df038611-b180-4b85-bcf8-1aecf69b9682",
+      "dataset_name": "q4_revenue.csv",
+      "dataset_hash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+      "python_version": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+      "sha256_hash": "00729b81c6f489be32cc891214e6bf561d8217e4600959c131860f9872994782",
+      "signature": "ed25519:f7325b412215b81e5fe7377e4583f94b26f8321afc63ac1ca0b18916a2e7a01c6b8d3f771c310d12d8f8d923a0cb735a024c9a6e6a197ae937975b37f182ad07",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/2.0",
+        "signatureAlgorithm": "Ed25519",
+        "keyId": "vx-ed25519-0ac43c3d08f2",
+        "certificateId": "cert_mxvzwieh_dddfbb39",
+        "datasetName": "q4_revenue.csv",
+        "datasetHash": "1437b53f9519dc20b92ec20dcfb39315fd6f33743584905cbc3b1a45b406d09e",
+        "rowCount": 0,
+        "columnCount": 0,
+        "pythonVersion": "Python 3.11.9 (SciPy 1.13 / DuckDB 1.1)",
+        "reportTitle": "Q4 Board Financial Audit",
+        "verifiedMetrics": [
+          {
+            "label": "pearson_r",
+            "value": "0.9912"
+          }
+        ],
+        "formulas": [],
+        "pythonCodeHash": "7bf1c9b5ee11afc59f813faa8a786001ad4d376bbb996b394a0dee43387587a4",
+        "pythonCodePreview": "stats.pearsonr(df['spend'], df['revenue'])",
+        "sqlQueries": [
+          "SELECT CORR(spend, revenue) FROM q4_revenue;"
+        ],
+        "generatedAt": "2026-12-20T15:23:02.057Z"
+      },
+      "created_at": "2026-12-20T15:23:02.057Z"
+    },
+    {
+      "id": "cert_mxvzf2kt_8ace22a8",
+      "user_id": "public_demo_verifier",
+      "dataset_name": "SaaS_Q4_Cohort_Audit_Sample.csv",
+      "dataset_hash": "1b44f3ccee0dd7414af948f44fe84320b59f6d0c7bc2c060d77d5c7271f2860f",
+      "python_version": "Python 3.11 (SciPy 1.13 / Statsmodels 0.14)",
+      "sha256_hash": "798f6116050a19adb392fdcdb3c5b4467dbb5a29d488e94ae02a9e33dc915efd",
+      "signature": "ed25519:bb000a3eb311a712ad142ae7882570296adaea97ee12367a61bdc681187597a9d7adfc011b692277e1b60c51769b20cfb2fd3bcec1ae967d86ce37e62b837e04",
+      "payload": {
+        "schemaVersion": "vivexa-audit-certificate/2.0",
+        "signatureAlgorithm": "Ed25519",
+        "keyId": "vx-ed25519-0ac43c3d08f2",
+        "certificateId": "cert_mxvzf2kt_8ace22a8",
+        "datasetName": "SaaS_Q4_Cohort_Audit_Sample.csv",
+        "datasetHash": "1b44f3ccee0dd7414af948f44fe84320b59f6d0c7bc2c060d77d5c7271f2860f",
+        "rowCount": 1200,
+        "columnCount": 8,
+        "pythonVersion": "Python 3.11 (SciPy 1.13 / Statsmodels 0.14)",
+        "reportTitle": "Q4 Verified SaaS Cohort & Margin Audit (Public Sample)",
+        "verifiedMetrics": [
+          {
+            "label": "Total Verified Revenue",
+            "value": 4825140.5,
+            "unit": "USD"
+          },
+          {
+            "label": "Gross Margin Mean",
+            "value": 74.28,
+            "unit": "%"
+          },
+          {
+            "label": "Enterprise vs SMB Welch t-test p-value",
+            "value": 0.000412
+          },
+          {
+            "label": "OLS Regression R²",
+            "value": 0.8942
+          }
+        ],
+        "formulas": [
+          {
+            "label": "Welch's two-sample t-test",
+            "formula": "scipy.stats.ttest_ind(equal_var=False)"
+          },
+          {
+            "label": "Ordinary Least Squares",
+            "formula": "statsmodels.api.OLS"
+          },
+          {
+            "label": "IQR Outlier Fence",
+            "formula": "Q1 - 1.5*IQR to Q3 + 1.5*IQR"
+          }
+        ],
+        "pythonCodeHash": null,
+        "pythonCodePreview": null,
+        "sqlQueries": [
+          "SELECT segment, COUNT(*) AS accounts, SUM(mrr) AS total_mrr FROM saas_q4_sample GROUP BY segment"
+        ],
+        "generatedAt": "2026-12-20T15:09:28.397Z"
+      },
+      "created_at": "2026-12-20T15:09:28.397Z"
+    },
     {
       "id": "cert_mxvqudhz_448d6f56",
       "user_id": "local-0c9fd6a3-9244-4d22-b0e9-0f2bb2437451",

@@ -458,15 +458,27 @@ export default function Projects() {
           className="grid gap-6 md:grid-cols-2 lg:grid-cols-3"
         >
           <AnimatePresence>
-            {filteredProjects.map((project) => (
+            {filteredProjects.map((project) => {
+              const colorMap: Record<string, { glow: string; badge: string; icon: string }> = {
+                indigo: { glow: "from-indigo-500/5", badge: "bg-indigo-500/10 border-indigo-500/20", icon: "text-indigo-400" },
+                cyan: { glow: "from-cyan-500/5", badge: "bg-cyan-500/10 border-cyan-500/20", icon: "text-cyan-400" },
+                emerald: { glow: "from-emerald-500/5", badge: "bg-emerald-500/10 border-emerald-500/20", icon: "text-emerald-400" },
+                amber: { glow: "from-amber-500/5", badge: "bg-amber-500/10 border-amber-500/20", icon: "text-amber-400" },
+                rose: { glow: "from-rose-500/5", badge: "bg-rose-500/10 border-rose-500/20", icon: "text-rose-400" },
+                violet: { glow: "from-violet-500/5", badge: "bg-violet-500/10 border-violet-500/20", icon: "text-violet-400" },
+                blue: { glow: "from-blue-500/5", badge: "bg-blue-500/10 border-blue-500/20", icon: "text-blue-400" },
+                purple: { glow: "from-purple-500/5", badge: "bg-purple-500/10 border-purple-500/20", icon: "text-purple-400" },
+              };
+              const theme = colorMap[project.color || "indigo"] || colorMap.indigo;
+              return (
               <motion.div key={project.id} variants={itemVariants} layout exit={{ opacity: 0, scale: 0.9 }}>
                 <Card className="h-full bg-[#111114] border-zinc-800/50 backdrop-blur-xl flex flex-col group overflow-hidden relative shadow-xl hover:shadow-2xl hover:border-zinc-700/50 transition-all duration-300">
-                  <div className={`absolute inset-0 bg-gradient-to-br from-${project.color || 'indigo'}-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
+                  <div className={`absolute inset-0 bg-gradient-to-br ${theme.glow} to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500`} />
                   
                   <CardHeader className="pb-4 relative z-10">
                     <div className="flex justify-between items-start mb-2">
-                      <div className={`p-2 rounded-xl bg-${project.color || 'indigo'}-500/10 border border-${project.color || 'indigo'}-500/20 shadow-[0_0_15px_rgba(var(--${project.color || 'indigo'}-500),0.1)] group-hover:scale-110 transition-transform`}>
-                        <Layers className={`h-5 w-5 text-${project.color || 'indigo'}-400`} />
+                      <div className={`p-2 rounded-xl border ${theme.badge} group-hover:scale-110 transition-transform`}>
+                        <Layers className={`h-5 w-5 ${theme.icon}`} />
                       </div>
                       <div className="flex items-center gap-1">
                         <Button 
@@ -563,7 +575,8 @@ export default function Projects() {
                   </CardContent>
                 </Card>
               </motion.div>
-            ))}
+              );
+            })}
           </AnimatePresence>
         </motion.div>
       )}

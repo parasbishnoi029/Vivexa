@@ -50,7 +50,8 @@ export class CRDTSyncEngine {
   private channelName: string;
 
   private pendingWalBatch: CRDTOperation[] = [];
-  private walFlushTimer: any = null;
+  private walHistory: CRDTOperation[] = [];
+  private walFlushTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(roomId: string = "default-room", clientId?: string) {
     this.clientId = clientId || `client_${Math.random().toString(36).substring(2, 9)}`;
@@ -68,25 +69,15 @@ export class CRDTSyncEngine {
     }
   }
 
-  private async flushWALBatch() {
+  private flushWALBatch() {
     if (this.pendingWalBatch.length === 0) return;
-    const batch = [...this.pendingWalBatch];
-    this.pendingWalBatch = [];
-
-    try {
-      await fetch("/api/v1/enterprise/crdt/wal/append", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          roomId: this.channelName,
-          clientId: this.clientId,
-          operations: batch
-        })
-      });
-    } catch (e) {
-      // Re-queue on network failure
-      this.pendingWalBatch = [...batch, ...this.pendingWalBatch];
+    // Server-side WAL endpoints are not enabled; retain a bounded in-memory history (max 500 ops)
+    // to prevent unbounded memory growth and failed background HTTP polling.
+    this.walHistory.push(...this.pendingWalBatch);
+    if (this.walHistory.length > 500) {
+      this.walHistory.splice(0, this.walHistory.length - 500);
     }
+    this.pendingWalBatch = [];
   }
 
   private initBroadcastChannel() {
@@ -355,53 +346,40 @@ export class CRDTSyncEngine {
     return obj;
   }
 
-  public async fetchWALHistory(): Promise<any[]> {
-    try {
-      const res = await fetch(`/api/v1/enterprise/crdt/wal/history?roomId=${encodeURIComponent(this.channelName)}`);
-      const json = await res.json();
-      return json?.data?.history || [];
-    } catch (e) {
-      clientLogger.warn("crdt.wal_history_failed", { error: e instanceof Error ? e.message : String(e) });
-      return [];
-    }
+  public async fetchWALHistory(): Promise<CRDTOperation[]> {
+    this.flushWALBatch();
+    return [...this.walHistory];
   }
 
   public async timeTravelTo(timestamp: number): Promise<Record<string, any>> {
-    try {
-      const res = await fetch(`/api/v1/enterprise/crdt/wal/time-travel?roomId=${encodeURIComponent(this.channelName)}&timestamp=${timestamp}`);
-      const json = await res.json();
-      return json?.data?.state || {};
-    } catch (e) {
-      clientLogger.warn("crdt.time_travel_failed", { error: e instanceof Error ? e.message : String(e) });
-      return {};
+    this.flushWALBatch();
+    const state: Record<string, any> = {};
+    for (const op of this.walHistory) {
+      if (op.timestamp > timestamp) break;
+      if (op.type === "SET") state[op.path] = op.value;
+      if (op.type === "DELETE") delete state[op.path];
     }
+    return state;
   }
 
   public async rollbackTo(timestamp: number): Promise<boolean> {
     try {
-      const res = await fetch(`/api/v1/enterprise/crdt/wal/rollback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomId: this.channelName, targetTimestamp: timestamp })
-      });
-      const json = await res.json();
-      if (json?.data?.success && json?.data?.restoredState) {
-        // Restore local memory state
-        Object.entries(json.data.restoredState).forEach(([path, val]) => {
-          this.stateStore.set(path, { value: val, clock: json.data.rollbackSequence, timestamp: Date.now() });
-          this.notifyListeners(path, val, {
-            id: `restored_${Date.now()}`,
-            clientId: this.clientId,
-            clock: json.data.rollbackSequence,
-            type: "SET",
-            path,
-            value: val,
-            timestamp: Date.now()
-          });
+      const restoredState = await this.timeTravelTo(timestamp);
+      const nextClock = ++this.lamportClock;
+      this.stateStore.clear();
+      Object.entries(restoredState).forEach(([path, val]) => {
+        this.stateStore.set(path, { value: val, clock: nextClock, timestamp: Date.now() });
+        this.notifyListeners(path, val, {
+          id: `restored_${Date.now()}`,
+          clientId: this.clientId,
+          clock: nextClock,
+          type: "SET",
+          path,
+          value: val,
+          timestamp: Date.now()
         });
-        return true;
-      }
-      return false;
+      });
+      return true;
     } catch (e) {
       clientLogger.warn("crdt.rollback_failed", { error: e instanceof Error ? e.message : String(e) });
       return false;

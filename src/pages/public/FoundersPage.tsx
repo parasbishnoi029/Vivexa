@@ -436,7 +436,7 @@ export default function FoundersPage() {
                 <span>The Research Genesis</span>
               </h2>
               <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                While researching deep learning mechanisms and relational databases at IIT Jodhpur, we noticed a critical flaw in modern corporate architectures: enterprise operations possess vast data lakes but suffer from long BI queues and slow SQL hand-coding. Vivexa bridges this gap by embedding a fully automated, SOC2-compliant, virtual Senior Data Scientist directly into Slack, email, and corporate workflows.
+                While researching deep learning mechanisms and relational databases at IIT Jodhpur, we noticed a critical flaw in modern corporate architectures: enterprise operations possess vast data lakes but suffer from long BI queues and slow SQL hand-coding. Vivexa bridges this gap by embedding an automated virtual Senior Data Scientist directly into Slack, email, and corporate workflows.
               </p>
             </div>
 

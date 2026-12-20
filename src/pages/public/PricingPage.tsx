@@ -56,7 +56,7 @@ export default function PricingPage() {
         "1TB Storage & 5GB Max File Size",
         "100 Concurrent Notebook Runs",
         "Dedicated Air-Gapped VPC / On-Prem",
-        "SOC2, GDPR, HIPAA BAA Agreements",
+        "Role-based access, SSO & audit logs",
         "Bring Your Own Key (BYOK) KMS",
         "Custom LLM Fine-Tuning & Connectors",
       ],

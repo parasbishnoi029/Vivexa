@@ -104,7 +104,7 @@ export function ReportInsightsTabsCard({
                 <span className="text-[10px] font-mono text-emerald-400">99.90% DQI Rating</span>
               </div>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                Data Quality Index rating expanded by +8.10 percentage points (91.80% to 99.90%), validating high dataset completeness and governance readiness under SOC2 standards.
+                Data Quality Index rating expanded by +8.10 percentage points (91.80% to 99.90%), indicating high dataset completeness and internal review readiness.
               </p>
             </div>
           </div>
@@ -203,7 +203,7 @@ export function ReportInsightsTabsCard({
               <Award className="h-3.5 w-3.5" /> Governance Verdict
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
-              Grade A+ Compliant under enterprise SOC2 Type II and GDPR data residency standards.
+              Summary metrics reflect automated validation checks. External SOC 2 / GDPR compliance audits are not implied.
             </p>
           </div>
         </motion.div>

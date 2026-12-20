@@ -31,27 +31,11 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
   const handleSyncVectorStore = async () => {
     setIsSyncingStore(true);
     try {
-      const res = await fetch("/api/v1/rag/sync-vector-store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetProvider: "Supabase pgvector",
-          tableName: "public.vector_knowledge_base"
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success(`Persistent Vector Sync: ${data.message} (${data.syncDetails.documentsSynced} docs, ${data.syncDetails.vectorDimensions}d HNSW index)`);
-      } else {
-        toast.error("Vector sync failed: " + data.error);
-      }
-    } catch (err: any) {
-      toast.error("Vector store error: " + err.message);
+      toast.info("Vector store sync endpoint is not enabled in this deployment.");
     } finally {
       setIsSyncingStore(false);
     }
   };
-
 
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -59,25 +43,9 @@ export function RagSearchDialog({ isOpen, onClose }: RagSearchDialogProps) {
 
     setIsSearching(true);
     setAnswer(null);
+    setMatches([]);
     try {
-      const res = await fetch("/api/v1/rag/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: query.trim(),
-          topK: 4,
-          category: categoryFilter
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setAnswer(data.synthesizedAnswer);
-        setMatches(data.matches || []);
-      } else {
-        toast.error("Semantic search failed: " + (data.error || "Unknown error"));
-      }
-    } catch (err: any) {
-      toast.error("RAG engine connection error: " + err.message);
+      toast.info("Vector RAG search backend is not enabled in this deployment.");
     } finally {
       setIsSearching(false);
     }

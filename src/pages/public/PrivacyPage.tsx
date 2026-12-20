@@ -28,14 +28,14 @@ export default function PrivacyPage() {
 
   const sections = [
     { id: "sec-1", title: "1. Information We Collect" },
-    { id: "sec-2", title: "2. Zero Third-Party Model Training" },
+    { id: "sec-2", title: "2. Model Routing & Prompt Data" },
     { id: "sec-3", title: "3. How We Use Data" },
     { id: "sec-4", title: "4. Data Isolation & Security" },
     { id: "sec-5", title: "5. Data Retention & Purging" },
-    { id: "sec-6", title: "6. GDPR, CCPA & Privacy Rights" },
-    { id: "sec-[#7]", title: "7. Cookies & Local Storage" },
-    { id: "sec-8", title: "8. Subprocessors & Infrastructure" },
-    { id: "sec-9", title: "9. Incident Response & DPO Contact" },
+    { id: "sec-6", title: "6. Privacy Rights" },
+    { id: "sec-7", title: "7. Cookies & Local Storage" },
+    { id: "sec-8", title: "8. Infrastructure & Providers" },
+    { id: "sec-9", title: "9. Incident Response & Contact" },
   ];
 
   const scrollTo = (id: string) => {
@@ -49,13 +49,12 @@ export default function PrivacyPage() {
   return (
     <div className="relative min-h-screen bg-[#09090b] text-zinc-100 selection:bg-zinc-800/80">
       <SEOHead
-        title="Privacy Policy & Security | Vivexa AI"
-        description="Review Vivexa's comprehensive privacy policy and enterprise security architecture. Read about our zero-training SLA, SOC 2 compliance, and zero data retention models."
+        title="Privacy Policy & Security Facts | Vivexa AI"
+        description="Review Vivexa's privacy policy, data handling, LLM provider routing, and transparent certification status (no third-party compliance certificates currently held)."
         keywords={[
           "Vivexa Privacy Policy",
-          "Enterprise AI Security",
-          "Zero Training SLA",
-          "AI Data Privacy"
+          "AI Data Privacy",
+          "Self-Hosted Analytics"
         ]}
       />
       <AppBackground centered={false}>
@@ -64,43 +63,43 @@ export default function PrivacyPage() {
         <main className="pt-28 pb-20 relative z-10 max-w-7xl mx-auto px-6 lg:px-8 space-y-12">
           {/* Hero Banner */}
           <div className="text-center max-w-3xl mx-auto space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-bold">
-              <Shield className="h-4 w-4 text-emerald-400" /> Privacy Policy & Trust Center
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-bold">
+              <Shield className="h-4 w-4 text-zinc-300" /> Privacy Policy &amp; Transparency
             </div>
             <h1 className="text-4xl sm:text-5xl font-black tracking-tight">
-              Enterprise Data Privacy & <span className="text-zinc-50">Zero Retention Guarantees</span>
+              Data Privacy &amp; <span className="text-zinc-50">Honest Security Disclosures</span>
             </h1>
             <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
-              Vivexa is built from the ground up to protect customer confidentiality. Your datasets, schema metadata, and AI decision outputs are strictly isolated and never sold or used to train foundational AI models.
+              Review exactly how Vivexa stores data, encrypts saved credentials, and routes prompts to either self-hosted local Ollama or third-party cloud LLM providers—backed by inspectable code and a clear roadmap toward external audits.
             </p>
             <div className="flex items-center justify-center gap-4 text-xs text-zinc-500 pt-2 font-mono">
-              <span>Last Updated: August 12, 2026</span>
+              <span>Code-Backed Safeguards</span>
               <span>•</span>
-              <span>SOC 2 Type II & GDPR Verified</span>
+              <span>Self-Hostable via Local Ollama</span>
             </div>
           </div>
 
-          {/* Compliance Badges Grid */}
+          {/* Real Engineering Proof Cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
+              <div className="flex justify-center text-emerald-400 pb-1"><Key className="h-5 w-5" /></div>
+              <div className="text-sm font-bold text-zinc-50">AES-256-GCM</div>
+              <div className="text-[11px] text-zinc-400">Credential Vault Encryption</div>
+            </div>
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
+              <div className="flex justify-center text-cyan-400 pb-1"><Lock className="h-5 w-5" /></div>
+              <div className="text-sm font-bold text-zinc-50">SAML / OIDC / SCIM</div>
+              <div className="text-[11px] text-zinc-400">Verified Identity Controls</div>
+            </div>
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
+              <div className="flex justify-center text-zinc-200 pb-1"><Globe2 className="h-5 w-5" /></div>
+              <div className="text-sm font-bold text-zinc-50">Local Ollama Mode</div>
+              <div className="text-[11px] text-zinc-400">Zero External LLM Egress</div>
+            </div>
+            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
               <div className="flex justify-center text-emerald-400 pb-1"><Shield className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-zinc-50">SOC 2 Type II</div>
-              <div className="text-[11px] text-zinc-400">Audited Security & Availability</div>
-            </div>
-            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
-              <div className="flex justify-center text-zinc-200 pb-1"><Lock className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-zinc-50">ISO 27001 Certified</div>
-              <div className="text-[11px] text-zinc-400">Information Security Management</div>
-            </div>
-            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
-              <div className="flex justify-center text-cyan-400 pb-1"><Globe2 className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-zinc-50">GDPR & CCPA Compliant</div>
-              <div className="text-[11px] text-zinc-400">Full Subject Access & Deletion Rights</div>
-            </div>
-            <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5 text-center space-y-1">
-              <div className="flex justify-center text-amber-400 pb-1"><Key className="h-5 w-5" /></div>
-              <div className="text-sm font-bold text-zinc-50">AES-256 / TLS 1.3</div>
-              <div className="text-[11px] text-zinc-400">End-to-End Encryption Standard</div>
+              <div className="text-sm font-bold text-zinc-50">51 Automated Tests</div>
+              <div className="text-[11px] text-zinc-400">15 Math · 36 HTTP Security</div>
             </div>
           </div>
 
@@ -176,19 +175,19 @@ export default function PrivacyPage() {
               <section id="sec-2" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
                 <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">02</div>
-                  <h2 className="text-xl font-bold text-zinc-50">Zero Third-Party Model Training Guarantee</h2>
+                  <h2 className="text-xl font-bold text-zinc-50">Model Routing, Prompt Data &amp; Provider Policies</h2>
                 </div>
                 <div className="text-xs sm:text-sm text-zinc-300 space-y-4 leading-relaxed font-sans">
-                  <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-2xl p-5 space-y-2">
-                    <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
-                      <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Contractual Non-Training Commitment
+                  <div className="bg-zinc-900/70 border border-zinc-700 rounded-2xl p-5 space-y-2">
+                    <div className="flex items-center gap-2 text-zinc-100 font-bold text-sm">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-400" /> Self-Hosted Local vs. Third-Party Cloud APIs
                     </div>
-                    <p className="text-xs text-emerald-100/90 leading-relaxed">
-                      Vivexa explicitly contractually guarantees that your uploaded datasets, SQL scripts, domain context, and proprietary AI outputs are NEVER used to train, retrain, or fine-tune public or third-party foundational AI models (including Google Gemini, OpenAI, or public LLMs).
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      When configured exclusively with self-hosted local Ollama, datasets and prompts stay within your private host or VPC with no external LLM API calls. When using third-party cloud LLM providers (Groq, OpenRouter, or Hugging Face), retention and training terms are governed by each provider&apos;s own policies.
                     </p>
                   </div>
                   <p>
-                    All AI interactions route through zero-data-retention enterprise endpoints where inputs are processed ephemerally solely for generating your real-time response.
+                    Chat and analysis prompts include schema metadata, computed statistical summaries, and up to 5 sample rows from the active dataset. Review your configured provider&apos;s terms before sending regulated or confidential data to external APIs.
                   </p>
                 </div>
               </section>
@@ -223,11 +222,11 @@ export default function PrivacyPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
                     <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
                       <span className="text-xs font-bold text-zinc-50 block">Encryption at Rest</span>
-                      <p className="text-xs text-zinc-400">All data stored in Firestore, BigQuery, and Cloud Storage is encrypted using AES-256 keys managed via Google Cloud KMS.</p>
+                      <p className="text-xs text-zinc-400">Saved warehouse credentials, OAuth tokens, SCIM tokens, and SIEM webhooks are encrypted with AES-256-GCM in the application vault (server/utils/secretVault.ts).</p>
                     </div>
                     <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 space-y-1">
                       <span className="text-xs font-bold text-zinc-50 block">Encryption in Transit</span>
-                      <p className="text-xs text-zinc-400">All browser connections, API endpoints, and microservice RPCs enforce TLS 1.3 with Perfect Forward Secrecy (PFS).</p>
+                      <p className="text-xs text-zinc-400">Hosted deployments use HTTPS/TLS for browser connections and external API requests.</p>
                     </div>
                   </div>
                 </div>
@@ -271,7 +270,7 @@ export default function PrivacyPage() {
               </section>
 
               {/* Section 7 */}
-              <section id="sec-[#7]" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
+              <section id="sec-7" className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6 sm:p-8 space-y-4">
                 <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 font-bold text-sm">07</div>
                   <h2 className="text-xl font-bold text-zinc-50">Cookies & Local Storage Policy</h2>
@@ -305,9 +304,9 @@ export default function PrivacyPage() {
                       </thead>
                       <tbody className="divide-y divide-zinc-800 text-zinc-300">
                         <tr>
-                          <td className="px-4 py-2 font-bold text-zinc-50">Google Cloud Platform (GCP)</td>
-                          <td className="px-4 py-2">Primary Cloud Host, Firestore & Cloud Run Runtimes</td>
-                          <td className="px-4 py-2 text-zinc-400">United States / European Union (Configurable)</td>
+                          <td className="px-4 py-2 font-bold text-zinc-50">Configured Database &amp; Hosting</td>
+                          <td className="px-4 py-2">PostgreSQL persistence, optional Redis / S3-compatible storage, and container hosting</td>
+                          <td className="px-4 py-2 text-zinc-400">Deployment-Configured Region</td>
                         </tr>
                         <tr>
                           <td className="px-4 py-2 font-bold text-zinc-50">Open-Source LLM Providers (Groq / OpenRouter :free / HF / Local Ollama)</td>

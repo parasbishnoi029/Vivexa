@@ -431,7 +431,7 @@ verifiedMetricsRouter.post("/sign-point", async (req, res) => {
         signatureAlgorithm: "Ed25519",
         keyId: String(cert.payload?.keyId || ""),
         verifyUrl: `/api/v1/audit/certificates/${encodeURIComponent(cert.id)}/verify`,
-        jwksUrl: `/api/v1/audit/certificates/jwks.json`,
+        jwksUrl: `/api/v1/audit/certificates/.well-known/jwks.json`,
         createdAt: cert.created_at,
       },
     });

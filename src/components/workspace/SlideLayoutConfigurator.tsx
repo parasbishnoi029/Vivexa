@@ -683,7 +683,7 @@ export function SlideLayoutConfigurator({
                   {/* Card Title & Radio Pill Header */}
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className={`p-1.5 rounded-lg bg-gradient-to-r ${opt.color}text-zinc-50 shrink-0 shadow-md`}>
+                      <div className={`p-1.5 rounded-lg bg-gradient-to-r ${opt.color} text-zinc-50 shrink-0 shadow-md`}>
                         <Icon className="h-3.5 w-3.5" />
                       </div>
                       <span className="text-xs font-extrabold text-zinc-50 truncate">{opt.title}</span>
@@ -759,7 +759,7 @@ export function SlideLayoutConfigurator({
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className={`p-1.5 rounded-lg bg-gradient-to-r ${currentTemplate.color}text-zinc-50 shrink-0 shadow-md`}>
+                    <div className={`p-1.5 rounded-lg bg-gradient-to-r ${currentTemplate.color} text-zinc-50 shrink-0 shadow-md`}>
                       <Icon className="h-4 w-4" />
                     </div>
                     <div>
