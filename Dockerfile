@@ -43,6 +43,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/migrations ./migrations
+COPY --from=builder /app/server/services/scientific ./server/services/scientific
 COPY --from=builder /app/server/services/scientific_worker.py ./server/services/scientific_worker.py
 COPY --from=builder /app/server/services/scientific_fastapi.py ./server/services/scientific_fastapi.py
 COPY --from=builder /app/server/services/sql_engine_worker.py ./server/services/sql_engine_worker.py

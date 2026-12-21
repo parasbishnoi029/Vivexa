@@ -1,5 +1,6 @@
 import { llmRouter } from "./llmRouter";
 import { logger } from "../utils/logger";
+import { isSampleRowsEnabledForCloudLlm, redactPiiFromRows } from "../utils/piiRedactor";
 
 export interface CallGeminiOptions {
   contents: any;
@@ -134,7 +135,18 @@ export function formatProfileContext(profile: any): string {
     )
     .join("\n");
 
-  const sampleRows = (profile.rawSampleRows || []).slice(0, 5);
+  const allowSampleRows = isSampleRowsEnabledForCloudLlm();
+  const rawSample = Array.isArray(profile.rawSampleRows) ? profile.rawSampleRows : [];
+  const redactedSample = allowSampleRows
+    ? redactPiiFromRows(rawSample, 5)
+    : { value: [], redactedFieldsCount: 0 };
+  const sampleSection = allowSampleRows
+    ? `SAMPLE RECORDS (FIRST 5 ROWS${
+        redactedSample.redactedFieldsCount > 0
+          ? `, ${redactedSample.redactedFieldsCount} PII field(s) masked`
+          : ""
+      }):\n${JSON.stringify(redactedSample.value, null, 2)}`
+    : "SAMPLE RECORDS: Omitted (LLM_ALLOW_SAMPLE_ROWS=false zero-sample-rows privacy policy active; aggregated stats only).";
 
   const outlierSummary = (profile.columns || [])
     .filter((c: any) => c.numericStats && c.numericStats.outlierCount > 0)
@@ -166,8 +178,7 @@ ${topCorrelations || "No numeric column correlation pair computed."}
 DETECTED STATISTICAL ANOMALIES & OUTLIERS:
 ${outlierSummary || "Zero critical outliers detected."}
 
-SAMPLE RECORDS (FIRST 5 ROWS):
-${JSON.stringify(sampleRows, null, 2)}
+${sampleSection}
 `;
 }
 

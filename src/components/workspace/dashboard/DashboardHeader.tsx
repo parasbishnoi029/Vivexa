@@ -21,8 +21,7 @@ interface DashboardHeaderProps {
 const VIEW_MODES: Array<{ id: DashboardViewMode; label: string }> = [
   { id: "executive", label: "Overview" },
   { id: "analytics", label: "Telemetry" },
-  { id: "operations", label: "Operations" },
-  { id: "all", label: "All" },
+  { id: "operations", label: "System Health" },
 ];
 
 const DashboardHeaderComponent: React.FC<DashboardHeaderProps> = ({

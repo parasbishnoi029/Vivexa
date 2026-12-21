@@ -81,6 +81,48 @@ const DashboardExecutiveViewComponent: React.FC<DashboardExecutiveViewProps> = (
 
   return (
     <div className="space-y-8">
+      {/* 0. Primary Hero Wedge: Upload/Connect -> Python-Verified Analysis -> Signed Report */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate("/workspace/datasets")}
+          className="text-left rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 p-4 transition-colors cursor-pointer group"
+        >
+          <div className="text-[11px] font-mono text-zinc-500 mb-1">STEP 1 · INGEST &amp; CLEAN</div>
+          <div className="text-sm font-semibold text-zinc-100 flex items-center justify-between">
+            <span>Upload CSV or Connect SQL</span>
+            <ArrowRight className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-200 transition-colors" />
+          </div>
+          <p className="text-xs text-zinc-400 mt-1">Read-only warehouse syncs, PII redaction, and Parquet lake staging.</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("/workspace/ai")}
+          className="text-left rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 p-4 transition-colors cursor-pointer group"
+        >
+          <div className="text-[11px] font-mono text-emerald-400/90 mb-1">STEP 2 · PYTHON VERIFICATION</div>
+          <div className="text-sm font-semibold text-zinc-100 flex items-center justify-between">
+            <span>Run Auditable Analysis</span>
+            <ArrowRight className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-200 transition-colors" />
+          </div>
+          <p className="text-xs text-zinc-400 mt-1">Exact Python 3.11 math ledger with LLM claim-drift quarantine.</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate("/workspace/reports")}
+          className="text-left rounded-xl border border-zinc-800 bg-[#111114] hover:border-zinc-700 p-4 transition-colors cursor-pointer group"
+        >
+          <div className="text-[11px] font-mono text-zinc-500 mb-1">STEP 3 · SIGNED EXPORT</div>
+          <div className="text-sm font-semibold text-zinc-100 flex items-center justify-between">
+            <span>Export Signed Report Receipt</span>
+            <ArrowRight className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-200 transition-colors" />
+          </div>
+          <p className="text-xs text-zinc-400 mt-1">Board-ready PDF/PPTX memos with Ed25519 cryptographic receipts.</p>
+        </button>
+      </div>
+
       {/* 1. Analytical Prompt Bar */}
       <div className="rounded-xl border border-zinc-800 bg-[#111114] p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">

@@ -3,6 +3,7 @@ import EventEmitter from 'events';
 import os from 'os';
 import crypto from 'crypto';
 import { pgQuery, isPostgresConfigured } from '../db/postgresPool';
+import { logger } from '../utils/logger';
 
 export interface BackgroundJob {
   id: string;
@@ -39,7 +40,9 @@ class BackgroundWorkerQueue extends EventEmitter {
 
   constructor() {
     super();
-    this.hydrateJobsFromPostgres().catch(() => {});
+    this.hydrateJobsFromPostgres().catch((err) => {
+      logger.warn({ err: (err as Error)?.message || String(err) }, 'background_jobs_startup_hydration_failed');
+    });
   }
 
   public registerJobHandler(
@@ -79,8 +82,8 @@ class BackgroundWorkerQueue extends EventEmitter {
         }
       }
       this.processNext();
-    } catch {
-      // Non-fatal when Postgres is not reachable
+    } catch (err: any) {
+      logger.warn({ err: err?.message || String(err) }, 'background_jobs_hydrate_failed');
     }
   }
 
@@ -114,8 +117,8 @@ class BackgroundWorkerQueue extends EventEmitter {
           job.completedAt ?? null,
         ]
       );
-    } catch {
-      // Non-fatal fallback to local cache when Postgres is unreachable
+    } catch (err: any) {
+      logger.error({ err: err?.message || String(err), jobId: job.id, type: job.type }, 'background_job_postgres_persist_failed');
     }
   }
 
@@ -165,8 +168,8 @@ class BackgroundWorkerQueue extends EventEmitter {
           return claimed;
         }
         return null;
-      } catch {
-        // Fall through to single-node local queue if Postgres is temporarily unreachable
+      } catch (err: any) {
+        logger.warn({ err: err?.message || String(err) }, 'background_job_postgres_claim_failed');
       }
     }
 

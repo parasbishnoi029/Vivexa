@@ -17,7 +17,8 @@ export type LLMProviderType =
   | "GROQ_FREE"
   | "OPENROUTER_FREE"
   | "HUGGINGFACE_FREE"
-  | "OLLAMA_LOCAL";
+  | "OLLAMA_LOCAL"
+  | "ENTERPRISE_BYO";
 
 export interface LLMRequestOptions {
   provider?: LLMProviderType | string;
@@ -38,7 +39,7 @@ export interface LLMResponse {
   confidenceScore: number | null;
   sovereigntyVerified: boolean;
   openSourceLicense: string;
-  costTier: "FREE_API_TIER" | "FREE_LOCAL_SELF_HOSTED";
+  costTier: "FREE_API_TIER" | "FREE_LOCAL_SELF_HOSTED" | "BYO_ENTERPRISE_ENDPOINT";
   latencyMs: number;
   usage?: {
     promptTokens?: number;
@@ -50,7 +51,7 @@ export interface LLMResponse {
 export interface FreeOpenSourceProviderStatus {
   id: Exclude<LLMProviderType, "AUTO">;
   name: string;
-  type: "FREE_CLOUD_OPEN_SOURCE" | "FREE_LOCAL_OPEN_SOURCE";
+  type: "FREE_CLOUD_OPEN_SOURCE" | "FREE_LOCAL_OPEN_SOURCE" | "BYO_ENTERPRISE";
   defaultModel: string;
   openSourceModels: string[];
   envVar: string;
@@ -134,12 +135,22 @@ export function extractJsonFromLlmText<T = any>(rawText: string): T {
 }
 
 export class LLMRouterService {
+  public hasConfiguredEnterpriseByo(): boolean {
+    return Boolean(
+      process.env.ENTERPRISE_LLM_BASE_URL?.trim() &&
+        process.env.ENTERPRISE_LLM_API_KEY?.trim() &&
+        process.env.ENTERPRISE_LLM_MODEL?.trim()
+    );
+  }
+
   /**
-   * Returns whether at least one free open-source LLM API key or local Ollama host is configured.
+   * Returns whether at least one free open-source LLM API key, local Ollama host,
+   * or opt-in BYO enterprise endpoint is configured.
    */
   public hasConfiguredFreeProvider(): boolean {
     return Boolean(
-      process.env.GROQ_API_KEY?.trim() ||
+      this.hasConfiguredEnterpriseByo() ||
+        process.env.GROQ_API_KEY?.trim() ||
         process.env.OPENROUTER_API_KEY?.trim() ||
         process.env.HF_API_KEY?.trim() ||
         process.env.HUGGINGFACE_API_KEY?.trim() ||
@@ -148,14 +159,14 @@ export class LLMRouterService {
   }
 
   /**
-   * Resolves the best active free open-source provider in priority order.
+   * Resolves the best active provider (opt-in BYO enterprise or free open-source in priority order).
    */
   public resolveActiveProvider(requested?: string): Exclude<LLMProviderType, "AUTO"> {
     const normalized = (requested || "AUTO").trim().toUpperCase();
 
     if (PAID_PROPRIETARY_PROVIDERS.has(normalized)) {
       throw new Error(
-        `Proprietary paid provider '${normalized}' is disabled. This workspace uses ONLY free API keys and open-source LLMs (GROQ_FREE, OPENROUTER_FREE, HUGGINGFACE_FREE, or OLLAMA_LOCAL).`
+        `Proprietary paid provider '${normalized}' is disabled. This workspace uses free open-source LLMs (GROQ_FREE, OPENROUTER_FREE, HUGGINGFACE_FREE, OLLAMA_LOCAL) or opt-in BYO enterprise endpoints (ENTERPRISE_BYO via ENTERPRISE_LLM_BASE_URL).`
       );
     }
 
@@ -163,11 +174,13 @@ export class LLMRouterService {
       normalized === "GROQ_FREE" ||
       normalized === "OPENROUTER_FREE" ||
       normalized === "HUGGINGFACE_FREE" ||
-      normalized === "OLLAMA_LOCAL"
+      normalized === "OLLAMA_LOCAL" ||
+      normalized === "ENTERPRISE_BYO"
     ) {
       return normalized;
     }
 
+    if (this.hasConfiguredEnterpriseByo()) return "ENTERPRISE_BYO";
     if (process.env.GROQ_API_KEY?.trim()) return "GROQ_FREE";
     if (process.env.OPENROUTER_API_KEY?.trim()) return "OPENROUTER_FREE";
     if (process.env.HF_API_KEY?.trim() || process.env.HUGGINGFACE_API_KEY?.trim()) {
@@ -259,6 +272,20 @@ export class LLMRouterService {
         configured: ollamaReady,
         status: ollamaReady ? "CONFIGURED" : "LOCAL_READY",
       },
+      {
+        id: "ENTERPRISE_BYO",
+        name: "BYO Enterprise OpenAI-Compatible Endpoint (Azure OpenAI / Bedrock / Vertex / vLLM)",
+        type: "BYO_ENTERPRISE",
+        defaultModel: (process.env.ENTERPRISE_LLM_MODEL || "configured-by-env").trim(),
+        openSourceModels: process.env.ENTERPRISE_LLM_MODEL?.trim()
+          ? [process.env.ENTERPRISE_LLM_MODEL.trim()]
+          : [],
+        envVar: "ENTERPRISE_LLM_BASE_URL",
+        signupUrl: "https://github.com/parasbishnoi029/Vivexa-Ai#readme",
+        sovereigntySupport: true,
+        configured: this.hasConfiguredEnterpriseByo(),
+        status: this.hasConfiguredEnterpriseByo() ? "CONFIGURED" : "NEEDS_FREE_KEY",
+      },
     ];
 
     const activeProvider = this.resolveActiveProvider("AUTO");
@@ -268,7 +295,8 @@ export class LLMRouterService {
       providers,
       activeProvider,
       activeModel: activeEntry.defaultModel,
-      isAnyConfigured: groqReady || openRouterReady || hfReady || ollamaReady,
+      isAnyConfigured:
+        this.hasConfiguredEnterpriseByo() || groqReady || openRouterReady || hfReady || ollamaReady,
     };
   }
 
@@ -330,6 +358,10 @@ export class LLMRouterService {
         options,
         start
       );
+    }
+
+    if (provider === "ENTERPRISE_BYO") {
+      return await this.generateEnterpriseByo(options, start);
     }
 
     return await this.generateOllamaLocal(options, start);
@@ -547,6 +579,93 @@ export class LLMRouterService {
               totalTokens: (promptTokens ?? 0) + (completionTokens ?? 0),
             }
           : undefined,
+    };
+  }
+  private async generateEnterpriseByo(
+    options: LLMRequestOptions,
+    start: number
+  ): Promise<LLMResponse> {
+    const rawBase = (process.env.ENTERPRISE_LLM_BASE_URL || "").trim().replace(/\/+$/, "");
+    const apiKey = (options.customApiKey || process.env.ENTERPRISE_LLM_API_KEY || "").trim();
+    const model = (options.modelName || process.env.ENTERPRISE_LLM_MODEL || "").trim();
+
+    if (!rawBase || !apiKey || !model) {
+      throw new Error(
+        "ENTERPRISE_BYO requires ENTERPRISE_LLM_BASE_URL, ENTERPRISE_LLM_API_KEY, and ENTERPRISE_LLM_MODEL to be configured."
+      );
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawBase);
+    } catch {
+      throw new Error("Invalid ENTERPRISE_LLM_BASE_URL configured.");
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("ENTERPRISE_LLM_BASE_URL must use https: (or http: for private VPC/local gateways).");
+    }
+    const lowerHost = parsed.hostname.toLowerCase();
+    if (
+      lowerHost === "169.254.169.254" ||
+      lowerHost === "metadata.google.internal" ||
+      lowerHost === "metadata" ||
+      lowerHost.startsWith("169.254.")
+    ) {
+      throw new Error("ENTERPRISE_LLM_BASE_URL cannot target cloud metadata endpoints.");
+    }
+
+    const endpoint = rawBase.endsWith("/chat/completions")
+      ? rawBase
+      : `${rawBase}/chat/completions`;
+
+    const body: Record<string, any> = {
+      model,
+      messages: [
+        ...(options.systemInstruction ? [{ role: "system", content: options.systemInstruction }] : []),
+        { role: "user", content: options.prompt },
+      ],
+      temperature: options.temperature ?? 0.2,
+    };
+    if (options.maxTokens) body.max_tokens = options.maxTokens;
+    if (options.jsonMode) body.response_format = { type: "json_object" };
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...(process.env.ENTERPRISE_LLM_HEADER_API_KEY === "true" ? { "api-key": apiKey } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(`ENTERPRISE_BYO (${model}) returned HTTP ${res.status}: ${errBody.slice(0, 240)}`);
+    }
+
+    const data = (await res.json()) as any;
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content || typeof content !== "string") {
+      throw new Error(`ENTERPRISE_BYO (${model}) returned an empty response.`);
+    }
+
+    const latencyMs = parseFloat((performance.now() - start).toFixed(2));
+    return {
+      provider: "ENTERPRISE_BYO",
+      model,
+      text: content,
+      confidenceScore: null,
+      sovereigntyVerified: true,
+      openSourceLicense: "Customer-Managed Enterprise DPA Endpoint",
+      costTier: "BYO_ENTERPRISE_ENDPOINT",
+      latencyMs,
+      usage: {
+        promptTokens: typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : undefined,
+        completionTokens: typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : undefined,
+        totalTokens: typeof data.usage?.total_tokens === "number" ? data.usage.total_tokens : undefined,
+      },
     };
   }
 }

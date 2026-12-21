@@ -18,7 +18,7 @@ const CAPABILITIES = [
     title: "Python Statistics Before AI Narrative",
     description:
       "Exact Student-t correlations, Benjamini-Hochberg FDR q-values, Fisher-F ANOVA, Welch's t-test, OLS regression, Chi-Square (Cramér's V), 80/20 walk-forward forecasting, and one-hot Ridge models compute in Python 3.11 before free or local open-source LLMs draft prose.",
-    meta: "NumPy · SciPy · Statsmodels · Scikit-learn · Groq / OpenRouter / HF / Ollama",
+    meta: "NumPy · SciPy · Statsmodels · Scikit-learn · Ollama / Groq / OpenRouter / BYO LLM",
   },
   {
     index: "03",
@@ -29,9 +29,9 @@ const CAPABILITIES = [
   },
   {
     index: "04",
-    title: "Ed25519 Signed Certificates & Organization RBAC",
+    title: "Ed25519 Signed Report Receipts & Organization RBAC",
     description:
-      "Export PDF, PowerPoint (.pptx), Excel (.xlsx), Markdown, and HTML memos. Workspace exports issue server-persisted Ed25519 asymmetric Signed Verification Certificates verifiable offline via public JWKS, paired with AES-256-GCM encryption, Organization RBAC, Stripe billing, and SAML 2.0 / OIDC SSO.",
+      "Export PDF, PowerPoint (.pptx), Excel (.xlsx), Markdown, and HTML memos. Workspace exports issue server-persisted Ed25519 asymmetric Signed Report Receipts verifiable offline via public JWKS (note: self-signed integrity receipts, not compliance certifications), paired with AES-256-GCM encryption, Organization RBAC, Stripe billing, and SAML 2.0 / OIDC SSO.",
     meta: "Ed25519 + JWKS · AES-256-GCM Vault · Org RBAC · SAML 2.0 / OIDC",
   },
 ];
@@ -53,7 +53,7 @@ const VERIFIED_BENCHMARKS = [
     metric: "100,000",
     label: "Max rows per connector sync",
     detail:
-      "Regex-validated read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
+      "AST-validated (node-sql-parser) read-only SELECT / WITH queries wrapped with PostgreSQL READ ONLY transactions and cloud metadata SSRF blocking.",
   },
   {
     metric: "36 Checks",
@@ -106,7 +106,7 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-6">
           <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-wide text-zinc-400 mb-5">
-              Connect Data &middot; Verified Python &amp; SQL &middot; Ed25519-Signed Board Memo
+              Auditable, Zero-Hallucination Executive Analytics &middot; Upload/Connect &rarr; Python-Verified Analysis &rarr; Signed Report Receipt
             </p>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-[-0.035em] leading-[1.08] text-zinc-50 [text-wrap:balance]">
@@ -114,9 +114,9 @@ export default function Landing() {
             </h1>
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
-              Connect Snowflake, Postgres, or CSVs. Vivexa runs deterministic Python statistics before
-              open-source LLMs draft a single sentence, links every number to exact code and SQL, and
-              stamps every export with an Ed25519 Signed Verification Certificate.
+              Connect Snowflake, Postgres, or CSVs. Vivexa computes deterministic Python 3.11 statistics
+              before open-source, local Ollama, or BYO enterprise LLMs draft prose, enforces programmatic
+              numeric claim checks, and stamps every export with an Ed25519 Signed Report Receipt.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">

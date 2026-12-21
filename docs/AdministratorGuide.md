@@ -1,24 +1,36 @@
 # Vivexa Administrator Guide
 
 ## Overview
-Vivexa administrators have global access to platform health and metric data. Admin functions are restricted and only available to specified accounts (e.g., info.vivexa@gmail.com).
 
-## Dashboard
-The Admin Dashboard gives a high-level view of:
-- Total registered users on the platform.
-- Total projects created globally.
-- Total datasets uploaded.
+Workspace and platform administrators manage organization members, SSO/SCIM identity sync, Stripe billing, LLM routing policy, and system health directly inside Vivexa and via PostgreSQL/environment configuration.
 
-## User Management
-Currently, user management revolves around monitoring the total active numbers. Deletions or updates to specific users must be done directly through the Supabase console using SQL or the dashboard interface.
+---
 
-## Plan Management
-Users must click "Contact Admin" to request Pro or Enterprise plans. You will receive an email. You can then update their plan status manually in the database once payment or terms are settled.
+## Admin Access & RBAC
 
-## Monitoring & Logs
-- Platform metrics are queried from the primary database (Supabase).
-- To monitor errors or issues, check the server console logs or browser developer tools.
+- **Platform Bootstrap**: Configure `ADMIN_EMAILS` in your environment so designated admin accounts retain bootstrap privileges while role changes in PostgreSQL are enforced per workspace (`Owner`, `Admin`, `Analyst`, `Viewer`).
+- **Member Management**: Invite users, adjust RBAC roles, bulk-manage seats, transfer ownership, and review workspace audit logs directly in **Workspace Settings / Admin**.
+- **Enterprise Provisioning**: Configure **SAML 2.0 / OIDC SSO** (`/api/v1/sso`) and **SCIM 2.0** directory sync (`/api/v1/compliance/scim/v2`) without external database console edits.
 
-## Security & Backups
-- Data is securely stored using Supabase (PostgreSQL for metadata, Storage for files).
-- Regular database backups should be scheduled via the Supabase dashboard.
+---
+
+## Plan & Billing Operations
+
+- Self-serve upgrades, downgrades, and invoices are handled automatically via **Stripe Checkout & Customer Portal** (`server/routes/billing.ts`) using signed webhook events (`STRIPE_WEBHOOK_SECRET`).
+- Configure price IDs (`STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_ENTERPRISE`) in `.env` for automated tier provisioning.
+
+---
+
+## Data Governance, Privacy & LLM Policy
+
+- **Zero-Sample-Row Mode**: Set `LLM_ALLOW_SAMPLE_ROWS=false` in `.env` so only aggregated Python statistics—never sample rows—are sent to external LLMs.
+- **PII Redaction**: Even when sample rows are enabled, `server/utils/piiRedactor.ts` masks emails, phone numbers, SSNs, credit cards, and sensitive keys before any outbound prompt.
+- **Model Routing**: Run local open-weight models with `OLLAMA_HOST`, free open-source providers, or your own compliant **BYO Enterprise** OpenAI-compatible gateway (`ENTERPRISE_LLM_BASE_URL`, `ENTERPRISE_LLM_API_KEY`, `ENTERPRISE_LLM_MODEL`).
+
+---
+
+## Monitoring, Database & Security Posture
+
+- **Observability**: Monitor live request latency, cache hit ratios, worker pool status, and error logs via `/api/v1/admin/observability/metrics` and structured JSON server logs.
+- **PostgreSQL & Backups**: Configure `DATABASE_URL` with TLS verification (`DATABASE_CA_CERT` if using a private CA) and manage automated PostgreSQL backups through your database host. Use S3/R2/GCS (`S3_BUCKET`) for external Parquet snapshots.
+- **Compliance Transparency**: Do not represent Vivexa as SOC 2, ISO 27001, HIPAA, or PCI DSS certified. Vivexa currently holds **zero external compliance certifications**; sensitive organizations should deploy self-hosted with local Ollama or BYO Enterprise LLMs.

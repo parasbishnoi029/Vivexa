@@ -20,12 +20,25 @@ export function getPostgresPool(): Pool | null {
       connectionString.includes("neon.tech") ||
       connectionString.includes("sslmode=require");
 
+    const caCertRaw = (process.env.DATABASE_CA_CERT || process.env.PGSSLROOTCERT || "").trim();
+    const allowInsecureTls = process.env.PGSSL_REJECT_UNAUTHORIZED === "false";
+    if (useSsl && allowInsecureTls) {
+      logger.warn("PGSSL_REJECT_UNAUTHORIZED=false disables PostgreSQL TLS certificate verification; avoid in production.");
+    }
+
+    const sslConfig = useSsl
+      ? {
+          rejectUnauthorized: !allowInsecureTls,
+          ...(caCertRaw ? { ca: caCertRaw.replace(/\\n/g, "\n") } : {}),
+        }
+      : undefined;
+
     poolInstance = new Pool({
       connectionString,
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
-      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: sslConfig,
     });
 
     poolInstance.on("error", (err) => {

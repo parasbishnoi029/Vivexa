@@ -68,7 +68,9 @@ export class ArrowFlightEngineService {
 
   constructor() {
     this.seedDefaultTables();
-    this.hydrateSessionTablesFromPostgres().catch(() => {});
+    this.hydrateSessionTablesFromPostgres().catch((err) => {
+      logger.warn({ err: err?.message || String(err) }, "arrow_ipc_startup_hydration_failed");
+    });
   }
 
   private canTenantAccessTable(tableName: string, tenantId: string): boolean {
@@ -437,12 +439,15 @@ export class ArrowFlightEngineService {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tableName: cleanName, rows: rows.slice(0, 250000), tenantId }),
         signal: AbortSignal.timeout(10000),
-      }).catch(() => {});
+      }).catch((err) => {
+        logger.warn({ err: err?.message || String(err), tableName: cleanName }, "remote_sql_worker_register_failed");
+      });
     }
     if (options.persistToDb !== false && tenantId !== "shared" && isPostgresConfigured()) {
-      const previewRows = rows.slice(0, 500);
-      const columns = Object.keys(previewRows[0] || {});
       const lakeMeta = this.tableLakeMeta.get(cleanName);
+      // Avoid duplicating large JSONB row blobs in Postgres when an object-store Parquet/NDJSON snapshot is staged
+      const previewRows = lakeMeta?.parquetUri ? [] : rows.slice(0, 200);
+      const columns = Object.keys(rows[0] || {});
       pgQuery(
         `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, parquet_uri, dataset_hash, updated_at)
          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, NOW())
@@ -462,7 +467,12 @@ export class ArrowFlightEngineService {
           lakeMeta?.parquetUri || null,
           lakeMeta?.datasetHash || null,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error(
+          { err: err?.message || String(err), tableName: cleanName, tenantId },
+          "arrow_session_table_upsert_failed"
+        );
+      });
     }
   }
 
@@ -513,15 +523,14 @@ export class ArrowFlightEngineService {
     });
 
     if (options.persistToDb !== false && tenantId !== "shared" && isPostgresConfigured()) {
-      const previewRows = rows.slice(0, 500);
-      const columns = Object.keys(previewRows[0] || {});
+      const columns = Object.keys(rows[0] || {});
       pgQuery(
         `INSERT INTO vivexa_session_tables (table_name, tenant_id, row_count, columns, rows_json, parquet_uri, dataset_hash, updated_at)
-         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, NOW())
+         VALUES ($1, $2, $3, $4::jsonb, '[]'::jsonb, $5, $6, NOW())
          ON CONFLICT (table_name, tenant_id) DO UPDATE SET
            row_count = EXCLUDED.row_count,
            columns = EXCLUDED.columns,
-           rows_json = EXCLUDED.rows_json,
+           rows_json = '[]'::jsonb,
            parquet_uri = EXCLUDED.parquet_uri,
            dataset_hash = EXCLUDED.dataset_hash,
            updated_at = NOW()`,
@@ -530,11 +539,15 @@ export class ArrowFlightEngineService {
           tenantId,
           staged.rowCount,
           JSON.stringify(columns),
-          JSON.stringify(previewRows),
           staged.objectUri,
           staged.datasetHash,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error(
+          { err: err?.message || String(err), tableName: cleanName, tenantId, objectUri: staged.objectUri },
+          "arrow_lake_metadata_upsert_failed"
+        );
+      });
     }
 
     return staged;

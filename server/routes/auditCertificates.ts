@@ -101,12 +101,19 @@ publicAuditVerifyRouter.get("/public-key", (_req, res) => {
 });
 
 // Public: Live reproducible statistical & numeric-drift reconciliation benchmark suite
-publicAuditVerifyRouter.get("/benchmarks", (_req, res) => {
-  const report = runReproducibleVerificationBenchmarks();
-  return res.json({
-    success: true,
-    data: report,
-  });
+publicAuditVerifyRouter.get("/benchmarks", async (_req, res) => {
+  try {
+    const report = await runReproducibleVerificationBenchmarks();
+    return res.json({
+      success: true,
+      data: report,
+    });
+  } catch (err: any) {
+    return res.status(503).json({
+      success: false,
+      error: err?.message || "Python scientific worker unavailable for benchmark execution.",
+    });
+  }
 });
 
 let cachedPublicSampleCertId: string | null = null;

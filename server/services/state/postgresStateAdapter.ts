@@ -1,4 +1,5 @@
 import { pgQuery, isPostgresConfigured } from "../../db/postgresPool";
+import { logger } from "../../utils/logger";
 import {
   PersistedState,
   StoredApiKey,
@@ -10,6 +11,17 @@ import {
   StoredUserOverride,
   StoredUserSettings,
 } from "./types";
+
+function logPgWriteError(operation: string, err: unknown, meta: Record<string, unknown> = {}): void {
+  logger.error(
+    {
+      operation,
+      err: err instanceof Error ? err.message : String(err),
+      ...meta,
+    },
+    "postgres_state_write_failed"
+  );
+}
 
 export async function loadNormalizedStateFromPostgres(): Promise<{
   totalRows: number;
@@ -268,8 +280,8 @@ export async function backfillNormalizedTablesInPostgres(state: PersistedState):
         [email.toLowerCase(), rec.id, JSON.stringify(rec)]
       );
     }
-  } catch {
-    // Non-fatal backfill
+  } catch (err) {
+    logPgWriteError("backfillNormalizedTablesInPostgres", err);
   }
 }
 
@@ -532,12 +544,14 @@ export function pgUpsertLocalUser(email: string, record: any): void {
      VALUES ($1, $2, $3::jsonb, NOW(), NOW())
      ON CONFLICT (email) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
     [email.toLowerCase(), record.id, JSON.stringify(record)]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertLocalUser", err, { email: email.toLowerCase() }));
 }
 
 export function pgDeleteLocalUser(email: string): void {
   if (!isPostgresConfigured()) return;
-  pgQuery("DELETE FROM vivexa_local_users WHERE email = $1", [email.toLowerCase()]).catch(() => {});
+  pgQuery("DELETE FROM vivexa_local_users WHERE email = $1", [email.toLowerCase()]).catch((err) =>
+    logPgWriteError("pgDeleteLocalUser", err, { email: email.toLowerCase() })
+  );
 }
 
 export function pgUpsertRolePolicy(roleName: string, permissions: string[]): void {
@@ -547,7 +561,7 @@ export function pgUpsertRolePolicy(roleName: string, permissions: string[]): voi
      VALUES ($1, $2::jsonb, NOW())
      ON CONFLICT (role_name) DO UPDATE SET permissions = EXCLUDED.permissions, updated_at = NOW()`,
     [roleName, JSON.stringify(permissions)]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertRolePolicy", err, { roleName }));
 }
 
 export function pgUpsertUserSettings(userId: string, merged: StoredUserSettings): void {
@@ -569,7 +583,7 @@ export function pgUpsertUserSettings(userId: string, merged: StoredUserSettings)
       merged.plan || null,
       merged.updated_at,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertUserSettings", err, { userId }));
 }
 
 export function pgUpsertUserOverride(userId: string, merged: StoredUserOverride): void {
@@ -582,13 +596,17 @@ export function pgUpsertUserOverride(userId: string, merged: StoredUserOverride)
        payload = EXCLUDED.payload,
        updated_at = EXCLUDED.updated_at`,
     [userId, merged.email ? merged.email.toLowerCase() : null, JSON.stringify(merged), merged.updated_at]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertUserOverride", err, { userId }));
 }
 
 export function pgDeleteUserOverrideAndSettings(userId: string): void {
   if (!isPostgresConfigured()) return;
-  pgQuery("DELETE FROM vivexa_user_overrides WHERE override_key = $1", [userId]).catch(() => {});
-  pgQuery("DELETE FROM vivexa_user_settings WHERE user_id = $1", [userId]).catch(() => {});
+  pgQuery("DELETE FROM vivexa_user_overrides WHERE override_key = $1", [userId]).catch((err) =>
+    logPgWriteError("pgDeleteUserOverride", err, { userId })
+  );
+  pgQuery("DELETE FROM vivexa_user_settings WHERE user_id = $1", [userId]).catch((err) =>
+    logPgWriteError("pgDeleteUserSettings", err, { userId })
+  );
 }
 
 export function pgUpsertUpgradeRequest(req: StoredUpgradeRequest): void {
@@ -598,7 +616,7 @@ export function pgUpsertUpgradeRequest(req: StoredUpgradeRequest): void {
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, NOW())
      ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, requested_plan = EXCLUDED.requested_plan, updated_at = NOW()`,
     [req.id, req.user_id, req.user_email, req.user_name, req.current_plan, req.requested_plan, req.status, req.date]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertUpgradeRequest", err, { requestId: req.id }));
 }
 
 export function pgUpdateUpgradeRequestStatus(id: string, status: "approved" | "rejected", updatedAt: string): void {
@@ -607,7 +625,7 @@ export function pgUpdateUpgradeRequestStatus(id: string, status: "approved" | "r
     status,
     updatedAt,
     id,
-  ]).catch(() => {});
+  ]).catch((err) => logPgWriteError("pgUpdateUpgradeRequestStatus", err, { requestId: id }));
 }
 
 export function pgInsertApiKey(record: StoredApiKey): void {
@@ -629,7 +647,7 @@ export function pgInsertApiKey(record: StoredApiKey): void {
       record.last_used_at || null,
       record.expires_at || null,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgInsertApiKey", err, { keyId: record.id }));
 }
 
 export function pgUpdateApiKey(userId: string, keyId: string, target: StoredApiKey): void {
@@ -637,12 +655,14 @@ export function pgUpdateApiKey(userId: string, keyId: string, target: StoredApiK
   pgQuery(
     "UPDATE vivexa_api_keys SET name = $1, status = $2, is_active = $3 WHERE id = $4 AND user_id = $5",
     [target.name, target.status, target.is_active, keyId, userId]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpdateApiKey", err, { keyId, userId }));
 }
 
 export function pgTouchApiKeyLastUsed(keyId: string, timestamp: string): void {
   if (!isPostgresConfigured()) return;
-  pgQuery("UPDATE vivexa_api_keys SET last_used_at = $1::timestamptz WHERE id = $2", [timestamp, keyId]).catch(() => {});
+  pgQuery("UPDATE vivexa_api_keys SET last_used_at = $1::timestamptz WHERE id = $2", [timestamp, keyId]).catch((err) =>
+    logPgWriteError("pgTouchApiKeyLastUsed", err, { keyId })
+  );
 }
 
 export function pgRevokeApiKey(userId: string, keyId: string): void {
@@ -650,12 +670,14 @@ export function pgRevokeApiKey(userId: string, keyId: string): void {
   pgQuery("UPDATE vivexa_api_keys SET status = 'revoked', is_active = FALSE WHERE id = $1 AND user_id = $2", [
     keyId,
     userId,
-  ]).catch(() => {});
+  ]).catch((err) => logPgWriteError("pgRevokeApiKey", err, { keyId, userId }));
 }
 
 export function pgDeleteApiKey(userId: string, keyId: string): void {
   if (!isPostgresConfigured()) return;
-  pgQuery("DELETE FROM vivexa_api_keys WHERE id = $1 AND user_id = $2", [keyId, userId]).catch(() => {});
+  pgQuery("DELETE FROM vivexa_api_keys WHERE id = $1 AND user_id = $2", [keyId, userId]).catch((err) =>
+    logPgWriteError("pgDeleteApiKey", err, { keyId, userId })
+  );
 }
 
 export function pgUpsertDataConnector(normalized: StoredDataConnector): void {
@@ -680,7 +702,7 @@ export function pgUpsertDataConnector(normalized: StoredDataConnector): void {
       normalized.created_at,
       normalized.last_synced_at || null,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertDataConnector", err, { connectorId: normalized.id }));
 }
 
 export function pgUpdateDataConnectorSchedule(userId: string, connectorId: string, scheduleCadence: string): void {
@@ -689,12 +711,14 @@ export function pgUpdateDataConnectorSchedule(userId: string, connectorId: strin
     scheduleCadence,
     connectorId,
     userId,
-  ]).catch(() => {});
+  ]).catch((err) => logPgWriteError("pgUpdateDataConnectorSchedule", err, { connectorId, userId }));
 }
 
 export function pgDeleteDataConnector(userId: string, connectorId: string): void {
   if (!isPostgresConfigured()) return;
-  pgQuery("DELETE FROM vivexa_data_connectors WHERE id = $1 AND user_id = $2", [connectorId, userId]).catch(() => {});
+  pgQuery("DELETE FROM vivexa_data_connectors WHERE id = $1 AND user_id = $2", [connectorId, userId]).catch((err) =>
+    logPgWriteError("pgDeleteDataConnector", err, { connectorId, userId })
+  );
 }
 
 export function pgInsertAuditCertificate(cert: StoredAuditCertificate): void {
@@ -714,7 +738,7 @@ export function pgInsertAuditCertificate(cert: StoredAuditCertificate): void {
       JSON.stringify(cert.payload),
       cert.created_at,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgInsertAuditCertificate", err, { certificateId: cert.id }));
 }
 
 export function pgUpsertSsoConfig(merged: StoredSsoConfig): void {
@@ -751,7 +775,7 @@ export function pgUpsertSsoConfig(merged: StoredSsoConfig): void {
       merged.enabled,
       merged.updated_at,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertSsoConfig", err, { domain: merged.domain }));
 }
 
 export function pgUpsertBillingSubscription(record: StoredBillingSubscription): void {
@@ -780,5 +804,5 @@ export function pgUpsertBillingSubscription(record: StoredBillingSubscription): 
       record.current_period_end || null,
       record.updated_at,
     ]
-  ).catch(() => {});
+  ).catch((err) => logPgWriteError("pgUpsertBillingSubscription", err, { userId: record.user_id }));
 }

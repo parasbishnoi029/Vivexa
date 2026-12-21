@@ -122,22 +122,61 @@ interface PendingRequest {
   timer: NodeJS.Timeout;
 }
 
+interface WorkerSlot {
+  id: number;
+  process: ChildProcessWithoutNullStreams;
+  pending: Map<string, PendingRequest>;
+  alive: boolean;
+}
+
+interface QueuedTask {
+  action: string;
+  payload: any;
+  retriesLeft: number;
+  resolve: (value: any) => void;
+  reject: (err: Error) => void;
+}
+
 /**
  * Persistent Python 3.11 Scientific Calculation Engine.
- * Maintains a long-lived Python worker process communicating over JSON-Lines IPC
- * to eliminate per-request subprocess spawn and /tmp disk overhead while supporting 100,000+ rows.
+ * Maintains a bounded pool of long-lived Python worker processes communicating over JSON-Lines IPC
+ * with least-busy dispatch, bounded queueing, and automatic single retry on unexpected worker crash.
  */
 export class PythonCalculationEngine {
   private static readonly PYTHON_TIMEOUT_MS = 25000;
-  private static worker: ChildProcessWithoutNullStreams | null = null;
-  private static pending = new Map<string, PendingRequest>();
+  private static readonly MAX_QUEUE_SIZE = 64;
+  private static readonly MAX_IN_FLIGHT_PER_WORKER = 4;
+  private static readonly POOL_SIZE = Math.max(
+    1,
+    Math.min(4, Number(process.env.PYTHON_WORKER_POOL_SIZE || 2) || 2)
+  );
+  private static slots: WorkerSlot[] = [];
+  private static queue: QueuedTask[] = [];
   private static reqCounter = 0;
+  private static slotCounter = 0;
+  private static shutdownHooked = false;
 
-  private static ensureWorker(): ChildProcessWithoutNullStreams {
-    if (this.worker && !this.worker.killed && this.worker.exitCode === null) {
-      return this.worker;
-    }
+  private static ensureShutdownHook(): void {
+    if (this.shutdownHooked) return;
+    this.shutdownHooked = true;
+    const cleanup = () => {
+      for (const slot of this.slots) {
+        slot.alive = false;
+        try {
+          slot.process.kill("SIGTERM");
+        } catch {
+          // ignore
+        }
+      }
+      this.slots = [];
+    };
+    process.once("SIGTERM", cleanup);
+    process.once("SIGINT", cleanup);
+    process.once("exit", cleanup);
+  }
 
+  private static spawnSlot(): WorkerSlot {
+    this.ensureShutdownHook();
     const workerScript = path.join(process.cwd(), "server", "services", "scientific_worker.py");
     const child = spawn("python3", ["-u", workerScript], {
       cwd: process.cwd(),
@@ -150,6 +189,25 @@ export class PythonCalculationEngine {
       stdio: ["pipe", "pipe", "pipe"],
     });
 
+    const slot: WorkerSlot = {
+      id: ++this.slotCounter,
+      process: child,
+      pending: new Map(),
+      alive: true,
+    };
+
+    const failSlot = (reason: Error) => {
+      if (!slot.alive) return;
+      slot.alive = false;
+      this.slots = this.slots.filter((s) => s.id !== slot.id);
+      for (const [, entry] of slot.pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(reason);
+      }
+      slot.pending.clear();
+      this.drainQueue();
+    };
+
     const rl = readline.createInterface({ input: child.stdout });
     rl.on("line", (line) => {
       const trimmed = line.trim();
@@ -157,10 +215,10 @@ export class PythonCalculationEngine {
       try {
         const msg = JSON.parse(trimmed);
         const reqId = String(msg.id || "");
-        const entry = this.pending.get(reqId);
+        const entry = slot.pending.get(reqId);
         if (!entry) return;
         clearTimeout(entry.timer);
-        this.pending.delete(reqId);
+        slot.pending.delete(reqId);
         if (msg.ok) {
           entry.resolve(msg.result);
         } else {
@@ -168,29 +226,98 @@ export class PythonCalculationEngine {
         }
       } catch {
         // ignore non-JSON lines
+      } finally {
+        this.drainQueue();
       }
     });
 
     child.on("close", () => {
-      this.worker = null;
-      for (const [, entry] of this.pending.entries()) {
-        clearTimeout(entry.timer);
-        entry.reject(new Error("Python scientific worker process exited unexpectedly."));
-      }
-      this.pending.clear();
+      failSlot(new Error("Python scientific worker process exited unexpectedly."));
     });
 
     child.on("error", (err) => {
-      this.worker = null;
-      for (const [, entry] of this.pending.entries()) {
-        clearTimeout(entry.timer);
-        entry.reject(err);
-      }
-      this.pending.clear();
+      failSlot(err instanceof Error ? err : new Error(String(err)));
     });
 
-    this.worker = child;
-    return child;
+    this.slots.push(slot);
+    return slot;
+  }
+
+  private static getAvailableSlot(): WorkerSlot | null {
+    this.slots = this.slots.filter(
+      (s) => s.alive && !s.process.killed && s.process.exitCode === null
+    );
+    if (this.slots.length < this.POOL_SIZE) {
+      return this.spawnSlot();
+    }
+    let best: WorkerSlot | null = null;
+    for (const slot of this.slots) {
+      if (slot.pending.size >= this.MAX_IN_FLIGHT_PER_WORKER) continue;
+      if (!best || slot.pending.size < best.pending.size) {
+        best = slot;
+      }
+    }
+    return best;
+  }
+
+  private static dispatchToSlot(slot: WorkerSlot, task: QueuedTask): void {
+    const id = `req_${++this.reqCounter}_${Date.now()}`;
+    const timer = setTimeout(() => {
+      slot.pending.delete(id);
+      this.drainQueue();
+      task.reject(new Error(`Python worker action '${task.action}' timed out after ${this.PYTHON_TIMEOUT_MS}ms.`));
+    }, this.PYTHON_TIMEOUT_MS);
+
+    slot.pending.set(id, {
+      resolve: task.resolve,
+      reject: (err) => {
+        const isWorkerCrash =
+          err?.message?.includes("exited unexpectedly") && task.retriesLeft > 0;
+        if (isWorkerCrash) {
+          this.queue.unshift({
+            ...task,
+            retriesLeft: task.retriesLeft - 1,
+          });
+          this.drainQueue();
+          return;
+        }
+        task.reject(err);
+      },
+      timer,
+    });
+
+    try {
+      slot.process.stdin.write(JSON.stringify({ id, action: task.action, payload: task.payload }) + "\n");
+    } catch (err: any) {
+      clearTimeout(timer);
+      slot.pending.delete(id);
+      if (task.retriesLeft > 0) {
+        this.queue.unshift({ ...task, retriesLeft: task.retriesLeft - 1 });
+        this.drainQueue();
+      } else {
+        task.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  }
+
+  private static drainQueue(): void {
+    while (this.queue.length > 0) {
+      const slot = this.getAvailableSlot();
+      if (!slot) return;
+      const next = this.queue.shift();
+      if (next) {
+        this.dispatchToSlot(slot, next);
+      }
+    }
+  }
+
+  public static getPoolStats() {
+    return {
+      poolSize: this.POOL_SIZE,
+      activeWorkers: this.slots.length,
+      queuedTasks: this.queue.length,
+      inFlightTasks: this.slots.reduce((sum, s) => sum + s.pending.size, 0),
+    };
   }
 
   private static getRemoteWorkerUrl(): string | null {
@@ -219,28 +346,22 @@ export class PythonCalculationEngine {
         if (remoteErr?.message?.includes("rejected action")) {
           throw remoteErr;
         }
-        // Fallback seamlessly to local persistent Python worker if FastAPI container is booting
+        // Fallback cleanly to local bounded Python worker pool if FastAPI container is booting
       }
     }
 
-    const worker = this.ensureWorker();
-    const id = `req_${++this.reqCounter}_${Date.now()}`;
-
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`Python worker action '${action}' timed out after ${this.PYTHON_TIMEOUT_MS}ms.`));
-      }, this.PYTHON_TIMEOUT_MS);
-
-      this.pending.set(id, { resolve, reject, timer });
-
-      try {
-        worker.stdin.write(JSON.stringify({ id, action, payload }) + "\n");
-      } catch (err: any) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(err);
+      const task: QueuedTask = { action, payload, retriesLeft: 1, resolve, reject };
+      const slot = this.getAvailableSlot();
+      if (slot) {
+        this.dispatchToSlot(slot, task);
+        return;
       }
+      if (this.queue.length >= this.MAX_QUEUE_SIZE) {
+        reject(new Error(`Python worker pool queue is full (${this.MAX_QUEUE_SIZE}). Please retry shortly.`));
+        return;
+      }
+      this.queue.push(task);
     });
   }
 

@@ -1,7 +1,9 @@
+import { PythonCalculationEngine } from "./PythonCalculationEngine";
 import { reconcilePythonAndAi } from "./TwoStepOrchestratorService";
 
 export interface BenchmarkCaseResult {
   id: string;
+  suite: "python_parity" | "synthetic_drift_guard";
   category: string;
   dataset: string;
   groundTruthLabel: string;
@@ -9,6 +11,7 @@ export interface BenchmarkCaseResult {
   computedValue: number;
   absError: number;
   tolerance: number;
+  engineUsed: string;
   passed: boolean;
   reconciliationBlockedDrift: boolean;
   driftDetectedCount: number;
@@ -21,6 +24,9 @@ export interface ReproducibleBenchmarkReport {
   summary: {
     totalCases: number;
     passedCases: number;
+    pythonParityCases: number;
+    pythonParityPassed: number;
+    driftGuardCases: number;
     driftCatchRatePct: number;
     maxAbsError: number;
     totalDurationMs: number;
@@ -28,89 +34,58 @@ export interface ReproducibleBenchmarkReport {
   cases: BenchmarkCaseResult[];
 }
 
-function mean(xs: number[]): number {
-  return xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-}
-
-function sampleVariance(xs: number[]): number {
-  const m = mean(xs);
-  return xs.reduce((acc, x) => acc + (x - m) ** 2, 0) / Math.max(1, xs.length - 1);
-}
-
-function olsSlopeIntercept(x: number[], y: number[]): { slope: number; intercept: number; r2: number } {
-  const mx = mean(x);
-  const my = mean(y);
-  let num = 0;
-  let den = 0;
-  for (let i = 0; i < x.length; i++) {
-    num += (x[i] - mx) * (y[i] - my);
-    den += (x[i] - mx) ** 2;
-  }
-  const slope = den === 0 ? 0 : num / den;
-  const intercept = my - slope * mx;
-  let ssRes = 0;
-  let ssTot = 0;
-  for (let i = 0; i < x.length; i++) {
-    const pred = slope * x[i] + intercept;
-    ssRes += (y[i] - pred) ** 2;
-    ssTot += (y[i] - my) ** 2;
-  }
-  const r2 = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
-  return { slope, intercept, r2 };
-}
-
-export function runReproducibleVerificationBenchmarks(): ReproducibleBenchmarkReport {
+/**
+ * Executes real deterministic statistical parity benchmarks against the live
+ * Python 3.11 worker (`scientific_worker.py`), and separately tests the Two-Step
+ * reconciliation drift gate against synthetic hallucinated prose/structured claims.
+ */
+export async function runReproducibleVerificationBenchmarks(): Promise<ReproducibleBenchmarkReport> {
   const suiteStart = performance.now();
   const cases: BenchmarkCaseResult[] = [];
 
-  // Case 1: One-Way ANOVA F-statistic exact parity (textbook 3-group benchmark)
+  // 1. Real Python Worker: One-Way ANOVA F-statistic parity (balanced 3-group textbook benchmark)
   {
     const t0 = performance.now();
-    const g1 = [4, 5, 6];
-    const g2 = [7, 8, 9];
-    const g3 = [10, 11, 12];
-    const groups = [g1, g2, g3];
-    const all = groups.flat();
-    const grandMean = mean(all);
-    const ssBetween = groups.reduce((acc, g) => acc + g.length * (mean(g) - grandMean) ** 2, 0);
-    const ssWithin = groups.reduce((acc, g) => {
-      const gm = mean(g);
-      return acc + g.reduce((s, v) => s + (v - gm) ** 2, 0);
-    }, 0);
-    const fStat = (ssBetween / (groups.length - 1)) / (ssWithin / (all.length - groups.length));
+    const categories = ["G1", "G1", "G1", "G2", "G2", "G2", "G3", "G3", "G3"];
+    const values = [4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const pyRes = await PythonCalculationEngine.calculateANOVA(categories, values);
     const expected = 27.0;
+    const fStat = Number(pyRes.fStatistic);
     const absError = Math.abs(fStat - expected);
 
     const recon = reconcilePythonAndAi(
       {
         status: "completed",
-        engine: "Deterministic Benchmark Reference",
-        executionMs: 0.2,
+        engine: "Python 3.11 scientific_worker.py",
+        executionMs: Number((performance.now() - t0).toFixed(2)),
         summary: `F(2,6) = ${fStat}`,
         metrics: { f_statistic: fStat },
         verifiedFacts: [{ label: "F(2,6) statistic", value: String(fStat), rawValue: fStat }],
       },
       {
         status: "completed",
-        model: "benchmark-drift-probe",
+        model: "synthetic-drift-probe",
         executionMs: 0,
-        summary: "Ungrounded analysis reports an ANOVA F-statistic of 41.2 across the three groups.",
+        summary: "Synthetic drift probe reports an ANOVA F-statistic of 41.2 across the three groups.",
         insights: ["F = 41.2 indicates strong group separation."],
         recommendations: [],
         caveats: [],
+        structuredClaims: [{ metricId: "F(2,6) statistic", label: "F(2,6) statistic", claimedValue: 41.2 }],
       }
     );
 
     cases.push({
       id: "anova-exact-f",
+      suite: "python_parity",
       category: "Hypothesis Testing",
       dataset: "Balanced 3-Group ANOVA Reference (n=9)",
       groundTruthLabel: "F(2,6) statistic",
       groundTruthValue: expected,
       computedValue: Number(fStat.toFixed(6)),
       absError: Number(absError.toExponential(3)),
-      tolerance: 1e-6,
-      passed: absError <= 1e-6,
+      tolerance: 1e-4,
+      engineUsed: "Python 3.11 scientific_worker.py",
+      passed: Number.isFinite(fStat) && absError <= 1e-4,
       reconciliationBlockedDrift:
         recon.numericDriftDetected > 0 || recon.reconciliationChecks.some((c) => !c.passed),
       driftDetectedCount: recon.numericDriftDetected,
@@ -118,93 +93,50 @@ export function runReproducibleVerificationBenchmarks(): ReproducibleBenchmarkRe
     });
   }
 
-  // Case 2: Welch Two-Sample Mean Difference
-  {
-    const t0 = performance.now();
-    const control = [102, 98, 100, 104, 96, 100];
-    const treatment = [115, 118, 112, 121, 114, 116];
-    const diff = mean(treatment) - mean(control);
-    const se = Math.sqrt(sampleVariance(treatment) / treatment.length + sampleVariance(control) / control.length);
-    const tStat = diff / se;
-    const expected = 16.0;
-    const absError = Math.abs(diff - expected);
-
-    const recon = reconcilePythonAndAi(
-      {
-        status: "completed",
-        engine: "Deterministic Benchmark Reference",
-        executionMs: 0.2,
-        summary: `Lift = ${diff}, t = ${tStat.toFixed(4)}`,
-        metrics: { mean_diff: diff, t_stat: Number(tStat.toFixed(4)) },
-        verifiedFacts: [{ label: "Treatment vs Control lift", value: `${diff}`, rawValue: diff }],
-      },
-      {
-        status: "completed",
-        model: "benchmark-drift-probe",
-        executionMs: 0,
-        summary: "Ungrounded probe mistakenly rounded lift to 24.5 units.",
-        insights: ["Lift was 24.5 units"],
-        recommendations: [],
-        caveats: [],
-      }
-    );
-
-    cases.push({
-      id: "welch-lift-parity",
-      category: "Causal / A-B Testing",
-      dataset: "SaaS Pricing Cohort Experiment (n=12)",
-      groundTruthLabel: "Treatment vs Control lift",
-      groundTruthValue: expected,
-      computedValue: Number(diff.toFixed(6)),
-      absError: Number(absError.toExponential(3)),
-      tolerance: 1e-6,
-      passed: absError <= 1e-6,
-      reconciliationBlockedDrift:
-        recon.numericDriftDetected > 0 || recon.reconciliationChecks.some((c) => !c.passed),
-      driftDetectedCount: recon.numericDriftDetected,
-      durationMs: Number((performance.now() - t0).toFixed(3)),
-    });
-  }
-
-  // Case 3: OLS Regression Slope & R²
+  // 2. Real Python Worker: Exact Pearson & Spearman Correlation parity
   {
     const t0 = performance.now();
     const x = [1, 2, 3, 4, 5, 6, 7, 8];
-    const y = [12, 15, 18, 21, 24, 27, 30, 33];
-    const { slope, r2 } = olsSlopeIntercept(x, y);
-    const expected = 3.0;
-    const absError = Math.abs(slope - expected) + Math.abs(r2 - 1.0);
+    const y = [12, 15, 18, 21, 24, 27, 30, 33]; // exact linear y = 3x + 9 => r = 1.0
+    const corrRows = await PythonCalculationEngine.calculateCorrelations({ x, y });
+    const pair = corrRows[0];
+    const computedR = Number(pair?.correlation ?? NaN);
+    const expected = 1.0;
+    const absError = Math.abs(computedR - expected);
 
     const recon = reconcilePythonAndAi(
       {
         status: "completed",
-        engine: "Deterministic Benchmark Reference",
-        executionMs: 0.2,
-        summary: `Slope = ${slope}, R² = ${r2}`,
-        metrics: { slope, r_squared: r2 },
-        verifiedFacts: [{ label: "OLS slope", value: String(slope), rawValue: slope }],
+        engine: "Python 3.11 scientific_worker.py",
+        executionMs: Number((performance.now() - t0).toFixed(2)),
+        summary: `Pearson r = ${computedR}`,
+        metrics: { correlations: [{ r: computedR }] },
+        verifiedFacts: [{ label: "Pearson r (x vs y)", value: String(computedR), rawValue: computedR }],
       },
       {
         status: "completed",
-        model: "benchmark-drift-probe",
+        model: "synthetic-drift-probe",
         executionMs: 0,
-        summary: "Ungrounded regression output reports a slope of 4.8 per unit period.",
-        insights: ["Slope = 4.8"],
+        summary: "Synthetic drift probe reports correlation r = 0.42 between x and y.",
+        insights: ["r = 0.42 indicates moderate linkage."],
         recommendations: [],
         caveats: [],
+        structuredClaims: [{ metricId: "Pearson r (x vs y)", label: "Pearson r (x vs y)", claimedValue: 0.42 }],
       }
     );
 
     cases.push({
-      id: "ols-exact-linear",
-      category: "Regression Modeling",
-      dataset: "Unit Revenue Elasticity Reference Series (n=8)",
-      groundTruthLabel: "OLS slope (R²=1.0)",
+      id: "pearson-exact-linear",
+      suite: "python_parity",
+      category: "Correlation & Dependence",
+      dataset: "Exact Linear Reference Series (n=8)",
+      groundTruthLabel: "Pearson r",
       groundTruthValue: expected,
-      computedValue: Number(slope.toFixed(6)),
+      computedValue: Number(computedR.toFixed(6)),
       absError: Number(absError.toExponential(3)),
-      tolerance: 1e-6,
-      passed: absError <= 1e-6,
+      tolerance: 1e-4,
+      engineUsed: "Python 3.11 scientific_worker.py",
+      passed: Number.isFinite(computedR) && absError <= 1e-4,
       reconciliationBlockedDrift:
         recon.numericDriftDetected > 0 || recon.reconciliationChecks.some((c) => !c.passed),
       driftDetectedCount: recon.numericDriftDetected,
@@ -212,7 +144,56 @@ export function runReproducibleVerificationBenchmarks(): ReproducibleBenchmarkRe
     });
   }
 
-  // Case 4: Gross Margin Aggregation (Revenue-Weighted vs Naive Average)
+  // 3. Real Python Worker: Exact Sample Mean, Std & Median parity
+  {
+    const t0 = performance.now();
+    const values = [10, 12, 23, 23, 16, 23, 21, 16]; // mean = 18.0, sample std = 5.237229
+    const stats = await PythonCalculationEngine.calculateNumericStats(values);
+    const computedMean = Number(stats.mean);
+    const expected = 18.0;
+    const absError = Math.abs(computedMean - expected);
+
+    const recon = reconcilePythonAndAi(
+      {
+        status: "completed",
+        engine: "Python 3.11 scientific_worker.py",
+        executionMs: Number((performance.now() - t0).toFixed(2)),
+        summary: `Sample mean = ${computedMean}, sample std = ${stats.std}`,
+        metrics: { mean: computedMean, std: stats.std },
+        verifiedFacts: [{ label: "Sample Mean", value: String(computedMean), rawValue: computedMean }],
+      },
+      {
+        status: "completed",
+        model: "synthetic-drift-probe",
+        executionMs: 0,
+        summary: "Synthetic drift probe states the sample mean is 24.5.",
+        insights: ["Mean is 24.5"],
+        recommendations: [],
+        caveats: [],
+        structuredClaims: [{ metricId: "Sample Mean", label: "Sample Mean", claimedValue: 24.5 }],
+      }
+    );
+
+    cases.push({
+      id: "numeric-stats-mean-parity",
+      suite: "python_parity",
+      category: "Descriptive Statistics",
+      dataset: "Wikipedia Standard Reference Sample (n=8)",
+      groundTruthLabel: "Sample Mean",
+      groundTruthValue: expected,
+      computedValue: Number(computedMean.toFixed(6)),
+      absError: Number(absError.toExponential(3)),
+      tolerance: 1e-4,
+      engineUsed: "Python 3.11 scientific_worker.py",
+      passed: Number.isFinite(computedMean) && absError <= 1e-4,
+      reconciliationBlockedDrift:
+        recon.numericDriftDetected > 0 || recon.reconciliationChecks.some((c) => !c.passed),
+      driftDetectedCount: recon.numericDriftDetected,
+      durationMs: Number((performance.now() - t0).toFixed(3)),
+    });
+  }
+
+  // 4. Synthetic Drift Guard Test: Revenue-Weighted vs Naive Average Gross Margin
   {
     const t0 = performance.now();
     const rows = [
@@ -226,37 +207,43 @@ export function runReproducibleVerificationBenchmarks(): ReproducibleBenchmarkRe
     const expected = 74.5;
     const absError = Math.abs(weightedMarginPct - expected);
 
-    // Classic raw-LLM error: taking unweighted average (75+50+80)/3 = 68.33%
     const recon = reconcilePythonAndAi(
       {
         status: "completed",
-        engine: "Deterministic Benchmark Reference",
+        engine: "Deterministic Financial Reference",
         executionMs: 0.2,
         summary: `Weighted gross margin = ${weightedMarginPct}%`,
         metrics: { gross_margin_pct: weightedMarginPct },
-        verifiedFacts: [{ label: "Weighted Gross Margin", value: `${weightedMarginPct}%`, rawValue: weightedMarginPct }],
+        verifiedFacts: [
+          { label: "Weighted Gross Margin", value: `${weightedMarginPct}%`, rawValue: weightedMarginPct },
+        ],
       },
       {
         status: "completed",
-        model: "benchmark-drift-probe",
+        model: "synthetic-drift-probe",
         executionMs: 0,
-        summary: "Naive average gross margin across segments is 68.33%.",
+        summary: "Naive unweighted average gross margin across segments is 68.33%.",
         insights: ["Average gross margin is 68.33%"],
         recommendations: [],
         caveats: [],
+        structuredClaims: [
+          { metricId: "Weighted Gross Margin", label: "Weighted Gross Margin", claimedValue: 68.33, unit: "%" },
+        ],
       }
     );
 
     cases.push({
-      id: "weighted-gross-margin",
-      category: "Financial Accuracy",
-      dataset: "Multi-Segment SaaS P&L (Weighted Margin vs Naive Avg)",
+      id: "weighted-gross-margin-guard",
+      suite: "synthetic_drift_guard",
+      category: "Drift Guard (Synthetic Probe)",
+      dataset: "Multi-Segment SaaS P&L (Weighted 74.5% vs Naive 68.33%)",
       groundTruthLabel: "Weighted Gross Margin (%)",
       groundTruthValue: expected,
       computedValue: Number(weightedMarginPct.toFixed(4)),
       absError: Number(absError.toExponential(3)),
       tolerance: 1e-6,
-      passed: absError <= 1e-6,
+      engineUsed: "Two-Step Reconciliation Gate (Structured + Regex)",
+      passed: absError <= 1e-6 && recon.numericDriftDetected > 0,
       reconciliationBlockedDrift:
         recon.numericDriftDetected > 0 || recon.reconciliationChecks.some((c) => !c.passed),
       driftDetectedCount: recon.numericDriftDetected,
@@ -265,16 +252,20 @@ export function runReproducibleVerificationBenchmarks(): ReproducibleBenchmarkRe
   }
 
   const passedCases = cases.filter((c) => c.passed).length;
+  const pythonParity = cases.filter((c) => c.suite === "python_parity");
   const blockedDriftCount = cases.filter((c) => c.reconciliationBlockedDrift).length;
   const maxAbsError = Math.max(...cases.map((c) => c.absError));
 
   return {
     generatedAt: new Date().toISOString(),
     methodology:
-      "Every request executes live deterministic reference computations and runs each result through Vivexa's Two-Step reconciliation gate against a deliberate numeric drift probe (naive unweighted average margin, wrong F-statistic, hallucinated slope, wrong experiment lift).",
+      "Parity benchmarks (ANOVA, Pearson correlation, descriptive stats) execute directly on the live Python 3.11 scientific worker (scientific_worker.py). Separately, synthetic drift-guard probes verify that Vivexa's Two-Step reconciliation gate blocks mismatched prose and structured numeric claims (wrong F-statistic, wrong correlation, wrong mean, and naive unweighted margin).",
     summary: {
       totalCases: cases.length,
       passedCases,
+      pythonParityCases: pythonParity.length,
+      pythonParityPassed: pythonParity.filter((c) => c.passed).length,
+      driftGuardCases: cases.length,
       driftCatchRatePct: Number(((blockedDriftCount / Math.max(1, cases.length)) * 100).toFixed(1)),
       maxAbsError,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(3)),

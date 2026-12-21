@@ -369,6 +369,13 @@
       "full_name": "Okta Analyst",
       "role": "Data Scientist",
       "status": "suspended"
+    },
+    "scim-f46f8f92-baab-443a-a23b-5d3dc2720c73": {
+      "updated_at": "2026-12-21T10:17:25.018Z",
+      "email": "scim_okta_cddf1b9a@corp.example.com",
+      "full_name": "Okta Analyst",
+      "role": "Data Scientist",
+      "status": "suspended"
     }
   },
   "upgradeRequests": [],
@@ -7988,6 +7995,18 @@
       "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhj2/GPXL+3ugmMT6zFNS\n0rgqfAxi7+rvLWASneMwXGu/+wQ/btK5wqFKN2wm2gWH+rcGg6/8SLbDffpMRisU\nWkHx9/kNW27Ujkz4Pihvy3khvwhIvBAbFNZM/qywOulR7Q5yU6Q65/9Mh5fzTb9k\nykcqal3maPH0sQ8OnVBGW0meVzB/MTdvU6iReeYp5dDmceY8grULaP5/ov3J7Bwt\nelQE3Htsgib4mthc5nl2b/mdvUi3B32qt5wVwY12J6DX74Z//eJwxaJpPRbZ9HtO\npIrJLoGV0Z3nOmI7/07rqUsetETeGlLMG9frF2MQoa1Qw364DgAgYeV6qjtTor05\nFQIDAQAB\n-----END PUBLIC KEY-----\n",
       "enabled": true,
       "updated_at": "2026-12-14T17:03:27.749Z",
+      "encrypted_client_secret": null
+    },
+    "saml-verify-3bdbce.example.com": {
+      "domain": "saml-verify-3bdbce.example.com",
+      "organization_id": "org_saml_test",
+      "provider_type": "saml",
+      "display_name": "SAML Test Corp",
+      "sso_url": "https://idp.saml-verify-3bdbce.example.com/sso",
+      "entity_id": "https://idp.saml-verify-3bdbce.example.com/entity",
+      "certificate_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxZuhC6dAYSz0ShxIWcwq\nKBIKMeGipf4XYTBOtstP1DN61Hh+Kd9fc5zKuYKxnZzcEn+iy+RsZ+wKUD6vcJLs\ngPzfM3eFUjL8dx4xWgAkW0G6djiLTZ7FpCtjNcJtMIaC59dpSlYqCCkDdDkGi0vQ\nbQAUvrOcYYw+2N2S31Pdxet1Hb/voO8lM+b4J9N+OBZLs0yQ4U7N4q4i4AeDo1Q/\ns5fOiIJ/cdmW2iNjdWqTyqGeZbkxb54EWktY/7cErfit24mc2Awc4g72BmoXsKJO\nmbyHeLMFmOByzLYVOspJMbZX3UT6QEwUi5dR7f9rhbeeVYLQZ3xLH9le+52GznjV\n5wIDAQAB\n-----END PUBLIC KEY-----\n",
+      "enabled": true,
+      "updated_at": "2026-12-21T10:17:13.822Z",
       "encrypted_client_secret": null
     }
   },

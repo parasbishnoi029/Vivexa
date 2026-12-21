@@ -1,176 +1,127 @@
 <div align="center">
 
-# Vivexa Open-Source Decision Intelligence Platform
-### Domain-Aware AI Analytics, Executive Briefings & Predictive Intelligence
+# Vivexa — Auditable, Zero-Hallucination Executive Analytics
+### Deterministic Python 3.11 Math First • Open-Weight / BYO Enterprise LLM Synthesis Second • Ed25519 Signed Report Receipts
 
-[![CI/CD Pipeline](https://github.com/parasbishnoi029/Vivexa-Ai/actions/workflows/ci.yml/badge.svg)](https://github.com/parasbishnoi029/Vivexa-Ai/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-19.x-cyan.svg)](https://react.dev/)
-[![Express](https://img.shields.io/badge/Express-5.x-lightgrey.svg)](https://expressjs.com/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-cyan.svg)](https://react.dev/)
+[![Express](https://img.shields.io/badge/Express-4.x-lightgrey.svg)](https://expressjs.com/)
+[![Python](https://img.shields.io/badge/Python-3.11-yellow.svg)](https://www.python.org/)
+[![DuckDB-Wasm](https://img.shields.io/badge/DuckDB--Wasm-In--Browser-orange.svg)](https://duckdb.org/)
 
-[Overview](#overview) • [System Architecture](#system-architecture) • [Feature Implementation Matrix](#feature-implementation-matrix) • [Tech Stack](#tech-stack) • [Installation](#installation) • [Documentation](#documentation) • [Testing](#testing)
+[Why Vivexa](#why-vivexa) • [Architecture](#architecture) • [Actual Implementation Status](#actual-implementation-status) • [Quickstart](#quickstart) • [Testing](#testing) • [Security Posture](#security-posture)
 
 </div>
 
 ---
 
-## Overview
+## Why Vivexa
 
-**Vivexa** is a self-hostable, modern Decision Intelligence Platform designed to bridge raw data ingestion and senior executive decision-making. By leveraging domain-aware artificial intelligence and multi-step reasoning agents, Vivexa transforms raw datasets into industry-tailored briefings, forecasting models, and step-by-step executive advisory books.
+Most AI analytics tools ask an LLM to calculate numbers directly—creating silent errors in board decks. **Vivexa enforces a two-step auditable workflow**:
 
-This project is built to demonstrate production-grade architectural patterns, clean responsive interfaces, complete role-based access control, local-first state simulations, and secure AI pipeline integrations.
+1. **Upload / Connect**: Load CSV, Excel, Parquet, or query external databases via read-only AST-validated SQL (`node-sql-parser`) with post-DNS SSRF protection.
+2. **Python-Verified Computation (Step 1)**: A bounded Python 3.11 worker pool (`server/services/scientific_worker.py`) computes descriptive stats, correlations (with Benjamini-Hochberg FDR q-values), ANOVA, OLS, forecasts, and exact p-values (using SciPy when available or exact Lentz continued-fraction stdlib math).
+3. **Grounded Synthesis & Drift Audit (Step 2)**: An LLM (free open-source providers, local **Ollama**, or your own **BYO Enterprise OpenAI-compatible endpoint**) writes the executive narrative with PII-redacted sample rows (or zero sample rows via `LLM_ALLOW_SAMPLE_ROWS=false`). `TwoStepOrchestratorService` checks both prose and structured claims against Step 1 Python facts.
+4. **Signed Executive Report Receipt**: Outputs are hashed with canonical JSON + SHA-256 and signed with **Ed25519** (publicly verifiable via `/api/v1/audit/certificates/.well-known/jwks.json`). *Note: This is a self-signed integrity receipt to detect post-export edits, not a third-party compliance certification.*
 
 ---
 
-## System Architecture
+## Architecture
 
-Vivexa relies on a secure, full-stack architecture that segregates static client delivery from server-side computational workloads, database queries, and LLM orchestration.
-
-### Architectural Blueprint Overview
 ```
-+-------------------------------------------------------+
-|                    Client Layer                       |
-|         React 19 + Vite + TypeScript + Tailwind       |
-+-------------------------------------------------------+
-                           |
-                 (HTTPS / JSON Payload)
-                           v
-+-------------------------------------------------------+
-|                 Nginx Reverse Proxy                   |
-|            Ingress Routing & SSL Offloading           |
-+-------------------------------------------------------+
-                           |
-                           v
-+-------------------------------------------------------+
-|                  Backend API Server                   |
-|             Node.js Express (TypeScript)              |
-+-------------------------------------------------------+
-          /                |                \
-   (Secure REST)     (REST Clients)   (SQL via Drizzle)
-        /                  |                  \
-       v                   v                   v
-+--------------+    +--------------+    +--------------+
-|Google Gemini |    |Supabase Auth |    | PostgreSQL DB|
-|  AI Engine   |    |Session Guard |    | Cloud Store  |
-+--------------+    +--------------+    +--------------+
+Client (React 19 + Vite + Tailwind + DuckDB-Wasm)
+        │  HTTPS / Bearer Token or API Key
+        ▼
+Express 4 API Server (server.ts — Helmet CSP, Rate Limits, Zod)
+   ├── PostgreSQL (`pg` Pool with verified TLS + optional custom CA cert)
+   ├── Optional Redis (distributed rate limits & scheduler locks)
+   ├── Bounded Python 3.11 Worker Pool (`scientific_worker.py`, optional FastAPI offload)
+   ├── LLM Router (Groq / OpenRouter :free / Hugging Face / Local Ollama / BYO Enterprise)
+   ├── Ed25519 Receipt Signer & RFC 7517 JWKS (`auditCertificateService.ts`)
+   └── Optional S3/R2/GCS Parquet Snapshot Storage
 ```
 
-To view comprehensive system diagrams, please refer to the [System Architecture Guide](./docs/Architecture.md):
-- **[System Architecture Diagram](./docs/Architecture.md#1-system-architecture-diagram)**: View network routing and gateway boundaries.
-- **[Database ER Diagram](./docs/Architecture.md#2-database-er-diagram-entity-relationship)**: View table relations, constraints, and index layouts.
-- **[API Request-Response Flow](./docs/Architecture.md#3-api-flow-diagram)**: View the path of authenticated payload routing.
-- **[Authentication & JWT Flow](./docs/Architecture.md#4-authentication-flow-jwt--rbac)**: View token validation processes.
-- **[Containerized Deployment Blueprint](./docs/Architecture.md#5-deployment-architecture)**: View cloud hosting topology.
+---
+
+## Actual Implementation Status
+
+This table reflects the **real current codebase**—no roadmap vaporware:
+
+| Capability | Status | Implementation |
+| :--- | :--- | :--- |
+| **Two-Step Python → LLM Pipeline** | **LIVE** | `server/services/TwoStepOrchestratorService.ts`, `PythonCalculationEngine.ts` (bounded pool + auto-retry) |
+| **Live Python Parity Benchmarks** | **LIVE** | `server/services/reproducibleBenchmarks.ts` calling `scientific_worker.py` + separate synthetic drift-guard probes |
+| **In-Browser DuckDB-Wasm SQL** | **LIVE** | `src/lib/duckdbEngine.ts` |
+| **Read-Only SQL AST Guard & SSRF** | **LIVE** | `server/services/connectorSecurity.ts` (`node-sql-parser` + post-DNS IP checks) |
+| **PII Redaction & Zero-Row Mode** | **LIVE** | `server/utils/piiRedactor.ts`, `LLM_ALLOW_SAMPLE_ROWS=false` |
+| **Auth, RBAC, API Keys** | **LIVE** | `scrypt` + `timingSafeEqual` (`server/routes/localAuth.ts`), API key SHA-256 hashing |
+| **SAML 2.0 / OIDC SSO & SCIM 2.0** | **LIVE** | `server/routes/sso.ts` (`xml-crypto`), `server/routes/compliance.ts` |
+| **Stripe Billing & Webhooks** | **LIVE** | Raw-body HMAC-SHA256 verification with replay window (`server/routes/billing.ts`) |
+| **Connector Credential Vault** | **LIVE** | AES-256-GCM (12-byte IV, 16-byte tag, `scryptSync`) (`server/utils/secretVault.ts`) |
+| **Ed25519 Report Integrity Receipts** | **LIVE** | `server/services/auditCertificateService.ts` + `/.well-known/jwks.json` |
+| **BYO Enterprise LLM Endpoints** | **LIVE** | Opt-in OpenAI-compatible gateway (`ENTERPRISE_LLM_BASE_URL`, `ENTERPRISE_LLM_API_KEY`, `ENTERPRISE_LLM_MODEL`) |
+| **Third-Party Compliance Certs** | **NONE** | No SOC 2, ISO 27001, HIPAA/BAA, PCI DSS, or external pentest yet (future roadmap) |
 
 ---
 
-## Feature Implementation Matrix
-
-To keep documentation transparent and authentic for developers and recruiters, here is the exact implementation status of Vivexa's features:
-
-| Module / Feature | Sub-Capability | Status | Tech / Implementation Notes |
-| :--- | :--- | :--- | :--- |
-| **Authentication** | Supabase Auth Email/Password | **LIVE** | Standard password grant flow with JWT verification middleware. |
-| | SSO Integration (SAML/OIDC) | *Roadmap* | Under consideration for Active Directory / Okta integration. |
-| **Role-Based Control** | Multi-Role Access Management | **LIVE** | Supports Admin vs Standard User view filters and conditional routes. |
-| | Granular Policy RBAC | **LIVE** | Configured dynamic role override dropdown in the Admin layout. |
-| **Data Ingestion** | Local File Indexer & Metadata | **LIVE** | Parses and profiles CSV schema targets, row-counts, and byte-scales. |
-| | Automated DB Multi-Tenancy | *Roadmap* | Planned schema-level database isolation. |
-| **Developer Tools** | API Key Provisioning Portal | **LIVE** | Creates secure bearer tokens with custom security scopes. |
-| | Integrity Cryptographic Sandbox | **LIVE** | Client-side prefix check (`vvx_live_`/`vvx_test_`) and RBAC decoder. |
-| **Financial & Usage** | Dynamic Quota Simulator | **LIVE** | Slides active models, API calling rates, and seating targets to project cost. |
-| | Card Registration Validation | **LIVE** | Interactive credit card modal validating credentials client-side. |
-| | Production Stripe Gateway | *Roadmap* | Configured but not activated on standard sandbox profiles. |
-| **AI Intelligence** | Domain-Aware Analyzer | **LIVE** | Auto-detects target verticals (Retail, Healthcare, SaaS) to yield custom KPIs. |
-| | C-Suite Advisory Books | **LIVE** | Generates tailored multi-role playbooks for CEOs, CFOs, COOs, and CMOs. |
-| | Global Search NLP Agent | **LIVE** | Natural Language matching engine that summarizes queries & deep-links views. |
-| | RAG / Dataset Memory | **LIVE** | Memory profiling with interactive file indexing simulators. |
-| **Infrastructure** | System Health Dashboard | **LIVE** | Visual telemetry trackers tracking memory, disk capacity, and load times. |
-| | Platform Audit Logging | **LIVE** | Immutable logging listing user logins, API key changes, and datasets. |
-
----
-
-## Tech Stack
-
-- **Frontend**: React 19, TypeScript, Tailwind CSS, Vite, Lucide Icons, Framer Motion (via `motion/react`)
-- **Backend**: Node.js Express, TypeScript, tsx, esbuild
-- **Database**: PostgreSQL (managed via Supabase or Cloud SQL)
-- **AI Engine**: Google Gemini API via official `@google/genai` TypeScript SDK
-- **Task Management**: Docker, GitHub Actions, Nginx
-
----
-
-## Installation & Quickstart
+## Quickstart
 
 ### Prerequisites
-- Node.js (v20+)
-- npm or bun
+- Node.js 20+ (Docker image uses Node 22)
+- Python 3.11+ (optional scientific acceleration packages listed in `server/services/requirements.txt`)
+- PostgreSQL 15+ (recommended for production)
 
-### 1. Clone the Workspace
+### Setup
 ```bash
 git clone https://github.com/parasbishnoi029/Vivexa-Ai.git
 cd Vivexa-Ai
-```
-
-### 2. Configure Local Secrets
-Copy `.env.example` to `.env` and populate your API variables:
-```bash
 cp .env.example .env
-```
-Key parameters to include:
-- `GEMINI_API_KEY`: Secure server-side Google Gemini key.
-- `SUPABASE_URL` & `SUPABASE_ANON_KEY`: Session auth connections.
-
-### 3. Install Dependencies
-```bash
 npm install
-```
-
-### 4. Run Development Workspace
-```bash
 npm run dev
 ```
-The server starts on port `3000`. Open `http://localhost:3000` to view the live interface.
+Server runs on `http://localhost:3000`.
 
-### 5. Compile & Bundle Production Output
+### Production Build
 ```bash
 npm run build
+npm start
 ```
-Compiles static assets and bundles the TypeScript Express server into `dist/server.cjs` via esbuild.
 
----
-
-## Documentation
-
-Comprehensive guides are available in the [`docs/`](./docs) directory:
-- **[System Architecture](./docs/Architecture.md)**: Architectural patterns and flowcharts.
-- **[User Guide](./docs/UserGuide.md)**: Product feature walkthrough.
-- **[Deployment Guide](./docs/Deployment.md)**: Production deployment instructions.
-- **[API Documentation](./docs/APIDocumentation.md)**: Endpoint specification schemas.
-- **[Developer Guide](./docs/DeveloperGuide.md)**: Codebase organization guidelines.
-- **[Troubleshooting](./docs/TroubleshootingGuide.md)**: Common failure modes.
+### Multi-Stage Docker Container (Node 22 + Python 3.11 Scientific Stack)
+```bash
+docker build -t vivexa .
+docker run -p 3000:3000 --env-file .env vivexa
+```
 
 ---
 
 ## Testing
 
-Vivexa incorporates robust pipeline checks to ensure execution safety.
-
-### Run Linter
-Verify syntactic type-safety and formatting:
 ```bash
+# TypeScript typecheck
 npm run lint
-```
 
-### Run Build Tests
-Ensure production bundler structures compile successfully:
-```bash
+# Scientific accuracy & LLM router tests
+npm test
+
+# HTTP security integration tests
+npm run test:security
+
+# Production build (Vite client + esbuild server)
 npm run build
 ```
 
 ---
 
+## Security Posture
+
+- Vivexa does **not** hold SOC 2, ISO 27001, HIPAA, or PCI DSS certifications yet.
+- For sensitive deployments, run self-hosted with `OLLAMA_HOST` (local open-weight models) or your own BYO enterprise endpoint, enable `LLM_ALLOW_SAMPLE_ROWS=false`, configure `DATABASE_URL` with verified TLS (and `DATABASE_CA_CERT` if using a private CA), and set strong secrets (`SESSION_SECRET`, `LOCAL_AUTH_SECRET`, `AUDIT_SIGNING_SECRET`, `CONNECTOR_ENCRYPTION_KEY`).
+- See [SECURITY.md](./SECURITY.md) for disclosure details.
+
+---
+
 ## License
 
-Distributed under the MIT License. See [`LICENSE`](./LICENSE) for details.
+MIT License — see [LICENSE](./LICENSE).

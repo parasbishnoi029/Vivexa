@@ -3,6 +3,7 @@ import { Play, Download, Copy, Check, KeyRound, RefreshCw } from "lucide-react";
 
 interface BenchmarkCase {
   id: string;
+  suite?: "python_parity" | "synthetic_drift_guard";
   category: string;
   dataset: string;
   groundTruthLabel: string;
@@ -10,6 +11,7 @@ interface BenchmarkCase {
   computedValue: number;
   absError: number;
   tolerance: number;
+  engineUsed?: string;
   passed: boolean;
   reconciliationBlockedDrift: boolean;
   driftDetectedCount: number;
@@ -22,6 +24,9 @@ interface BenchmarkReport {
   summary: {
     totalCases: number;
     passedCases: number;
+    pythonParityCases?: number;
+    pythonParityPassed?: number;
+    driftGuardCases?: number;
     driftCatchRatePct: number;
     maxAbsError: number;
     totalDurationMs: number;
@@ -151,17 +156,18 @@ export function ReproducibleBenchmarkSection() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-800/80 border border-zinc-800 rounded-xl overflow-hidden">
             <div className="bg-[#111114] p-5 space-y-1">
               <p className="text-xl font-semibold font-mono text-zinc-50 tabular-nums">
-                {report.summary.passedCases} / {report.summary.totalCases}
+                {report.summary.pythonParityPassed ?? report.summary.passedCases} /{" "}
+                {report.summary.pythonParityCases ?? report.summary.totalCases}
               </p>
-              <p className="text-xs font-medium text-zinc-200">Reference math checks passed</p>
-              <p className="text-[11px] text-zinc-500">Tolerance &le; 1e-6</p>
+              <p className="text-xs font-medium text-zinc-200">Live Python 3.11 parity checks</p>
+              <p className="text-[11px] text-zinc-500">Executed via scientific_worker.py</p>
             </div>
             <div className="bg-[#111114] p-5 space-y-1">
               <p className="text-xl font-semibold font-mono text-emerald-400 tabular-nums">
                 {report.summary.driftCatchRatePct}%
               </p>
-              <p className="text-xs font-medium text-zinc-200">Simulated LLM drift caught</p>
-              <p className="text-[11px] text-zinc-500">Flagged by reconciliation gate</p>
+              <p className="text-xs font-medium text-zinc-200">Synthetic drift probes caught</p>
+              <p className="text-[11px] text-zinc-500">Structured + prose reconciliation gate</p>
             </div>
             <div className="bg-[#111114] p-5 space-y-1">
               <p className="text-xl font-semibold font-mono text-zinc-50 tabular-nums">
@@ -200,6 +206,7 @@ export function ReproducibleBenchmarkSection() {
                         <p className="font-medium text-zinc-100">{c.dataset}</p>
                         <p className="text-[11px] text-zinc-500 mt-0.5">
                           {c.category} &middot; {c.groundTruthLabel}
+                          {c.engineUsed ? ` · ${c.engineUsed}` : ""}
                         </p>
                       </td>
                       <td className="px-5 py-4 font-mono tabular-nums text-zinc-300">{c.groundTruthValue}</td>

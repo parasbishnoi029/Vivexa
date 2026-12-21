@@ -94,16 +94,26 @@ class ServerStateStoreImpl {
   private hydrationPromise: Promise<boolean> | null = null;
   private refreshPromise: Promise<boolean> | null = null;
 
+  private legacySupabaseWarned = false;
+
   constructor() {
-    this.dbClient = createAdminSupabaseClient();
-    this.state = this.loadFromDisk();
-    this.hydrationPromise = this.hydrateFromDatabase().catch(() => false);
+    const pgReady = isPostgresConfigured();
+    // Only pre-load legacy local JSON state when PostgreSQL is not configured (local dev/tests)
+    this.dbClient = !pgReady && process.env.NODE_ENV !== "production" ? createAdminSupabaseClient() : null;
+    this.state = pgReady ? defaultState() : this.loadFromDisk();
+    this.hydrationPromise = this.hydrateFromDatabase().catch((err) => {
+      logger.error({ err: (err as Error)?.message || String(err) }, "server_state_hydration_failed");
+      return false;
+    });
   }
 
   public async ensureHydrated(): Promise<void> {
     if (!this.dbSyncedOnce) {
       if (!this.hydrationPromise) {
-        this.hydrationPromise = this.hydrateFromDatabase().catch(() => false);
+        this.hydrationPromise = this.hydrateFromDatabase().catch((err) => {
+          logger.error({ err: (err as Error)?.message || String(err) }, "server_state_hydration_retry_failed");
+          return false;
+        });
       }
       await this.hydrationPromise;
       return;
@@ -127,7 +137,10 @@ class ServerStateStoreImpl {
     if (Date.now() - this.lastPostgresRefreshAt <= MULTI_REPLICA_TTL_MS) return;
     if (!this.refreshPromise) {
       this.refreshPromise = this.pullFromPostgres()
-        .catch(() => false)
+        .catch((err) => {
+          logger.warn({ err: (err as Error)?.message || String(err) }, "postgres_background_refresh_failed");
+          return false;
+        })
         .finally(() => {
           this.refreshPromise = null;
         });
@@ -260,12 +273,16 @@ class ServerStateStoreImpl {
         this.dbSyncedOnce = true;
         this.lastPostgresRefreshAt = Date.now();
         return true;
-      } catch {
-        // Fall through to Supabase or local cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL state hydration failed; falling back");
       }
     }
 
     if (!this.dbClient) return false;
+    if (!this.legacySupabaseWarned) {
+      this.legacySupabaseWarned = true;
+      logger.warn("legacy_supabase_runtime_state_deprecated: configure DATABASE_URL for authoritative PostgreSQL persistence");
+    }
     try {
       const { data, error } = await this.dbClient
         .from("app_runtime_state")
@@ -279,14 +296,15 @@ class ServerStateStoreImpl {
         this.writeLocalCache();
         return true;
       }
-    } catch {
-      // Local cache remains active
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message || err }, "Deprecated Supabase state hydration failed; using local dev cache");
     }
     return false;
   }
 
   private writeLocalCache(): void {
-    if (isStrictPostgresOnly() && isPostgresConfigured()) {
+    // PostgreSQL is the single source of truth whenever configured (and always in strict mode).
+    if (isPostgresConfigured() && (isStrictPostgresOnly() || process.env.ALLOW_JSON_STATE_CACHE !== "true")) {
       return;
     }
     try {
@@ -295,12 +313,16 @@ class ServerStateStoreImpl {
       }
       fs.writeFileSync(STATE_FILE, JSON.stringify(this.state, null, 2), { mode: 0o600 });
     } catch (err) {
-      logger.warn({ err }, "Failed to write local cache");
+      logger.warn({ err }, "Failed to write local dev state cache");
     }
   }
 
   private scheduleLegacySupabaseBackup(): void {
-    if (isPostgresConfigured() || !this.dbClient) return;
+    if (isPostgresConfigured() || process.env.NODE_ENV === "production" || !this.dbClient) return;
+    if (!this.legacySupabaseWarned) {
+      this.legacySupabaseWarned = true;
+      logger.warn("legacy_supabase_runtime_state_deprecated: configure DATABASE_URL for PostgreSQL persistence");
+    }
     if (this.supabaseSyncTimer) clearTimeout(this.supabaseSyncTimer);
     this.supabaseSyncTimer = setTimeout(async () => {
       if (!this.dbClient) return;
@@ -313,8 +335,8 @@ class ServerStateStoreImpl {
           },
           { onConflict: "state_key" }
         );
-      } catch {
-        // Non-fatal
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "Deprecated Supabase backup upsert failed");
       }
     }, 300);
   }
@@ -380,8 +402,8 @@ class ServerStateStoreImpl {
           this.state.userSettings[userId] = pgSettings;
           return pgSettings;
         }
-      } catch {
-        // Fallback to local cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getUserSettings failed; using local cache");
       }
     }
     return this.getUserSettings(userId);
@@ -509,8 +531,8 @@ class ServerStateStoreImpl {
         if (byId && userId) this.state.userOverrides[userId] = byId;
         if (byEmail && normalizedEmail) this.state.userOverrides[`email:${normalizedEmail}`] = byEmail;
         return this.resolveEffectiveOverrideFromParts(byId, byEmail, normalizedEmail);
-      } catch {
-        // Fallback to local cache on transient error
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getEffectiveUserOverride failed; using local cache");
       }
     }
     return this.getEffectiveUserOverride(userId, email);
@@ -592,8 +614,8 @@ class ServerStateStoreImpl {
         if (pgKeys) {
           return pgKeys;
         }
-      } catch {
-        // Fallback to local cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getApiKeysForUser failed; using local cache");
       }
     }
     return this.getApiKeys(userId);
@@ -619,8 +641,8 @@ class ServerStateStoreImpl {
       try {
         const pgKey = await pgGetApiKeyById(userId, keyId);
         if (pgKey) return pgKey;
-      } catch {
-        // Fallback to local cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getApiKeyById failed; using local cache");
       }
     }
     return this.getApiKeyById(userId, keyId);
@@ -665,8 +687,8 @@ class ServerStateStoreImpl {
         pgTouchApiKeyLastUsed(pgKey.id, pgKey.last_used_at);
         const { key_hash: _hash, ...rest } = pgKey;
         return rest;
-      } catch {
-        // Fallback to local cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL findActiveApiKeyByHash failed; using local cache");
       }
     }
     return this.findActiveApiKeyByHash(keyHash);
@@ -786,8 +808,8 @@ class ServerStateStoreImpl {
       try {
         const pgCert = await pgGetAuditCertificate(id);
         if (pgCert) return pgCert;
-      } catch {
-        // fallback to cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getAuditCertificate failed; using local cache");
       }
     }
     return this.getAuditCertificate(id);
@@ -823,8 +845,8 @@ class ServerStateStoreImpl {
           this.state.ssoConfigs[pgCfg.domain] = pgCfg;
           return pgCfg;
         }
-      } catch {
-        // fallback
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getSsoConfigByDomain failed; using local cache");
       }
     }
     return this.getSsoConfigByDomain(domain);
@@ -856,8 +878,8 @@ class ServerStateStoreImpl {
           }
           return pgList;
         }
-      } catch {
-        // Fallback to cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL listSsoConfigs failed; using local cache");
       }
     }
     return this.listRawSsoConfigs();
@@ -898,8 +920,8 @@ class ServerStateStoreImpl {
           this.state.billingSubscriptions[userId] = pgSub;
           return pgSub;
         }
-      } catch {
-        // fallback
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL getBillingSubscription failed; using local cache");
       }
     }
     return this.getBillingSubscription(userId);
@@ -925,8 +947,8 @@ class ServerStateStoreImpl {
           this.state.billingSubscriptions[pgSub.user_id] = pgSub;
           return pgSub;
         }
-      } catch {
-        // Fallback to cache
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || err }, "PostgreSQL findBillingSubscriptionByCustomer failed; using local cache");
       }
     }
     return this.findBillingSubscriptionByCustomer(stripeCustomerId);

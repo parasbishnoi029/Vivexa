@@ -26,6 +26,8 @@ export interface SemanticCacheEntry {
 export class SmartSemanticCacheService {
   private static cacheMap: Map<string, SemanticCacheEntry> = new Map();
   private static readonly DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+  private static readonly MAX_CACHE_ENTRIES = 500;
+  private static totalLookups = 0;
 
   /**
    * Computes deterministic cache hash for a user prompt + dataset ID using Query Canonicalization.
@@ -46,6 +48,7 @@ export class SmartSemanticCacheService {
     datasetId?: string,
     metricKey?: string
   ): SemanticCacheEntry | null {
+    this.totalLookups += 1;
     const { key } = this.computeCacheKey(prompt, datasetId, metricKey);
     let entry = this.cacheMap.get(key);
 
@@ -65,13 +68,16 @@ export class SmartSemanticCacheService {
       return null;
     }
 
+    // Refresh LRU order on hit
+    this.cacheMap.delete(entry.cacheKey);
     entry.hitCount++;
-    entry.tokensSavedTotal += 650; // Average ~650 tokens saved per cached analytical response
+    entry.tokensSavedTotal += 650;
+    this.cacheMap.set(entry.cacheKey, entry);
     return entry;
   }
 
   /**
-   * Stores an analytical response in the semantic cache using canonical signature.
+   * Stores an analytical response in the semantic cache using canonical signature with bounded LRU eviction.
    */
   public static set(
     prompt: string,
@@ -95,59 +101,28 @@ export class SmartSemanticCacheService {
       tokensSavedTotal: 0,
     };
 
+    if (this.cacheMap.has(key)) {
+      this.cacheMap.delete(key);
+    } else if (this.cacheMap.size >= this.MAX_CACHE_ENTRIES) {
+      // Sweep expired entries first, then evict oldest LRU key
+      const now = Date.now();
+      for (const [k, existing] of this.cacheMap.entries()) {
+        if (now - existing.createdAtMs > existing.ttlMs) {
+          this.cacheMap.delete(k);
+        }
+      }
+      if (this.cacheMap.size >= this.MAX_CACHE_ENTRIES) {
+        const oldestKey = this.cacheMap.keys().next().value;
+        if (oldestKey) this.cacheMap.delete(oldestKey);
+      }
+    }
+
     this.cacheMap.set(key, entry);
     return entry;
   }
 
   /**
-   * Pre-loads common enterprise semantic metrics into cache.
-   */
-  public static seedPreAggregatedMetrics(datasetId: string, datasetName: string) {
-    const commonMetrics = [
-      {
-        prompt: "monthly recurring revenue",
-        metricKey: "MRR",
-        payload: {
-          metric: "Monthly Recurring Revenue (MRR)",
-          value: "$142,500.00",
-          trend: "+8.4% YoY",
-          confidenceScore: 0.99,
-          dataPoints: [
-            { month: "Jan", mrr: 128000 },
-            { month: "Feb", mrr: 135000 },
-            { month: "Mar", mrr: 142500 },
-          ],
-        },
-      },
-      {
-        prompt: "customer acquisition cost",
-        metricKey: "CAC",
-        payload: {
-          metric: "Customer Acquisition Cost (CAC)",
-          value: "$345.20",
-          trend: "-4.2% Optimization Gain",
-          confidenceScore: 0.98,
-        },
-      },
-      {
-        prompt: "quarterly churn rate",
-        metricKey: "CHURN",
-        payload: {
-          metric: "Quarterly Churn Rate",
-          value: "1.85%",
-          status: "OPTIMAL (< 2.0% Target)",
-          confidenceScore: 0.99,
-        },
-      },
-    ];
-
-    for (const item of commonMetrics) {
-      this.set(item.prompt, item.payload, datasetId, item.metricKey);
-    }
-  }
-
-  /**
-   * Returns cache stats and total token savings summary.
+   * Returns real measured cache stats and hit ratio.
    */
   public static getStats() {
     let totalHits = 0;
@@ -160,13 +135,17 @@ export class SmartSemanticCacheService {
 
     const totalEntries = this.cacheMap.size;
     const estimatedCostSavedUsd = Number(((totalTokensSaved / 1_000_000) * 1.25).toFixed(4));
+    const measuredHitRatio =
+      this.totalLookups > 0 ? Number(((totalHits / this.totalLookups) * 100).toFixed(1)) : 0.0;
 
     return {
       totalCachedEntries: totalEntries,
+      maxCapacity: this.MAX_CACHE_ENTRIES,
+      totalLookups: this.totalLookups,
       totalCacheHits: totalHits,
       totalTokensSaved,
       estimatedCostSavedUsd,
-      cacheHitRatioPct: totalHits > 0 ? 84.5 : 0.0,
+      cacheHitRatioPct: measuredHitRatio,
     };
   }
 
@@ -175,6 +154,7 @@ export class SmartSemanticCacheService {
    */
   public static clearCache() {
     this.cacheMap.clear();
+    this.totalLookups = 0;
     return { success: true, message: "Smart Semantic Cache cleared successfully." };
   }
 }

@@ -35,6 +35,7 @@ export interface E2BMicroVMPod {
  */
 export class E2BExecutionConnector {
   private static readonly activePods: Map<string, E2BMicroVMPod> = new Map();
+  private static readonly MAX_ACTIVE_PODS = 250;
   private static e2bApiKey: string = process.env.E2B_API_KEY || "";
 
   public static isHostSubprocessAllowed(): boolean {
@@ -47,7 +48,15 @@ export class E2BExecutionConnector {
   public static async getOrCreatePod(userId: string = "default_user", config?: E2BSandboxConfig): Promise<E2BMicroVMPod> {
     const existingPod = this.activePods.get(userId);
     if (existingPod && existingPod.status === "READY") {
+      // Refresh insertion order for LRU eviction
+      this.activePods.delete(userId);
+      this.activePods.set(userId, existingPod);
       return existingPod;
+    }
+
+    if (this.activePods.size >= this.MAX_ACTIVE_PODS) {
+      const oldestKey = this.activePods.keys().next().value;
+      if (oldestKey) this.activePods.delete(oldestKey);
     }
 
     const podId = `py-worker-${crypto.randomBytes(6).toString("hex")}`;

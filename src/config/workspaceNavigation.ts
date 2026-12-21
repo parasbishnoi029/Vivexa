@@ -73,7 +73,7 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
         to: "/workspace/reports",
         label: "4. Executive Reports",
         icon: FileText,
-        description: "Signed PDF/PPTX board memos, cron email briefings & Audit Certificates",
+        description: "Signed PDF/PPTX board memos, cron email briefings & Signed Report Receipts",
       },
     ],
   },
@@ -91,7 +91,7 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
   },
   {
     id: "ai_ml",
-    title: "Advanced Labs",
+    title: "Optional Modules",
     accentColor: "text-zinc-400",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
