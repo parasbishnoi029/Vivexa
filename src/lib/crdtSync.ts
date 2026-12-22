@@ -280,7 +280,9 @@ export class CRDTSyncEngine {
     if (this.channel) {
       try {
         this.channel.postMessage({ __CRDT_OP__: op });
-      } catch (_) {}
+      } catch (err) {
+        clientLogger.warn("crdt.broadcast_failed", { error: String(err) });
+      }
     }
   }
 

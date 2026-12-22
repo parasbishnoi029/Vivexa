@@ -112,7 +112,9 @@ export async function sendWorkspaceInvitation({
         priority: "medium",
         userId: invitedByUserId
       });
-    } catch (_) {}
+    } catch (err) {
+      clientLogger.warn("invitation_client_audit_notify_failed", { error: String(err) });
+    }
 
     return invitationData as WorkspaceInvitation;
   } catch (err: any) {
@@ -186,7 +188,9 @@ export async function acceptWorkspaceInvitation(invitationId: string): Promise<a
     useWorkspaceStore.getState().setSelectedWorkspaceId(memberData.workspace_id);
     try {
       await supabase.auth.refreshSession();
-    } catch (_) {}
+    } catch (err) {
+      clientLogger.warn("invitation_session_refresh_failed", { error: String(err) });
+    }
   }
 
   return memberData;

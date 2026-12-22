@@ -91,7 +91,9 @@ export async function syncUserAndWorkspace(user: User) {
             user_id: user.id,
             role: 'owner'
           });
-        } catch (_) {}
+        } catch (err) {
+          clientLogger.warn("sync_owner_member_insert_failed", { error: String(err) });
+        }
       }
     }
 
@@ -113,7 +115,9 @@ export async function syncUserAndWorkspace(user: User) {
             role: user.user_metadata?.role || 'Analyst',
             status: 'active'
           });
-        } catch (_) {}
+        } catch (err) {
+          clientLogger.warn("sync_invited_member_insert_failed", { error: String(err) });
+        }
       }
     }
 
@@ -127,7 +131,9 @@ export async function syncUserAndWorkspace(user: User) {
           status: 'active',
           current_period_end: new Date(Date.now() + 365*24*60*60*1000).toISOString()
         });
-      } catch (_) {}
+      } catch (err) {
+        clientLogger.warn("sync_subscription_insert_failed", { error: String(err) });
+      }
     }
 
     // 6. Sync settings
@@ -139,7 +145,9 @@ export async function syncUserAndWorkspace(user: User) {
           theme: 'dark',
           email_notifications: true
         });
-      } catch (_) {}
+      } catch (err) {
+        clientLogger.warn("sync_settings_insert_failed", { error: String(err) });
+      }
     }
   } catch (err) {
     clientLogger.error("sync_user_workspace_error", { error: String(err) });

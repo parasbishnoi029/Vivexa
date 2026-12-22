@@ -479,7 +479,9 @@ class DuckDBEngineService {
       this.registeredTables.set(cleanName, info);
 
       if (!options?.skipOpfsPersist && !options?.isDemo) {
-        this.persistToOpfs(fileName, jsonStr).catch(() => {});
+        this.persistToOpfs(fileName, jsonStr).catch((err) => {
+          clientLogger.warn("duckdb.opfs_persist_json_failed", { table: cleanName, error: String(err) });
+        });
       }
       return info;
     }
@@ -532,7 +534,9 @@ class DuckDBEngineService {
 
     this.registeredTables.set(cleanName, info);
     if (!options?.skipOpfsPersist) {
-      this.persistToOpfs(fileName, csvContent).catch(() => {});
+      this.persistToOpfs(fileName, csvContent).catch((err) => {
+        clientLogger.warn("duckdb.opfs_persist_csv_failed", { table: cleanName, error: String(err) });
+      });
     }
     return info;
   }
@@ -579,7 +583,9 @@ class DuckDBEngineService {
 
     this.registeredTables.set(cleanName, info);
     if (!options?.skipOpfsPersist) {
-      this.persistToOpfs(fileName, buffer).catch(() => {});
+      this.persistToOpfs(fileName, buffer).catch((err) => {
+        clientLogger.warn("duckdb.opfs_persist_parquet_failed", { table: cleanName, error: String(err) });
+      });
     }
     return info;
   }

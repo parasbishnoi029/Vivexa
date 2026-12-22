@@ -7,6 +7,7 @@
  */
 
 import { pyodideSandbox } from "./pyodideSandbox";
+import { clientLogger } from "./clientLogger";
 
 export interface PythonForecastOutput {
   model_name: string;
@@ -238,7 +239,9 @@ export class PythonCalculationClient {
           return json.data as PythonStatsOutput;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      clientLogger.warn("python_stats_fallback_local", { error: String(err) });
+    }
 
     // Fallback: In-memory exact mathematical solver (Welford, Type-7, G1 Skew, G2 Kurt)
     return this.solveNumericStatsLocal(cleanVals);
@@ -262,7 +265,9 @@ export class PythonCalculationClient {
           return json.data as PythonCorrelationOutput[];
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      clientLogger.warn("python_correlations_fallback_local", { error: String(err) });
+    }
 
     return this.solveCorrelationsLocal(columnsMap);
   }
@@ -286,7 +291,9 @@ export class PythonCalculationClient {
           return json.data as PythonAnovaOutput;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      clientLogger.warn("python_anova_fallback_local", { error: String(err) });
+    }
 
     return this.solveAnovaLocal(categories, values);
   }
