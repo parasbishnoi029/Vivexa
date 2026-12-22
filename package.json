@@ -10,7 +10,7 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
-    "test": "tsx tests/scientific_accuracy.test.ts",
+    "test": "tsx tests/scientific_accuracy.test.ts && tsx tests/placeholder_and_trace.test.ts && tsx tests/thirty_dataset_accuracy.test.ts && tsx tests/trust_triad_parity.test.ts",
     "test:security": "tsx tests/http_security_integration.test.ts",
     "test:e2e": "tsx tests/e2e/e2eTestSuite.test.ts",
     "lint": "tsc --noEmit"

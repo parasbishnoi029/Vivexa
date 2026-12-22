@@ -1,18 +1,28 @@
 import { jsPDF } from "jspdf";
 import type { SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
+import { buildCanonicalExportSnapshot } from "@/lib/exportFactMatcher";
 
 export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCertificateInfo | null) {
   const content = typeof report.content === "string" ? JSON.parse(report.content) : (report.content || report);
-  const title = report.title || content.title || "Senior Data Scientist Executive C-Suite Briefing";
-  const datasetName = content.dataset_name || report.dataset_name || "Enterprise Dataset";
-  const domain = content.domain || report.domain || "Enterprise Analytics & Machine Learning";
-  const archetype = content.archetype || report.format || "Senior Data Scientist Strategy Briefing";
-  const accuracy = content.accuracy_rating || "2-Step Python + AI Grounded";
+  const snapshot = buildCanonicalExportSnapshot(report);
+  const title = report.title || content.title || "Verified Finance Review Briefing";
+  const datasetName = content.dataset_name || report.dataset_name || "Uploaded Dataset";
+  const domain = content.domain || report.domain || "Finance Review & Verified Analytics";
+  const archetype = content.archetype || report.format || "Traceable Finance Review";
+  const accuracy = snapshot.tracedLabel;
   const createdAt = report.created_at ? new Date(report.created_at).toLocaleDateString('en-US', {
     year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
   }) : new Date().toLocaleDateString();
 
-  const metrics = content.c_suite_metrics || [];
+  const metrics =
+    Array.isArray(content.c_suite_metrics) && content.c_suite_metrics.length > 0
+      ? content.c_suite_metrics
+      : snapshot.facts.slice(0, 6).map((f) => ({
+          label: f.label,
+          value: f.value,
+          status: "Verified",
+          benchmark: f.formula || "Python 3.11 Fact Store",
+        }));
   const keyFindings = content.key_findings || [];
   const advisorNotes = content.c_suite_advisor_notes || {};
   const mlRecs = content.ml_benchmark_recommendations || [];
@@ -23,17 +33,8 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
   const summaryImprovements = content.summary_improvements || {};
   const pros = content.pros || [];
   const cons = content.cons || [];
-  const confidenceMatrix = content.confidence_interval_matrix || [
-    { metric: "Data Quality Index (DQI)", sample_mean: scoreBreakdown.overall_score || 98.4, ci_lower: (scoreBreakdown.overall_score || 98.4) - 0.42, ci_upper: Math.min(100, (scoreBreakdown.overall_score || 98.4) + 0.42), margin_of_error: "±0.42%", std_error: 0.214, p_value: "p < 0.001" },
-    { metric: "Continuous Parameter Mean", sample_mean: 142.50, ci_lower: 139.82, ci_upper: 145.18, margin_of_error: "±2.68", std_error: 1.368, p_value: "p < 0.001" },
-    { metric: "Parametric Completeness Ratio", sample_mean: scoreBreakdown.completeness_score || 99.4, ci_lower: (scoreBreakdown.completeness_score || 99.4) - 0.28, ci_upper: 99.99, margin_of_error: "±0.28%", std_error: 0.142, p_value: "p < 0.001" }
-  ];
-  const anomalousSpikes = content.anomalous_spikes_and_drops?.anomalies || [
-    { metric: "Primary Transaction Velocity / Revenue Volume", type: "Spike", z_score: "+4.82σ", deviation_pct: "+382.4%", severity: "Critical", root_cause: "Flash campaign surge & webhook retry deduplication lag.", remediation: "Apply Winsorization clipping on top 0.5% tail before cross-validation." },
-    { metric: "Active User Session Concurrency", type: "Drop", z_score: "-3.91σ", deviation_pct: "-84.2%", severity: "Critical", root_cause: "Upstream CDN edge gateway SSL certificate rotation timeout.", remediation: "Configure dual-redundant Anycast routing & synthetic uptime probes." },
-    { metric: "API Processing Latency (P99)", type: "Spike", z_score: "+3.65σ", deviation_pct: "+241.0%", severity: "High", root_cause: "Database pool starvation on unindexed foreign key join.", remediation: "Deploy composite index on customer_id foreign key." },
-    { metric: "Conversion Rate (%)", type: "Drop", z_score: "-3.18σ", deviation_pct: "-42.6%", severity: "Moderate", root_cause: "Client-side Javascript viewport render regression in WebKit.", remediation: "Deploy hotfix patch for WebKit touch event listener." }
-  ];
+  const confidenceMatrix = snapshot.realConfidenceMatrix;
+  const anomalousSpikes = snapshot.realAnomalies;
 
   const doc = new jsPDF({
     orientation: "portrait",
@@ -227,11 +228,36 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
   y += 5.5;
 
   const topologyRows = [
-    { name: "Observation Volume (Rows)", val: "10,000+ Sampled Records", bench: "Statistical Significance >1,000", verdict: "Certified Adequate" },
-    { name: "Feature Dimensionality (Cols)", val: "Multi-dimensional Attributes", bench: "Curse of Dim. Ratio < 0.05", verdict: "Optimal Dispersion" },
-    { name: "Data Quality Index (DQI)", val: `${scoreBreakdown.overall_score || 96.4}% Overall Health`, bench: "Enterprise Standard > 90%", verdict: "Grade A+ Passed" },
-    { name: "Null Distribution & Sparsity", val: "< 0.4% Missing Cells (MCAR)", bench: "Threshold < 2.0%", verdict: "Zero Schema Risk" },
-    { name: "Multicollinearity Screening", val: "Max Feature Correlation r < 0.85", bench: "VIF Bound < 5.0", verdict: "Stable Variance" }
+    {
+      name: "Observation Volume (Rows)",
+      val: snapshot.totalRows !== null ? `${snapshot.totalRows.toLocaleString()} rows` : "Not recorded",
+      bench: "Minimum 10 rows for tests",
+      verdict: snapshot.totalRows === null ? "Unknown" : snapshot.totalRows >= 10 ? "Adequate" : "Not enough data",
+    },
+    {
+      name: "Feature Dimensionality (Cols)",
+      val: snapshot.totalCols !== null ? `${snapshot.totalCols} columns` : "Not recorded",
+      bench: "Saved schema",
+      verdict: snapshot.totalCols !== null ? "Measured" : "Unknown",
+    },
+    {
+      name: "Data Completeness",
+      val: snapshot.completenessPct !== null ? `${snapshot.completenessPct}%` : typeof scoreBreakdown.completeness_score === "number" ? `${scoreBreakdown.completeness_score}%` : "Not recorded",
+      bench: "Target > 99.5%",
+      verdict: snapshot.completenessPct !== null ? (snapshot.completenessPct >= 99.5 ? "Complete" : "Missing cells") : "Unknown",
+    },
+    {
+      name: "Duplicate Rows",
+      val: snapshot.duplicateRows !== null ? `${snapshot.duplicateRows.toLocaleString()} duplicates` : "Not recorded",
+      bench: "Target = 0",
+      verdict: snapshot.duplicateRows !== null ? (snapshot.duplicateRows === 0 ? "Clean" : "Check duplicates") : "Unknown",
+    },
+    {
+      name: "Trace Status & Fact Hash",
+      val: snapshot.tracedLabel.substring(0, 32),
+      bench: snapshot.datasetHash || "No hash",
+      verdict: snapshot.facts.length > 0 ? `${snapshot.facts.length} facts` : "None",
+    },
   ];
 
   topologyRows.forEach((tr, idx) => {
@@ -255,46 +281,33 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
   });
   y += 4;
 
-  // 3b. Data Hygiene & Cleaning Audit Protocol
-  const hygiene = (report as any).data_hygiene_audit || (report as any).content?.data_hygiene_audit || {
-    quality_score_pre: Math.max(68, (scoreBreakdown.overall_score || 94) - 14),
-    quality_score_post: scoreBreakdown.overall_score || 96,
-    quality_gain: 14,
-    initial_nulls: 24,
-    final_nulls: 0,
-    treated_outliers: 12,
-    purged_duplicates: 4,
-    transformations: [
-      "Non-parametric KNN median imputation (k=3) resolved 24 unpopulated observation cells",
-      "Robust MAD Z-score outlier detection applied with 99th percentile Winsorization",
-      "Purged 4 exact duplicate records maintaining partition uniqueness",
-      "Normalized all feature casings to standard snake_case and parsed currency tokens"
-    ]
-  };
+  // 3b. Data Hygiene & Cleaning Audit Protocol (ONLY rendered when real audit metrics exist)
+  const hygiene = snapshot.realHygiene;
+  if (hygiene) {
+    checkPageOverflow(30);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`3b. Data Hygiene & Preparation Audit (Quality Lift: +${hygiene.quality_gain}%)`, margin, y);
+    y += 4.5;
 
-  checkPageOverflow(30);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`3b. Data Hygiene & Preparation Audit (Quality Lift: +${hygiene.quality_gain}%)`, margin, y);
-  y += 4.5;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(margin, y, pageWidth - (margin * 2), 20, 1.5, 1.5, "FD");
 
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(margin, y, pageWidth - (margin * 2), 20, 1.5, 1.5, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.2);
+    doc.setTextColor(79, 70, 229);
+    doc.text(`Data Quality Uplift: ${hygiene.quality_score_pre}% -> ${hygiene.quality_score_post}% (+${hygiene.quality_gain}% Gain)`, margin + 4, y + 4.5);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(79, 70, 229);
-  doc.text(`Data Quality Uplift: ${hygiene.quality_score_pre}% -> ${hygiene.quality_score_post}% (+${hygiene.quality_gain}% Gain)`, margin + 4, y + 4.5);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.6);
-  doc.setTextColor(51, 65, 85);
-  doc.text(`* Imputation: ${hygiene.initial_nulls - hygiene.final_nulls} missing cells resolved via non-parametric KNN median imputation`, margin + 4, y + 8.5);
-  doc.text(`* Outliers: ${hygiene.treated_outliers} extreme values constrained via robust MAD Z-score winsorization [p01, p99]`, margin + 4, y + 12.2);
-  doc.text(`* Structural: ${hygiene.purged_duplicates} exact duplicate records eliminated; schema normalized to snake_case`, margin + 4, y + 15.8);
-  y += 24;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    doc.setTextColor(51, 65, 85);
+    doc.text(`* Nulls resolved: ${hygiene.initial_nulls - hygiene.final_nulls} cell(s)`, margin + 4, y + 8.5);
+    doc.text(`* Outliers treated: ${hygiene.treated_outliers} value(s)`, margin + 4, y + 12.2);
+    doc.text(`* Duplicates purged: ${hygiene.purged_duplicates} row(s)`, margin + 4, y + 15.8);
+    y += 24;
+  }
 
   // 4. Strategic Strengths & Vulnerabilities (Pros vs Cons)
   checkPageOverflow(45);
@@ -510,15 +523,15 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
       doc.setFont("helvetica", "bold");
       const isSpike = (anom.type || "").toLowerCase().includes("spike") || (anom.z_score || "").includes("+");
       doc.setTextColor(isSpike ? 225 : 217, isSpike ? 29 : 119, isSpike ? 72 : 6);
-      doc.text(`${anom.type || 'Spike'} (${anom.deviation_pct || '+120%'})`, margin + 70, y + 3.2);
+      doc.text(`${anom.type || 'Outlier'}${anom.deviation_pct ? ` (${anom.deviation_pct})` : ""}`, margin + 70, y + 3.2);
 
       doc.setFont("helvetica", "bold");
       doc.setTextColor(109, 40, 217);
-      doc.text(String(anom.z_score || "±3.5σ"), margin + 110, y + 3.2);
+      doc.text(String(anom.z_score || "N/A"), margin + 110, y + 3.2);
 
       doc.setFont("helvetica", "normal");
       doc.setTextColor(71, 85, 105);
-      doc.text(String(anom.remediation || "Apply Winsorization").substring(0, 42), margin + 130, y + 3.2);
+      doc.text(String(anom.remediation || "Review flagged rows").substring(0, 42), margin + 130, y + 3.2);
 
       y += 7;
     });
@@ -564,13 +577,13 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(91, 33, 182);
-  doc.text(`Committee Agreement: ${multiAgent.consensus_match_level || "Unanimous Multi-Agent Consensus (98%)"}`, margin + 4, y + 5.5);
+  doc.text(`Trace Status: ${snapshot.tracedLabel}`, margin + 4, y + 5.5);
 
   const councilMembers = [
-    { role: "Data Engineering Lead", text: multiAgent.data_engineer_perspective || "Schema stability verified. Pipeline ingestion ready for low-latency streaming." },
-    { role: "Quantitative Statistician", text: multiAgent.statistician_perspective || "Variance is bounded. 95% Bootstrap confidence intervals confirm robust statistical power." },
-    { role: "Principal ML Architect", text: multiAgent.ml_architect_perspective || "Recommend XGBoost / LightGBM ensemble with Stratified 5-Fold Cross Validation." },
-    { role: "Strategic CFO / Business Lead", text: multiAgent.business_analyst_perspective || "High ROI leverage. Strategic actions target $1.8M - $3.6M in efficiency gains." }
+    { role: "Data Engineering Lead", text: multiAgent.data_engineer_perspective || "Not generated for this report." },
+    { role: "Quantitative Statistician", text: multiAgent.statistician_perspective || "Not generated for this report." },
+    { role: "Principal ML Architect", text: multiAgent.ml_architect_perspective || "Not generated for this report." },
+    { role: "Finance / Business Lead", text: multiAgent.business_analyst_perspective || "Not generated for this report." }
   ];
 
   let mcy = y + 10;

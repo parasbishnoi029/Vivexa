@@ -1,9 +1,11 @@
 import {
+  auditDirectionAndSizeClaims,
   auditFreeformTextNumbers,
   buildFactStore,
   collectDataQualityWarnings,
   filterOrMarkUnverifiedSentences,
   formatTracedLabel,
+  type UnverifiedDirectionClaim,
 } from "./factTemplateRenderer";
 
 export type TwoStepTaskType =
@@ -83,6 +85,7 @@ export interface ReconciledFinalResult {
   placeholderModeUsed: "strict_placeholders" | "freeform_audited" | "python_only_fallback";
   numericDriftDetected: number;
   unverifiedTokens?: string[];
+  unverifiedDirectionClaims?: UnverifiedDirectionClaim[];
   filteredSummary?: string;
   dataQualityWarnings: string[];
   datasetHash?: string;
@@ -259,9 +262,14 @@ export function reconcilePythonAndAi(
     };
   }
 
-  // Case C: Freeform AI prose — audit EVERY single numeric token across summary, insights & recommendations
+  // Case C: Freeform AI prose — audit EVERY numeric token AND every direction/size claim
   const aiCombinedText = [step2.summary, ...step2.insights, ...step2.recommendations].join(" ");
   const numberAudit = auditFreeformTextNumbers(
+    aiCombinedText,
+    step1.verifiedFacts,
+    step1.metrics
+  );
+  const directionAudit = auditDirectionAndSizeClaims(
     aiCombinedText,
     step1.verifiedFacts,
     step1.metrics
@@ -271,12 +279,20 @@ export function reconcilePythonAndAi(
   const driftDetails: string[] = [];
   const lowerAi = aiCombinedText.toLowerCase();
 
-  // Record every unverified numeric token directly!
+  // Record every unverified numeric token directly
   if (numberAudit.unverifiedNumbersCount > 0) {
     driftCount += numberAudit.unverifiedNumbersCount;
     driftDetails.push(
       `Unverified number(s) in AI text with no matching Python fact: ${numberAudit.unverifiedTokens.join(", ")}.`
     );
+  }
+
+  // Record every unverified direction, magnitude, or relative comparison claim
+  if (directionAudit.unverifiedClaims.length > 0) {
+    driftCount += directionAudit.unverifiedClaims.length;
+    for (const c of directionAudit.unverifiedClaims) {
+      driftDetails.push(c.reason);
+    }
   }
 
   // Check qualitative contradictions against measured data quality
@@ -423,22 +439,40 @@ export function reconcilePythonAndAi(
     }
   }
 
-  const tracedLabel = formatTracedLabel(
-    numberAudit.tracedNumbersCount,
-    numberAudit.totalNumbersCount
-  );
+  const totalVerifiableClaims =
+    numberAudit.totalNumbersCount + directionAudit.totalClaimsChecked;
+  const totalVerifiedClaims =
+    numberAudit.tracedNumbersCount + directionAudit.verifiedCount;
 
-  // Never compute a fake "100" when freeform AI had unverified numbers or zero traced numbers!
+  const baseTracedLabel =
+    totalVerifiableClaims === 0
+      ? "Unchecked text (0 verifiable Python claims)"
+      : directionAudit.unverifiedClaims.length > 0
+        ? `${formatTracedLabel(numberAudit.tracedNumbersCount, numberAudit.totalNumbersCount)} · ${directionAudit.unverifiedClaims.length} unverified direction/size claim(s)`
+        : formatTracedLabel(numberAudit.tracedNumbersCount, numberAudit.totalNumbersCount);
+
+  // Never compute a fake "100" when text had zero verifiable claims OR any unverified number/direction/size claim!
   const tracedRatio =
-    numberAudit.totalNumbersCount > 0
-      ? numberAudit.tracedNumbersCount / numberAudit.totalNumbersCount
+    totalVerifiableClaims > 0
+      ? totalVerifiedClaims / totalVerifiableClaims
       : 0;
+  const hasUnverifiedClaims =
+    numberAudit.unverifiedNumbersCount > 0 ||
+    directionAudit.unverifiedClaims.length > 0 ||
+    driftCount > 0;
   const accuracyScore = Number(
     Math.max(
       0,
       Math.min(
-        driftCount === 0 && numberAudit.totalNumbersCount > 0 ? 100 : 80,
-        (pythonOk ? tracedRatio * 100 : 0) - Math.max(0, driftCount - numberAudit.unverifiedNumbersCount) * 15
+        !hasUnverifiedClaims && totalVerifiableClaims > 0 ? 100 : 80,
+        (pythonOk && totalVerifiableClaims > 0 ? tracedRatio * 100 : 0) -
+          Math.max(
+            0,
+            driftCount -
+              numberAudit.unverifiedNumbersCount -
+              directionAudit.unverifiedClaims.length
+          ) *
+            15
       )
     ).toFixed(1)
   );
@@ -448,19 +482,25 @@ export function reconcilePythonAndAi(
       ? filterOrMarkUnverifiedSentences(step2.summary, step1.verifiedFacts, "mark", step1.metrics)
       : step2.summary;
 
-  const groundingPassed = driftCount === 0 && numberAudit.unverifiedNumbersCount === 0;
+  const groundingPassed =
+    driftCount === 0 &&
+    numberAudit.unverifiedNumbersCount === 0 &&
+    directionAudit.unverifiedClaims.length === 0 &&
+    totalVerifiableClaims > 0;
   checks.push({
-    check: "Step 2: Every-Number Trace Audit",
+    check: "Step 2: Every-Number & Direction/Size Trace Audit",
     passed: groundingPassed,
     detail:
       driftCount > 0
-        ? `${tracedLabel}. Flagged ${driftCount} issue(s): ${driftDetails.join(" ")}`
-        : `${tracedLabel} in Step 2 (${step2.model}) with zero unverified numbers or contradictions.`,
+        ? `${baseTracedLabel}. Flagged ${driftCount} issue(s): ${driftDetails.join(" ")}`
+        : totalVerifiableClaims === 0
+          ? "No verifiable numeric or direction/size facts found in AI prose; cannot mark as verified."
+          : `${baseTracedLabel} in Step 2 (${step2.model}) with zero unverified claims or contradictions.`,
   });
 
   const finalSummary =
     driftCount > 0
-      ? `${step1.summary}\n\n[Trace Guard: ${tracedLabel}. ${driftCount} unverified/contradicted AI claim(s) were quarantined. Verified Python metrics above are authoritative.]`
+      ? `${step1.summary}\n\n[Trace Guard: ${baseTracedLabel}. ${driftCount} unverified/contradicted AI claim(s) were quarantined. Verified Python metrics above are authoritative.]`
       : numberAudit.totalNumbersCount === 0
         ? `${step1.summary}\n\n${step2.summary}`
         : step2.summary;
@@ -480,11 +520,14 @@ export function reconcilePythonAndAi(
     tracedNumbersCount: numberAudit.tracedNumbersCount,
     totalNumbersCount: numberAudit.totalNumbersCount,
     unverifiedNumbersCount: numberAudit.unverifiedNumbersCount,
-    tracedSummaryLabel: tracedLabel,
+    tracedSummaryLabel: baseTracedLabel,
     placeholderModeUsed: "freeform_audited",
     numericDriftDetected: driftCount,
     ...(numberAudit.unverifiedTokens.length > 0
       ? { unverifiedTokens: numberAudit.unverifiedTokens }
+      : {}),
+    ...(directionAudit.unverifiedClaims.length > 0
+      ? { unverifiedDirectionClaims: directionAudit.unverifiedClaims }
       : {}),
     filteredSummary,
     dataQualityWarnings,

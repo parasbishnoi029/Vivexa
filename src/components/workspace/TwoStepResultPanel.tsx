@@ -89,6 +89,7 @@ export interface TwoStepPipelineData {
     tracedSummaryLabel?: string;
     placeholderModeUsed?: "strict_placeholders" | "freeform_audited" | "python_only_fallback";
     numericDriftDetected: number;
+    unverifiedDirectionClaims?: Array<{ phrase: string; sentence: string; reason: string }>;
     dataQualityWarnings?: string[];
     datasetHash?: string;
     reconciliationChecks: TwoStepReconciliationCheck[];
@@ -390,6 +391,26 @@ export function TwoStepResultPanel({
                       {final_result.dataQualityWarnings.map((w, i) => (
                         <li key={i} className="text-xs text-amber-100/90 leading-relaxed">
                           &middot; {w}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+              {/* Unverified Direction / Size Claims Banner */}
+              {Array.isArray(final_result.unverifiedDirectionClaims) &&
+                final_result.unverifiedDirectionClaims.length > 0 && (
+                  <div className="p-3.5 rounded-lg bg-rose-950/30 border border-rose-800/60 space-y-1.5">
+                    <div className="text-xs font-semibold text-rose-300 flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Unverified Direction / Size Claims Flagged ({final_result.unverifiedDirectionClaims.length})
+                      </span>
+                    </div>
+                    <ul className="space-y-1">
+                      {final_result.unverifiedDirectionClaims.map((c, i) => (
+                        <li key={i} className="text-xs text-rose-100/90 leading-relaxed">
+                          &middot; <span className="font-mono text-rose-300">&ldquo;{c.phrase}&rdquo;</span> &mdash; {c.reason}
                         </li>
                       ))}
                     </ul>

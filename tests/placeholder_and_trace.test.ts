@@ -59,7 +59,77 @@ function run() {
   );
   assert.equal(result.selectionStrategy, "python_only_verified", "Must quarantine AI prose when any number is unverified");
 
-  console.log("[PASS] Placeholder renderer & concrete traced-number guard passed.");
+  // 3. Reject bare direction / magnitude / comparison claims outside placeholders
+  assert.throws(
+    () => renderFactTemplate("Revenue doubled in {period_label}.", { period_label: "Q3" }),
+    /Unverified multiplier/i,
+    "Must reject bare 'doubled' outside placeholder"
+  );
+  assert.throws(
+    () => renderFactTemplate("Customer retention fell in {period_label}.", { period_label: "Q3" }),
+    /Unverified downward direction/i,
+    "Must reject bare 'fell' outside placeholder"
+  );
+  assert.throws(
+    () => renderFactTemplate("Operating costs were higher than revenue.", {}),
+    /Unverified size\/comparison claim/i,
+    "Must reject bare 'higher than' outside placeholder"
+  );
+
+  // 4. Freeform AI prose with unverified direction/size claims must be flagged & quarantined
+  const dirResult = reconcilePythonAndAi(
+    {
+      status: "completed",
+      engine: "Python 3.11",
+      executionMs: 8,
+      summary: "Total revenue was $125,000.",
+      metrics: { totalRows: 12 },
+      verifiedFacts: [{ label: "Total Revenue", value: "$125,000", rawValue: 125000 }],
+    },
+    {
+      status: "completed",
+      model: "probe-llm",
+      executionMs: 40,
+      summary: "Revenue doubled and churn fell sharply, ending higher than target.",
+      insights: [],
+      recommendations: [],
+      caveats: [],
+    }
+  );
+  assert.ok(
+    (dirResult.unverifiedDirectionClaims?.length || 0) >= 3,
+    `Expected >=3 unverified direction/size claims, got ${dirResult.unverifiedDirectionClaims?.length || 0}`
+  );
+  assert.equal(dirResult.selectionStrategy, "python_only_verified");
+  assert.ok(dirResult.accuracyScore < 100, `Expected score < 100 for unverified direction claims, got ${dirResult.accuracyScore}`);
+
+  // 5. Text with ZERO verifiable claims must NEVER display a score of 100
+  const uncheckedResult = reconcilePythonAndAi(
+    {
+      status: "completed",
+      engine: "Python 3.11",
+      executionMs: 5,
+      summary: "Total revenue was $125,000.",
+      metrics: { totalRows: 12 },
+      verifiedFacts: [{ label: "Total Revenue", value: "$125,000", rawValue: 125000 }],
+    },
+    {
+      status: "completed",
+      model: "probe-llm",
+      executionMs: 30,
+      summary: "Leadership alignment remains an ongoing strategic priority across regional offices.",
+      insights: [],
+      recommendations: [],
+      caveats: [],
+    }
+  );
+  assert.equal(uncheckedResult.accuracyScore, 0, "Unchecked prose with 0 verifiable claims must never get score 100");
+  assert.ok(
+    uncheckedResult.tracedSummaryLabel.toLowerCase().includes("unchecked"),
+    `Expected unchecked label, got '${uncheckedResult.tracedSummaryLabel}'`
+  );
+
+  console.log("[PASS] Placeholder renderer, direction/size guard, and concrete traced-number checks passed.");
 }
 
 run();

@@ -3,6 +3,7 @@ import type { VerifiedFact } from "./driftReconciliation";
 
 export type FactTemplateErrorCode =
   | "UNVERIFIED_NUMBER"
+  | "UNVERIFIED_DIRECTION_CLAIM"
   | "UNKNOWN_FACT"
   | "MALFORMED_PLACEHOLDER";
 
@@ -194,9 +195,32 @@ export function buildFactStore(
   return { datasetHash, entries, values };
 }
 
+export interface UnverifiedDirectionClaim {
+  phrase: string;
+  sentence: string;
+  reason: string;
+}
+
+const DIRECTION_SIZE_RULES: Array<{
+  pattern: RegExp;
+  kind: "up" | "down" | "flat" | "double" | "triple" | "half" | "comparison";
+  label: string;
+}> = [
+  { pattern: /\b(doubled|twofold|two times|double(?!-check\b|-checked\b|-checking\b)|twice as\s+(?:high|large|big|much|low|small))\b/i, kind: "double", label: "multiplier (~2x)" },
+  { pattern: /\b(tripled|threefold|three times|quadrupled|fourfold|tenfold)\b/i, kind: "triple", label: "multiplier (>=3x)" },
+  { pattern: /\b(halved|cut in half|half as\s+(?:high|large|big|much))\b/i, kind: "half", label: "multiplier (~0.5x)" },
+  { pattern: /\b(rose|risen|rising|jumped|jumping|surged|surging|spiked|soared|increased|increasing|grew|growing|expanded|skyrocketed)\b/i, kind: "up", label: "upward direction" },
+  { pattern: /\b(fell|fallen|falling|dropped|dropping|declined|declining|decreased|decreasing|shrank|shrinking|contracted|plummeted|tumbled|collapsed|crashed)\b/i, kind: "down", label: "downward direction" },
+  { pattern: /\b(remained flat|stayed flat|unchanged|held steady)\b/i, kind: "flat", label: "flat direction" },
+  { pattern: /\b(higher than|lower than|greater than|less than|more than|fewer than|larger than|smaller than|bigger than|exceeds|exceeded|outperformed|underperformed|above average|below average|largest|smallest|highest|lowest)\b/i, kind: "comparison", label: "size/comparison claim" },
+  { pattern: /\b(ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+percent\b/i, kind: "comparison", label: "written-out percentage claim" },
+];
+
 /**
  * Strictly renders an AI-authored template containing `{fact_id}` placeholders.
  * - Rejects ANY digit (`\d`) written outside `{word}` placeholders.
+ * - Rejects ANY bare direction, magnitude, or comparison claim outside `{word}` placeholders
+ *   (AI must emit Python-computed placeholders such as `{projected_direction}` instead).
  * - Rejects malformed braces (e.g. `{bad-id}` or unmatched `{` / `}`).
  * - Rejects any unknown placeholder ID not owned by `facts`.
  */
@@ -221,12 +245,127 @@ export function renderFactTemplate(template: string, facts: Record<string, strin
     );
   }
 
+  for (const rule of DIRECTION_SIZE_RULES) {
+    const match = withoutValidPlaceholders.match(rule.pattern);
+    if (match) {
+      throw new FactTemplateError(
+        "UNVERIFIED_DIRECTION_CLAIM",
+        `Unverified ${rule.label} in AI text: "${match[0]}"`,
+        `Use a Python-computed placeholder (e.g. {projected_direction} or {change_direction}) instead of typing "${match[0]}".`
+      );
+    }
+  }
+
   return input.replace(/\{(\w+)\}/g, (_, id: string) => {
     if (!Object.hasOwn(facts, id)) {
       throw new FactTemplateError("UNKNOWN_FACT", `Unknown fact: ${id}`);
     }
     return facts[id];
   });
+}
+
+/**
+ * Checks freeform AI prose for direction, magnitude, or relative comparison words
+ * ("doubled", "fell", "higher than", etc.) that are NOT backed by a Python-computed fact.
+ */
+export function auditDirectionAndSizeClaims(
+  text: string,
+  verifiedFacts: VerifiedFact[],
+  metrics?: Record<string, any>
+): {
+  totalClaimsChecked: number;
+  verifiedCount: number;
+  unverifiedClaims: UnverifiedDirectionClaim[];
+} {
+  const raw = String(text || "").trim();
+  if (!raw) return { totalClaimsChecked: 0, verifiedCount: 0, unverifiedClaims: [] };
+
+  // Collect Python-computed delta percentages & directions
+  const pythonDeltas: number[] = [];
+  const pythonDirs = new Set<"rose" | "fell" | "remained flat">();
+  const hasComparisonFact = verifiedFacts.some((f) =>
+    /(largest|smallest|highest|lowest|rank|top |bottom |compare|vs\.?|difference|ratio|multiple|spread)/i.test(
+      `${f.label} ${f.formula || ""}`
+    )
+  );
+
+  for (const f of verifiedFacts) {
+    if (f.direction) pythonDirs.add(f.direction);
+    if (typeof f.rawValue === "number" && Number.isFinite(f.rawValue)) {
+      if (/(delta|change|growth|pct|percent)/i.test(f.label)) {
+        pythonDeltas.push(f.rawValue);
+      }
+    }
+  }
+
+  if (metrics && typeof metrics === "object") {
+    for (const k of ["projectedDeltaPct", "delta_pct", "revenue_delta_pct", "growth_pct"]) {
+      const v = metrics[k];
+      if (typeof v === "number" && Number.isFinite(v)) {
+        pythonDeltas.push(v);
+        pythonDirs.add(computeDirection(v));
+      }
+    }
+  }
+
+  const sentences = raw.match(/[^.!?]+(?:[.!?]+|$)/g) || [raw];
+  const unverifiedClaims: UnverifiedDirectionClaim[] = [];
+  let totalClaimsChecked = 0;
+  let verifiedCount = 0;
+
+  for (const sentence of sentences) {
+    const trimmed = sentence.trim();
+    if (!trimmed) continue;
+
+    for (const rule of DIRECTION_SIZE_RULES) {
+      const match = trimmed.match(rule.pattern);
+      if (!match) continue;
+      totalClaimsChecked++;
+      const phrase = match[0];
+
+      let isVerified = false;
+      let reason = "";
+
+      if (rule.kind === "up") {
+        isVerified = pythonDirs.has("rose");
+        reason = pythonDirs.has("fell")
+          ? `AI claimed "${phrase}" (upward) while Python computed a downward change.`
+          : pythonDirs.has("remained flat")
+            ? `AI claimed "${phrase}" (upward) while Python computed no change (flat).`
+            : `AI claimed "${phrase}" with no Python-computed direction fact.`;
+      } else if (rule.kind === "down") {
+        isVerified = pythonDirs.has("fell");
+        reason = pythonDirs.has("rose")
+          ? `AI claimed "${phrase}" (downward) while Python computed an upward change.`
+          : pythonDirs.has("remained flat")
+            ? `AI claimed "${phrase}" (downward) while Python computed no change (flat).`
+            : `AI claimed "${phrase}" with no Python-computed direction fact.`;
+      } else if (rule.kind === "flat") {
+        isVerified = pythonDirs.has("remained flat");
+        reason = `AI claimed "${phrase}" with no Python-computed flat direction fact.`;
+      } else if (rule.kind === "double") {
+        isVerified = pythonDeltas.some((d) => d >= 90 && d <= 110);
+        reason = `AI claimed "${phrase}" (~2x) with no Python delta fact near +100%.`;
+      } else if (rule.kind === "triple") {
+        isVerified = pythonDeltas.some((d) => d >= 185);
+        reason = `AI claimed "${phrase}" (>=3x) with no Python delta fact confirming a 3x+ change.`;
+      } else if (rule.kind === "half") {
+        isVerified = pythonDeltas.some((d) => d <= -45 && d >= -55);
+        reason = `AI claimed "${phrase}" (~0.5x) with no Python delta fact near -50%.`;
+      } else if (rule.kind === "comparison") {
+        isVerified = hasComparisonFact;
+        reason = `AI made a relative comparison ("${phrase}") with no matching Python ranking or comparison fact.`;
+      }
+
+      if (isVerified) {
+        verifiedCount++;
+      } else {
+        unverifiedClaims.push({ phrase, sentence: trimmed, reason });
+      }
+    }
+  }
+
+  return { totalClaimsChecked, verifiedCount, unverifiedClaims };
 }
 
 /**

@@ -1,5 +1,6 @@
 import pptxgen from "pptxgenjs";
 import type { SignedAuditCertificateInfo } from "@/lib/auditCertificateClient";
+import { buildCanonicalExportSnapshot } from "@/lib/exportFactMatcher";
 
 export interface PptExportOptions {
   theme?: "dark" | "indigo" | "light" | "emerald" | "crimson" | "cyberpunk";
@@ -156,17 +157,19 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
   const datasetName = parsedContent.dataset_name || report.dataset_name || "Enterprise Data Lakehouse";
   const domain = parsedContent.domain || report.domain || "Enterprise Strategy & Analytics";
   const archetype = parsedContent.archetype || report.format || "C-Suite Strategic Briefing";
-  const accuracyRating = parsedContent.accuracy_rating || "Python-Verified 2-Step Analysis";
-  const summary = parsedContent.executive_summary || "High-precision automated dataset synthesis, statistical audit, and predictive risk governance report.";
+  const exportSnapshotTop = buildCanonicalExportSnapshot(report);
+  const accuracyRating = exportSnapshotTop.tracedLabel;
+  const summary = parsedContent.executive_summary || "No executive summary recorded for this report.";
   const findings = parsedContent.key_findings || [];
-  const metrics = parsedContent.c_suite_metrics || [
-    { label: "Data Quality Index (DQI)", value: "96.4%", status: "Optimal", benchmark: "Enterprise >90%" },
-    { label: "Statistical Confidence", value: "99.99%", status: "Verified", benchmark: "95% Bootstrap CI" },
-    { label: "ML Production Readiness", value: "94.2%", status: "High Leverage", benchmark: "Target >85%" },
-    { label: "Anomaly Outlier Rate", value: "0.12%", status: "Low Risk", benchmark: "Tolerance <1.0%" },
-    { label: "Data Efficiency Gain", value: "+8.4%", status: "Optimized", benchmark: "Resource Leverage" },
-    { label: "Governance Controls", value: "Checked", status: "Self-Verified", benchmark: "Automated Policy Checks" }
-  ];
+  const metrics =
+    Array.isArray(parsedContent.c_suite_metrics) && parsedContent.c_suite_metrics.length > 0
+      ? parsedContent.c_suite_metrics
+      : exportSnapshotTop.facts.slice(0, 6).map((f) => ({
+          label: f.label,
+          value: f.value,
+          status: "Verified",
+          benchmark: f.formula || "Python 3.11 Fact Store",
+        }));
 
   const actions = parsedContent.strategic_actions || [];
   const pros = parsedContent.pros || [];
@@ -623,56 +626,68 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     slide4.background = { fill: theme.bg };
     addSlideHeader(slide4, "Statistical Rigor & 95% Bootstrap Confidence Intervals", "STATISTICS");
 
-    // Extract dynamic confidence matrix from report if available
-    const dynamicCI = parsedContent.confidence_interval_matrix || [];
-    let ciLabels = ["DQI Metric", "Model Accuracy", "Precision", "Recall", "ROC-AUC"];
-    let pointValues = [98.4, 97.2, 96.5, 96.8, 98.9];
-    let lowerValues = [96.8, 95.1, 94.2, 94.6, 97.5];
-    let upperValues = [99.5, 98.7, 98.2, 98.4, 99.8];
+    // Extract ONLY real saved confidence intervals — never invent placeholder chart bars
+    const exportSnapshot = buildCanonicalExportSnapshot(report);
+    const dynamicCI = exportSnapshot.realConfidenceMatrix;
 
-    if (dynamicCI.length >= 3) {
-      ciLabels = dynamicCI.slice(0, 5).map((d: any) => String(d.metric || "Metric").substring(0, 18));
-      pointValues = dynamicCI.slice(0, 5).map((d: any) => typeof d.sample_mean === "number" ? Math.min(100, Math.max(0, d.sample_mean)) : 95.0);
-      lowerValues = dynamicCI.slice(0, 5).map((d: any) => typeof d.ci_lower === "number" ? Math.min(100, Math.max(0, d.ci_lower)) : 92.0);
-      upperValues = dynamicCI.slice(0, 5).map((d: any) => typeof d.ci_upper === "number" ? Math.min(100, Math.max(0, d.ci_upper)) : 98.0);
+    if (dynamicCI.length >= 1) {
+      const ciSlice = dynamicCI.slice(0, 5);
+      const ciLabels = ciSlice.map((d: any) => String(d.metric || "Metric").substring(0, 18));
+      const pointValues = ciSlice.map((d: any) => d.sample_mean);
+      const lowerValues = ciSlice.map((d: any) => d.ci_lower);
+      const upperValues = ciSlice.map((d: any) => d.ci_upper);
+
+      const bootstrapChartData = [
+        { name: "Point Estimate", labels: ciLabels, values: pointValues },
+        { name: "95% Lower CI", labels: ciLabels, values: lowerValues },
+        { name: "95% Upper CI", labels: ciLabels, values: upperValues },
+      ];
+
+      const minScaleVal = Math.floor(Math.min(...lowerValues) / 10) * 10 - 10;
+
+      slide4.addChart(pptx.ChartType.bar, bootstrapChartData, {
+        x: 0.6,
+        y: 0.9,
+        w: 5.4,
+        h: 4.1,
+        barDir: "col",
+        barGrouping: "clustered",
+        showLegend: true,
+        legendPos: "b",
+        chartColors: [theme.primary, theme.secondary, theme.accent],
+        valAxisMinVal: Math.max(0, minScaleVal),
+        title: "Point Estimate vs. 95% Interval Bounds",
+        titleFontSize: 11,
+        titleColor: theme.textBright,
+      });
+    } else {
+      slide4.addShape(pptx.ShapeType.roundRect, {
+        x: 0.6,
+        y: 0.9,
+        w: 5.4,
+        h: 4.1,
+        rectRadius: 0.15,
+        fill: { color: theme.cardBg },
+        line: { color: theme.cardBorder, width: 1 },
+      });
+      const fallbackLines =
+        exportSnapshot.facts.length > 0
+          ? exportSnapshot.facts.slice(0, 8).map((f) => `• ${f.label}: ${f.value}`).join("\n")
+          : "No confidence intervals were computed for this report.";
+      slide4.addText(
+        `VERIFIED SAVED FACTS (${exportSnapshot.tracedLabel})\n\n${fallbackLines}`,
+        {
+          x: 0.85,
+          y: 1.15,
+          w: 4.9,
+          h: 3.6,
+          fontSize: 10,
+          fontFace: "Arial",
+          color: theme.text,
+          valign: "top",
+        }
+      );
     }
-
-    const bootstrapChartData = [
-      {
-        name: "Point Estimate (%)",
-        labels: ciLabels,
-        values: pointValues
-      },
-      {
-        name: "95% Lower CI (%)",
-        labels: ciLabels,
-        values: lowerValues
-      },
-      {
-        name: "95% Upper CI (%)",
-        labels: ciLabels,
-        values: upperValues
-      }
-    ];
-
-    const minScaleVal = Math.max(0, Math.floor(Math.min(...lowerValues) / 10) * 10 - 10);
-
-    slide4.addChart(pptx.ChartType.bar, bootstrapChartData, {
-      x: 0.6,
-      y: 0.9,
-      w: 5.4,
-      h: 4.1,
-      barDir: "col",
-      barGrouping: "clustered",
-      showLegend: true,
-      legendPos: "b",
-      chartColors: [theme.primary, theme.secondary, theme.accent],
-      valAxisMinVal: minScaleVal,
-      valAxisMaxVal: 100,
-      title: "Point Estimate vs. 95% Bootstrap Interval Bounds",
-      titleFontSize: 11,
-      titleColor: theme.textBright
-    });
 
     // Side statistical analysis panel
     slide4.addShape(pptx.ShapeType.roundRect, {

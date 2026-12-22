@@ -102,10 +102,11 @@ export class TwoStepOrchestratorService {
     const systemInstruction = `You are Step 2 of Vivexa's Zero-Hallucination Analytics Pipeline.
 CRITICAL PLACEHOLDER RULE:
 1. NEVER type ANY digit (0-9) anywhere in summary, insights, recommendations, or caveats.
-2. Whenever you mention a number, percentage, currency, date, label, or trend direction, insert a placeholder matching an EXACT key from the Allowed Placeholders map, e.g. {total_rows}, {projected_direction}, {projected_delta_pct}.
-3. Even words like "top 3", "Q3", or "2-week" are FORBIDDEN as raw digits — write "top", "the latest quarter", or use a provided placeholder.
-4. Any output containing a digit outside {fact_id} or an unknown {fact_id} is automatically rejected.
-5. Disclose real caveats (missing values, duplicates, small sample size, correlation != causation).`;
+2. NEVER type bare direction, magnitude, or comparison words (such as "doubled", "tripled", "halved", "rose", "fell", "dropped", "jumped", "increased", "decreased", "higher than", "lower than", "greater than", "less than", "largest", "smallest", "flat") outside placeholders.
+3. Whenever you mention a number, percentage, currency, date, label, or trend direction, insert a placeholder matching an EXACT key from the Allowed Placeholders map, e.g. {total_rows}, {projected_direction}, {projected_delta_pct}.
+4. Even words like "top 3", "Q3", or "2-week" are FORBIDDEN as raw digits — write "top", "the latest quarter", or use a provided placeholder.
+5. Any output containing a raw digit, an unverified direction/size word, or an unknown {fact_id} is automatically rejected.
+6. Disclose real caveats (missing values, duplicates, small sample size, correlation != causation).`;
 
     const buildPrompt = (retryError?: string) => `TASK TYPE: ${params.taskType}
 DOMAIN / CONTEXT: ${params.domainContext || "Monthly Finance Review & Verified Analytics"}
