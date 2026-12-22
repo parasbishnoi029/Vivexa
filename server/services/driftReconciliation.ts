@@ -1,3 +1,11 @@
+import {
+  auditFreeformTextNumbers,
+  buildFactStore,
+  collectDataQualityWarnings,
+  filterOrMarkUnverifiedSentences,
+  formatTracedLabel,
+} from "./factTemplateRenderer";
+
 export type TwoStepTaskType =
   | "ai_analyst"
   | "ai_chat"
@@ -7,15 +15,19 @@ export type TwoStepTaskType =
   | "dataset_summary";
 
 export interface VerifiedFact {
+  id?: string;
   label: string;
   value: string;
   rawValue?: number;
+  unit?: string;
+  direction?: "rose" | "fell" | "remained flat";
   column?: string;
   formula?: string;
   pythonCode?: string;
   sqlQuery?: string;
   pValue?: number;
   sampleSize?: number;
+  datasetHash?: string;
 }
 
 export interface Step1PythonOutput {
@@ -25,6 +37,8 @@ export interface Step1PythonOutput {
   summary: string;
   metrics: Record<string, any>;
   verifiedFacts: VerifiedFact[];
+  datasetHash?: string;
+  dataQualityWarnings?: string[];
   error?: string;
 }
 
@@ -45,6 +59,9 @@ export interface Step2AiOutput {
   recommendations: string[];
   caveats: string[];
   structuredClaims?: StructuredClaim[];
+  placeholderMode?: "strict_placeholders" | "freeform_audited" | "python_only_fallback";
+  templateValidationError?: string;
+  templateRetried?: boolean;
   error?: string;
 }
 
@@ -57,21 +74,39 @@ export interface ReconciliationCheck {
 export interface ReconciledFinalResult {
   summary: string;
   selectionStrategy: "python_grounded_ai_reconciled" | "python_only_verified";
+  /** Legacy numeric field kept for API backwards compatibility — do not display as a fake "100%" claim. */
   accuracyScore: number;
+  tracedNumbersCount: number;
+  totalNumbersCount: number;
+  unverifiedNumbersCount: number;
+  tracedSummaryLabel: string;
+  placeholderModeUsed: "strict_placeholders" | "freeform_audited" | "python_only_fallback";
   numericDriftDetected: number;
-  rejectedClaims?: Array<{ metricId: string; claimedValue: number; verifiedValue: number; reason: string }>;
+  unverifiedTokens?: string[];
+  filteredSummary?: string;
+  dataQualityWarnings: string[];
+  datasetHash?: string;
+  rejectedClaims?: Array<{
+    metricId: string;
+    claimedValue: number;
+    verifiedValue: number;
+    reason: string;
+  }>;
   reconciliationChecks: ReconciliationCheck[];
   verifiedMetrics: Array<{
+    id?: string;
     label: string;
     value: string;
     source: "Python 3.11";
     rawValue?: number;
+    unit?: string;
     column?: string;
     formula?: string;
     pythonCode?: string;
     sqlQuery?: string;
     pValue?: number;
     sampleSize?: number;
+    datasetHash?: string;
   }>;
   insights: string[];
   recommendations: string[];
@@ -80,27 +115,49 @@ export interface ReconciledFinalResult {
 
 /**
  * Reconciles Step 1 Python deterministic ledger with Step 2 AI synthesis.
- * Validates both structured numeric claims (`structuredClaims`) and prose assertions
- * against Step 1 ground truth. When numeric drift is detected, contradicted prose is
- * quarantined behind the verified Python summary and discrepancies are recorded.
+ * - If Step 2 passed strict `{placeholder}` rendering (zero digits typed by the AI),
+ *   every rendered number is 100% traced by construction to the Fact Store.
+ * - Otherwise, EVERY single numeric token across summary, insights, and recommendations
+ *   is checked against Step 1 facts. Unverified numbers are NEVER passed silently:
+ *   contradicted prose is quarantined behind the verified Python summary, and the result
+ *   reports concrete traced counts (e.g. "1 of 4 numbers traced"), never a fake 100 score.
  */
 export function reconcilePythonAndAi(
   step1: Step1PythonOutput,
-  step2: Step2AiOutput
+  step2: Step2AiOutput,
+  taskType?: TwoStepTaskType
 ): ReconciledFinalResult {
+  const factStore = buildFactStore(step1.verifiedFacts, step1.metrics);
+  const datasetHash = step1.datasetHash || factStore.datasetHash;
+  const dataQualityWarnings = Array.from(
+    new Set([
+      ...(step1.dataQualityWarnings || []),
+      ...collectDataQualityWarnings(step1.metrics, taskType),
+    ])
+  );
+
   const checks: ReconciliationCheck[] = [];
-  const rejectedClaims: Array<{ metricId: string; claimedValue: number; verifiedValue: number; reason: string }> = [];
-  const verifiedMetrics = step1.verifiedFacts.slice(0, 10).map((f) => ({
+  const rejectedClaims: Array<{
+    metricId: string;
+    claimedValue: number;
+    verifiedValue: number;
+    reason: string;
+  }> = [];
+
+  const verifiedMetrics = factStore.entries.slice(0, 10).map((f) => ({
+    id: f.id,
     label: f.label,
     value: f.value,
     source: "Python 3.11" as const,
     rawValue: f.rawValue,
+    unit: f.unit,
     column: f.column,
     formula: f.formula,
     pythonCode: f.pythonCode,
     sqlQuery: f.sqlQuery,
     pValue: f.pValue,
     sampleSize: f.sampleSize,
+    datasetHash: f.datasetHash,
   }));
 
   const pythonOk = step1.status === "completed" && step1.verifiedFacts.length > 0;
@@ -108,104 +165,177 @@ export function reconcilePythonAndAi(
     check: "Step 1: Python Deterministic Computation",
     passed: pythonOk,
     detail: pythonOk
-      ? `${step1.engine} verified ${step1.verifiedFacts.length} ground-truth metrics in ${step1.executionMs}ms.`
+      ? `${step1.engine} verified ${step1.verifiedFacts.length} facts in ${step1.executionMs}ms (hash ${datasetHash}).`
       : step1.error || "Python calculation did not produce verified metrics.",
   });
 
-  checks.push({
-    check: "Quantitative Metric Locking & Lineage",
-    passed: pythonOk,
-    detail: pythonOk
-      ? "All KPIs, intervals, exact Student-t/F p-values, and error metrics are locked strictly to Python IEEE-754 output with full formula/code lineage."
-      : "No quantitative lock available.",
-  });
-
+  // Case A: Step 2 unavailable or fell back to Python-only after placeholder failure
   if (step2.status !== "completed" || !step2.summary.trim()) {
+    const factCount = step1.verifiedFacts.length;
+    const tracedLabel =
+      factCount > 0
+        ? `${factCount} of ${factCount} facts from Python (no AI text)`
+        : "0 facts computed";
+
     checks.push({
       check: "Step 2: AI Contextual Synthesis",
       passed: false,
-      detail: step2.error || "AI synthesis unavailable; using exact Step 1 Python deterministic summary.",
+      detail:
+        step2.templateValidationError ||
+        step2.error ||
+        "AI synthesis unavailable; showing verified Python output only.",
     });
     checks.push({
-      check: "Final Most-Accurate Selection",
+      check: "Trace Summary",
       passed: pythonOk,
-      detail: "Selected Python-only deterministic summary (100% deterministic math, zero generative drift).",
+      detail: tracedLabel,
     });
 
     return {
       summary: step1.summary,
       selectionStrategy: "python_only_verified",
-      accuracyScore: pythonOk ? 100.0 : 0.0,
+      accuracyScore: pythonOk ? 100 : 0,
+      tracedNumbersCount: factCount,
+      totalNumbersCount: factCount,
+      unverifiedNumbersCount: 0,
+      tracedSummaryLabel: tracedLabel,
+      placeholderModeUsed: "python_only_fallback",
       numericDriftDetected: 0,
+      dataQualityWarnings,
+      datasetHash,
       reconciliationChecks: checks,
       verifiedMetrics,
       insights: step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`),
       recommendations: [
-        "Set a free open-source LLM key (GROQ_API_KEY, OPENROUTER_API_KEY, or HF_API_KEY), run local Ollama (OLLAMA_HOST), or configure ENTERPRISE_LLM_BASE_URL to enable Step 2 contextual synthesis.",
+        "Set a free open-source LLM key (GROQ_API_KEY, OPENROUTER_API_KEY, or HF_API_KEY), run local Ollama (OLLAMA_HOST), or configure ENTERPRISE_LLM_BASE_URL to enable placeholder-locked narrative synthesis.",
       ],
       caveats: [
-        "Displayed result is derived 100% from Step 1 Python computations because Step 2 LLM synthesis was skipped or unavailable.",
+        step2.templateValidationError
+          ? `AI draft failed strict placeholder verification (${step2.templateValidationError}); showing Python-only summary.`
+          : "Displayed result is derived directly from Step 1 Python computations because Step 2 synthesis was skipped or unavailable.",
       ],
     };
   }
 
-  const pythonNumbers: number[] = step1.verifiedFacts
-    .map((f) => f.rawValue)
-    .filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+  // Case B: Step 2 passed strict placeholder rendering — AI typed zero digits!
+  if (step2.placeholderMode === "strict_placeholders") {
+    const numberAudit = auditFreeformTextNumbers(
+      [step2.summary, ...step2.insights, ...step2.recommendations].join(" "),
+      step1.verifiedFacts,
+      step1.metrics
+    );
+    const tracedCount = numberAudit.totalNumbersCount;
+    const tracedLabel =
+      tracedCount > 0
+        ? `${tracedCount} of ${tracedCount} numbers traced (placeholders)`
+        : "0 numeric claims (placeholder template verified)";
 
-  const aiCombinedText = [step2.summary, ...step2.insights].join(" ");
-  const aiNumberMatches = aiCombinedText.match(/-?\d[\d,]*(?:\.\d+)?/g) || [];
-  const parsedAiNumbers = aiNumberMatches
-    .map((m) => Number(m.replace(/,/g, "")))
-    .filter((n) => Number.isFinite(n));
+    checks.push({
+      check: "Step 2: Placeholder-Locked AI Synthesis",
+      passed: true,
+      detail: `AI wrote only {fact_id} placeholders with zero raw digits${step2.templateRetried ? " (passed on retry)" : ""}. ${tracedLabel}.`,
+    });
 
-  let matchedFactCount = 0;
-  for (const pyVal of pythonNumbers) {
-    const tolerance = Math.max(0.05, Math.abs(pyVal) * 0.015);
-    if (parsedAiNumbers.some((aiVal) => Math.abs(aiVal - pyVal) <= tolerance)) {
-      matchedFactCount++;
-    }
+    return {
+      summary: step2.summary,
+      selectionStrategy: "python_grounded_ai_reconciled",
+      accuracyScore: 100,
+      tracedNumbersCount: tracedCount,
+      totalNumbersCount: tracedCount,
+      unverifiedNumbersCount: 0,
+      tracedSummaryLabel: tracedLabel,
+      placeholderModeUsed: "strict_placeholders",
+      numericDriftDetected: 0,
+      dataQualityWarnings,
+      datasetHash,
+      reconciliationChecks: checks,
+      verifiedMetrics,
+      insights:
+        step2.insights.length > 0
+          ? step2.insights
+          : step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`),
+      recommendations: step2.recommendations,
+      caveats: step2.caveats,
+    };
   }
+
+  // Case C: Freeform AI prose — audit EVERY single numeric token across summary, insights & recommendations
+  const aiCombinedText = [step2.summary, ...step2.insights, ...step2.recommendations].join(" ");
+  const numberAudit = auditFreeformTextNumbers(
+    aiCombinedText,
+    step1.verifiedFacts,
+    step1.metrics
+  );
 
   let driftCount = 0;
   const driftDetails: string[] = [];
   const lowerAi = aiCombinedText.toLowerCase();
 
-  const completeness = typeof step1.metrics?.completenessPct === "number" ? step1.metrics.completenessPct : null;
+  // Record every unverified numeric token directly!
+  if (numberAudit.unverifiedNumbersCount > 0) {
+    driftCount += numberAudit.unverifiedNumbersCount;
+    driftDetails.push(
+      `Unverified number(s) in AI text with no matching Python fact: ${numberAudit.unverifiedTokens.join(", ")}.`
+    );
+  }
+
+  // Check qualitative contradictions against measured data quality
+  const completeness =
+    typeof step1.metrics?.completenessPct === "number" ? step1.metrics.completenessPct : null;
   if (
     completeness !== null &&
     completeness < 99.5 &&
     /\b(100(\.0+)?%\s*complete|no missing values|zero missing values)\b/i.test(lowerAi)
   ) {
     driftCount++;
-    driftDetails.push(`AI claimed complete/zero missing data while Python measured ${completeness}% completeness.`);
+    driftDetails.push(
+      `AI claimed complete/zero missing data while Python measured ${completeness}% completeness.`
+    );
   }
 
-  const dupRows = typeof step1.metrics?.duplicateRows === "number" ? step1.metrics.duplicateRows : null;
-  if (dupRows !== null && dupRows > 0 && /\b(no duplicate|zero duplicate|0 duplicate)\b/i.test(lowerAi)) {
+  const dupRows =
+    typeof step1.metrics?.duplicateRows === "number" ? step1.metrics.duplicateRows : null;
+  if (
+    dupRows !== null &&
+    dupRows > 0 &&
+    /\b(no duplicate|zero duplicate|0 duplicate)\b/i.test(lowerAi)
+  ) {
     driftCount++;
     driftDetails.push(`AI claimed zero duplicates while Python counted ${dupRows} duplicate rows.`);
   }
 
-  const avgOutlier = typeof step1.metrics?.avgOutlierPct === "number" ? step1.metrics.avgOutlierPct : null;
-  if (avgOutlier !== null && avgOutlier > 0.5 && /\b(no outliers|zero outliers|0 outliers)\b/i.test(lowerAi)) {
+  const avgOutlier =
+    typeof step1.metrics?.avgOutlierPct === "number" ? step1.metrics.avgOutlierPct : null;
+  if (
+    avgOutlier !== null &&
+    avgOutlier > 0.5 &&
+    /\b(no outliers|zero outliers|0 outliers)\b/i.test(lowerAi)
+  ) {
     driftCount++;
-    driftDetails.push(`AI claimed zero outliers while Python measured ${avgOutlier}% mean Tukey outlier rate.`);
+    driftDetails.push(
+      `AI claimed zero outliers while Python measured ${avgOutlier}% mean Tukey outlier rate.`
+    );
   }
 
   const totalRowsPy = typeof step1.metrics?.totalRows === "number" ? step1.metrics.totalRows : null;
   if (totalRowsPy !== null && totalRowsPy > 0) {
-    const rowClaimMatch = aiCombinedText.match(/\b(\d[\d,]*)\s+(?:total\s+|observed\s+)?(?:rows|records|observations)\b/i);
+    const rowClaimMatch = aiCombinedText.match(
+      /\b(\d[\d,]*)\s+(?:total\s+|observed\s+)?(?:rows|records|observations)\b/i
+    );
     if (rowClaimMatch) {
       const claimed = Number(rowClaimMatch[1].replace(/,/g, ""));
       if (Number.isFinite(claimed) && Math.abs(claimed - totalRowsPy) > Math.max(2, totalRowsPy * 0.01)) {
         driftCount++;
-        driftDetails.push(`AI cited ${claimed.toLocaleString()} rows vs Python ground truth ${totalRowsPy.toLocaleString()}.`);
+        driftDetails.push(
+          `AI cited ${claimed.toLocaleString()} rows vs Python ground truth ${totalRowsPy.toLocaleString()}.`
+        );
       }
     }
   }
 
-  const pyCorrs: Array<{ r?: number; correlation?: number }> = Array.isArray(step1.metrics?.topCorrelations)
+  const pyCorrs: Array<{ r?: number; correlation?: number }> = Array.isArray(
+    step1.metrics?.topCorrelations
+  )
     ? step1.metrics.topCorrelations
     : Array.isArray(step1.metrics?.correlations)
       ? step1.metrics.correlations
@@ -216,12 +346,15 @@ export function reconcilePythonAndAi(
       const claimedR = parseFloat(m[1]);
       if (Number.isFinite(claimedR)) {
         const matchesPython = pyCorrs.some((c) => {
-          const rVal = typeof c.r === "number" ? c.r : typeof c.correlation === "number" ? c.correlation : NaN;
+          const rVal =
+            typeof c.r === "number" ? c.r : typeof c.correlation === "number" ? c.correlation : NaN;
           return Number.isFinite(rVal) && Math.abs(rVal - claimedR) <= 0.03;
         });
         if (!matchesPython) {
           driftCount++;
-          driftDetails.push(`AI cited unverified correlation r = ${m[1]} not matching Python calculations.`);
+          driftDetails.push(
+            `AI cited unverified correlation r = ${m[1]} not matching Python calculations.`
+          );
         }
       }
     }
@@ -234,41 +367,6 @@ export function reconcilePythonAndAi(
   ) {
     driftCount++;
     driftDetails.push(`AI claimed zero error while Python measured ${step1.metrics.mape}% holdout MAPE.`);
-  }
-
-  if (typeof step1.metrics?.f_statistic === "number" && Number.isFinite(step1.metrics.f_statistic)) {
-    const fMatch = aiCombinedText.match(/\bF(?:\s*\([^)]+\))?\s*(?:=|is|of|statistic[:\s]+)\s*(-?\d[\d,]*(?:\.\d+)?)/i);
-    if (fMatch) {
-      const claimedF = Number(fMatch[1].replace(/,/g, ""));
-      const tol = Math.max(0.05, Math.abs(step1.metrics.f_statistic) * 0.015);
-      if (Number.isFinite(claimedF) && Math.abs(claimedF - step1.metrics.f_statistic) > tol) {
-        driftCount++;
-        driftDetails.push(`AI cited F=${claimedF} vs verified ${step1.metrics.f_statistic}.`);
-      }
-    }
-  }
-
-  if (typeof step1.metrics?.slope === "number" && Number.isFinite(step1.metrics.slope)) {
-    const slopeMatch = aiCombinedText.match(/\bslope\s*(?:=|is|of|as)\s*(-?\d[\d,]*(?:\.\d+)?)/i);
-    if (slopeMatch) {
-      const claimedSlope = Number(slopeMatch[1].replace(/,/g, ""));
-      const tol = Math.max(0.05, Math.abs(step1.metrics.slope) * 0.015);
-      if (Number.isFinite(claimedSlope) && Math.abs(claimedSlope - step1.metrics.slope) > tol) {
-        driftCount++;
-        driftDetails.push(`AI cited slope=${claimedSlope} vs verified ${step1.metrics.slope}.`);
-      }
-    }
-  }
-
-  if (typeof step1.metrics?.gross_margin_pct === "number" && Number.isFinite(step1.metrics.gross_margin_pct)) {
-    const marginMatch = aiCombinedText.match(/gross\s+margin[^0-9-]{0,30}(-?\d+(?:\.\d+)?)\s*%/i);
-    if (marginMatch) {
-      const claimedMargin = Number(marginMatch[1]);
-      if (Number.isFinite(claimedMargin) && Math.abs(claimedMargin - step1.metrics.gross_margin_pct) > 0.5) {
-        driftCount++;
-        driftDetails.push(`AI cited gross margin ${claimedMargin}% vs verified ${step1.metrics.gross_margin_pct}%.`);
-      }
-    }
   }
 
   const toSlug = (val: string) =>
@@ -288,7 +386,6 @@ export function reconcilePythonAndAi(
       const targetSlug = toSlug(claim.metricId || claim.label || "");
       if (!targetRaw || !targetSlug) continue;
 
-      // 1) Exact canonical slug or exact label/column match first (prevents e.g. 'mean' matching 'Trimmed Mean 10%')
       let fact = step1.verifiedFacts.find((f) => {
         const label = String(f.label || "").trim().toLowerCase();
         const col = String(f.column || "").trim().toLowerCase();
@@ -299,7 +396,6 @@ export function reconcilePythonAndAi(
         );
       });
 
-      // 2) Only allow substring fallback if it uniquely identifies a single verified fact
       if (!fact) {
         const candidates = step1.verifiedFacts.filter((f) => {
           const label = String(f.label || "").trim().toLowerCase();
@@ -322,61 +418,92 @@ export function reconcilePythonAndAi(
             verifiedValue: fact.rawValue,
             reason,
           });
-        } else {
-          matchedFactCount++;
         }
       }
     }
   }
 
-  const groundingPassed = driftCount === 0 && (pythonNumbers.length === 0 || matchedFactCount >= 1);
+  const tracedLabel = formatTracedLabel(
+    numberAudit.tracedNumbersCount,
+    numberAudit.totalNumbersCount
+  );
+
+  // Never compute a fake "100" when freeform AI had unverified numbers or zero traced numbers!
+  const tracedRatio =
+    numberAudit.totalNumbersCount > 0
+      ? numberAudit.tracedNumbersCount / numberAudit.totalNumbersCount
+      : 0;
+  const accuracyScore = Number(
+    Math.max(
+      0,
+      Math.min(
+        driftCount === 0 && numberAudit.totalNumbersCount > 0 ? 100 : 80,
+        (pythonOk ? tracedRatio * 100 : 0) - Math.max(0, driftCount - numberAudit.unverifiedNumbersCount) * 15
+      )
+    ).toFixed(1)
+  );
+
+  const filteredSummary =
+    numberAudit.unverifiedNumbersCount > 0
+      ? filterOrMarkUnverifiedSentences(step2.summary, step1.verifiedFacts, "mark", step1.metrics)
+      : step2.summary;
+
+  const groundingPassed = driftCount === 0 && numberAudit.unverifiedNumbersCount === 0;
   checks.push({
-    check: "Step 2: AI Grounding & Drift Audit",
+    check: "Step 2: Every-Number Trace Audit",
     passed: groundingPassed,
     detail:
       driftCount > 0
-        ? `Detected ${driftCount} numerical drift(s): ${driftDetails.join(" ")}`
-        : `Step 2 (${step2.model}) grounded ${matchedFactCount}/${Math.max(1, pythonNumbers.length)} Python anchor figures with zero contradictions.`,
-  });
-
-  const citationRatio = pythonNumbers.length > 0 ? Math.min(1, matchedFactCount / Math.min(4, pythonNumbers.length)) : 1;
-  const accuracyScore = Number(
-    Math.max(0, Math.min(100, (pythonOk ? 80 : 0) + citationRatio * 20 - driftCount * 20)).toFixed(1)
-  );
-
-  checks.push({
-    check: "Final Reconciled Output",
-    passed: true,
-    detail: `Fused Step 1 Python math (${step1.executionMs}ms) + Step 2 ${step2.model} synthesis (${step2.executionMs}ms) -> ${accuracyScore}% empirical grounding score.`,
+        ? `${tracedLabel}. Flagged ${driftCount} issue(s): ${driftDetails.join(" ")}`
+        : `${tracedLabel} in Step 2 (${step2.model}) with zero unverified numbers or contradictions.`,
   });
 
   const finalSummary =
     driftCount > 0
-      ? `${step1.summary}\n\n[Drift Guard: ${driftCount} AI claim(s) differed from Python ground truth and were quarantined. Verified Python metrics above are authoritative.]`
-      : pythonNumbers.length > 0 && matchedFactCount === 0
+      ? `${step1.summary}\n\n[Trace Guard: ${tracedLabel}. ${driftCount} unverified/contradicted AI claim(s) were quarantined. Verified Python metrics above are authoritative.]`
+      : numberAudit.totalNumbersCount === 0
         ? `${step1.summary}\n\n${step2.summary}`
         : step2.summary;
+
+  // Filter recommendations to strip/mark unverified numeric sentences when drift occurs
+  const safeRecommendations =
+    driftCount > 0
+      ? step2.recommendations
+          .map((r) => filterOrMarkUnverifiedSentences(r, step1.verifiedFacts, "remove", step1.metrics))
+          .filter(Boolean)
+      : step2.recommendations;
 
   return {
     summary: finalSummary,
     selectionStrategy: driftCount > 0 ? "python_only_verified" : "python_grounded_ai_reconciled",
     accuracyScore,
+    tracedNumbersCount: numberAudit.tracedNumbersCount,
+    totalNumbersCount: numberAudit.totalNumbersCount,
+    unverifiedNumbersCount: numberAudit.unverifiedNumbersCount,
+    tracedSummaryLabel: tracedLabel,
+    placeholderModeUsed: "freeform_audited",
     numericDriftDetected: driftCount,
+    ...(numberAudit.unverifiedTokens.length > 0
+      ? { unverifiedTokens: numberAudit.unverifiedTokens }
+      : {}),
+    filteredSummary,
+    dataQualityWarnings,
+    datasetHash,
     ...(rejectedClaims.length > 0 ? { rejectedClaims } : {}),
     reconciliationChecks: checks,
     verifiedMetrics,
-    // Quarantine unverified AI bullets whenever numeric drift is detected
+    // Quarantine unverified AI insights whenever ANY numeric drift is detected
     insights:
       driftCount > 0 || step2.insights.length === 0
         ? step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`)
         : step2.insights,
-    recommendations: step2.recommendations,
+    recommendations: safeRecommendations,
     caveats:
       driftCount > 0
         ? [
             ...step2.caveats,
             ...driftDetails,
-            "Reconciliation guard rejected contradicted AI prose/claims and enforced Step 1 Python ground-truth values.",
+            "Trace guard quarantined unverified AI text and enforced Step 1 Python ground-truth values.",
           ]
         : step2.caveats,
   };

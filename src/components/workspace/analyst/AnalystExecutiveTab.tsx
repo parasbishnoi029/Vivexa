@@ -49,12 +49,14 @@ export function AnalystExecutiveTab({
               <ShieldCheck className="h-5 w-5 text-emerald-400" /> Executive C-Suite Findings
             </span>
             <span className="text-xs font-semibold px-2.5 py-1 rounded bg-zinc-900 text-zinc-200 border border-zinc-700 font-mono">
-              Confidence:{" "}
-              {twoStepPipeline?.final_result?.accuracyScore ??
-                computedProfile?.validationReport?.confidenceRating ??
-                computedProfile?.scores?.confidenceScore ??
-                "—"}
-              %
+              {twoStepPipeline?.final_result?.tracedSummaryLabel ||
+                (typeof twoStepPipeline?.final_result?.totalNumbersCount === "number"
+                  ? `${twoStepPipeline.final_result.tracedNumbersCount ?? 0} of ${twoStepPipeline.final_result.totalNumbersCount} numbers traced`
+                  : `Confidence: ${
+                      computedProfile?.validationReport?.confidenceRating ??
+                      computedProfile?.scores?.confidenceScore ??
+                      "—"
+                    }%`)}
             </span>
           </CardTitle>
         </CardHeader>

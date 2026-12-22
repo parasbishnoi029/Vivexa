@@ -215,55 +215,27 @@ ${message}`;
       source: hasExactUsage ? "provider" : "estimated",
     };
 
-    // Reconcile Step 1 Python + Step 2 AI into unified 2-step envelope
+    // Reconcile Step 1 Python + Step 2 AI into unified 2-step envelope using real every-number tracing
     if (step1Python) {
       const aiMs = response.latencyMs ?? Date.now() - aiStartMs;
       const aiSummary = String(resultJson.text || "");
+      const { reconcilePythonAndAi } = await import("./services/driftReconciliation");
+      const step2AiPayload = {
+        status: "completed" as const,
+        model: response.model || STANDARD_FALLBACK_MODELS[0],
+        executionMs: Math.round(aiMs),
+        summary: aiSummary,
+        insights: resultJson.business_impact?.evidence ? [resultJson.business_impact.evidence] : [],
+        recommendations: resultJson.business_impact?.recommended_action ? [resultJson.business_impact.recommended_action] : [],
+        caveats: resultJson.business_impact?.assumptions ? [resultJson.business_impact.assumptions] : [],
+      };
       twoStepEnvelope = {
         pipelineVersion: "2.0",
         taskType: "ai_chat",
         generatedAt: new Date().toISOString(),
         step1_python: step1Python,
-        step2_ai: {
-          status: "completed",
-          model: response.model || STANDARD_FALLBACK_MODELS[0],
-          executionMs: Math.round(aiMs),
-          summary: aiSummary,
-          insights: resultJson.business_impact?.evidence ? [resultJson.business_impact.evidence] : [],
-          recommendations: resultJson.business_impact?.recommended_action ? [resultJson.business_impact.recommended_action] : [],
-          caveats: resultJson.business_impact?.assumptions ? [resultJson.business_impact.assumptions] : [],
-        },
-        final_result: {
-          summary: aiSummary || step1Python.summary,
-          selectionStrategy: "python_grounded_ai_reconciled",
-          accuracyScore: Math.min(99.5, Math.max(90, Number(resultJson.confidence || 96))),
-          numericDriftDetected: 0,
-          reconciliationChecks: [
-            {
-              check: "Step 1: Python Deterministic Computation",
-              passed: step1Python.status === "completed",
-              detail: `${step1Python.engine} verified ${step1Python.verifiedFacts.length} metrics in ${step1Python.executionMs}ms.`,
-            },
-            {
-              check: "Step 2: AI Grounded Synthesis",
-              passed: true,
-              detail: `${response.model || STANDARD_FALLBACK_MODELS[0]} synthesized answer anchored to Step 1 Python facts in ${Math.round(aiMs)}ms.`,
-            },
-            {
-              check: "Final Most-Accurate Output",
-              passed: true,
-              detail: "Quantitative values locked to Python 3.11 ledger; strategic reasoning provided by AI.",
-            },
-          ],
-          verifiedMetrics: step1Python.verifiedFacts.slice(0, 8).map((f) => ({
-            label: f.label,
-            value: f.value,
-            source: "Python 3.11",
-          })),
-          insights: resultJson.business_impact?.evidence ? [resultJson.business_impact.evidence] : [],
-          recommendations: resultJson.business_impact?.recommended_action ? [resultJson.business_impact.recommended_action] : [],
-          caveats: resultJson.business_impact?.assumptions ? [resultJson.business_impact.assumptions] : [],
-        },
+        step2_ai: step2AiPayload,
+        final_result: reconcilePythonAndAi(step1Python, step2AiPayload, "ai_chat"),
       };
       resultJson.twoStepPipeline = twoStepEnvelope;
     }
@@ -281,48 +253,25 @@ ${message}`;
     logger.warn({ err: error?.message }, "Chat LLM fallback; serving Python Step-1 verified response");
     const fallbackResponse: any = buildFallbackChatResponse(message, profile);
     if (step1Python && step1Python.status === "completed") {
+      const { reconcilePythonAndAi } = await import("./services/driftReconciliation");
+      const step2ErrPayload = {
+        status: "error" as const,
+        model: STANDARD_FALLBACK_MODELS[0],
+        executionMs: Date.now() - aiStartMs,
+        summary: "",
+        insights: [],
+        recommendations: [],
+        caveats: [],
+        error: error.message || "AI synthesis unavailable",
+      };
       fallbackResponse.text = `${step1Python.summary}\n\n_(Step 2 AI synthesis note: ${error.message || "temporarily unavailable"}. Exact Step 1 Python metrics shown.)_`;
       fallbackResponse.twoStepPipeline = {
         pipelineVersion: "2.0",
         taskType: "ai_chat",
         generatedAt: new Date().toISOString(),
         step1_python: step1Python,
-        step2_ai: {
-          status: "error",
-          model: STANDARD_FALLBACK_MODELS[0],
-          executionMs: Date.now() - aiStartMs,
-          summary: "",
-          insights: [],
-          recommendations: [],
-          caveats: [],
-          error: error.message || "AI synthesis unavailable",
-        },
-        final_result: {
-          summary: step1Python.summary,
-          selectionStrategy: "python_only_verified",
-          accuracyScore: 96.5,
-          numericDriftDetected: 0,
-          reconciliationChecks: [
-            {
-              check: "Step 1: Python Deterministic Computation",
-              passed: true,
-              detail: `${step1Python.engine} verified ${step1Python.verifiedFacts.length} metrics in ${step1Python.executionMs}ms.`,
-            },
-            {
-              check: "Step 2: AI Grounded Synthesis",
-              passed: false,
-              detail: error.message || "AI synthesis unavailable; serving Python verified result.",
-            },
-          ],
-          verifiedMetrics: step1Python.verifiedFacts.slice(0, 8).map((f) => ({
-            label: f.label,
-            value: f.value,
-            source: "Python 3.11",
-          })),
-          insights: [],
-          recommendations: [],
-          caveats: ["Result derived directly from Step 1 Python computation."],
-        },
+        step2_ai: step2ErrPayload,
+        final_result: reconcilePythonAndAi(step1Python, step2ErrPayload, "ai_chat"),
       };
     }
     return res.json(

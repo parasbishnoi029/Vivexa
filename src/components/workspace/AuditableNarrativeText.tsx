@@ -125,15 +125,20 @@ export const AuditableNarrativeText: React.FC<AuditableNarrativeTextProps> = ({
               title={
                 isDirectlyGrounded
                   ? `Python-Verified: ${matchedFact.label} — click to inspect formula, Python code & SQL`
-                  : `Click to inspect calculation lineage for ${part}`
+                  : `Unverified number (${part}) — no matching Python fact found. Click to inspect.`
               }
               className={`inline-flex items-baseline font-mono font-semibold px-1 py-0.5 mx-0.5 rounded border transition-colors cursor-pointer tabular-nums ${
                 isDirectlyGrounded
                   ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20 hover:border-emerald-400"
-                  : "bg-zinc-800/70 text-zinc-100 border-zinc-700/80 hover:bg-zinc-700/80 hover:border-emerald-500/40 hover:text-emerald-200"
+                  : "bg-amber-500/10 text-amber-200 border-amber-500/40 hover:bg-amber-500/20 hover:border-amber-400"
               }`}
             >
               {part}
+              {!isDirectlyGrounded && (
+                <span className="ml-1 text-[10px] font-sans font-normal text-amber-300">
+                  unverified
+                </span>
+              )}
             </button>
           );
         }

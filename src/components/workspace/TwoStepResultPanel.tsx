@@ -14,15 +14,18 @@ import {
 import { AuditableNarrativeText } from "./AuditableNarrativeText";
 
 export interface TwoStepVerifiedFact {
+  id?: string;
   label: string;
   value: string;
   rawValue?: number;
+  unit?: string;
   column?: string;
   formula?: string;
   pythonCode?: string;
   sqlQuery?: string;
   pValue?: number;
   sampleSize?: number;
+  datasetHash?: string;
 }
 
 export interface TwoStepReconciliationCheck {
@@ -32,16 +35,19 @@ export interface TwoStepReconciliationCheck {
 }
 
 export interface TwoStepVerifiedMetricItem {
+  id?: string;
   label: string;
   value: string;
   source: "Python 3.11";
   rawValue?: number;
+  unit?: string;
   column?: string;
   formula?: string;
   pythonCode?: string;
   sqlQuery?: string;
   pValue?: number;
   sampleSize?: number;
+  datasetHash?: string;
 }
 
 export interface TwoStepPipelineData {
@@ -77,7 +83,14 @@ export interface TwoStepPipelineData {
     summary: string;
     selectionStrategy: "python_grounded_ai_reconciled" | "python_only_verified";
     accuracyScore: number;
+    tracedNumbersCount?: number;
+    totalNumbersCount?: number;
+    unverifiedNumbersCount?: number;
+    tracedSummaryLabel?: string;
+    placeholderModeUsed?: "strict_placeholders" | "freeform_audited" | "python_only_fallback";
     numericDriftDetected: number;
+    dataQualityWarnings?: string[];
+    datasetHash?: string;
     reconciliationChecks: TwoStepReconciliationCheck[];
     verifiedMetrics: TwoStepVerifiedMetricItem[];
     insights: string[];
@@ -122,9 +135,11 @@ export function TwoStepResultPanel({
   const resolveFactLineage = (metric: TwoStepVerifiedMetricItem): TwoStepVerifiedFact => {
     const matched = step1_python.verifiedFacts.find((f) => f.label === metric.label);
     return {
+      id: metric.id ?? matched?.id,
       label: metric.label,
       value: metric.value,
       rawValue: metric.rawValue ?? matched?.rawValue,
+      unit: metric.unit ?? matched?.unit,
       column: metric.column ?? matched?.column,
       formula:
         metric.formula ??
@@ -140,6 +155,7 @@ export function TwoStepResultPanel({
         `SELECT ${metric.column ? `"${metric.column}"` : "*"} FROM dataset;`,
       pValue: metric.pValue ?? matched?.pValue,
       sampleSize: metric.sampleSize ?? matched?.sampleSize,
+      datasetHash: metric.datasetHash ?? matched?.datasetHash ?? final_result.datasetHash,
     };
   };
 
@@ -177,7 +193,10 @@ export function TwoStepResultPanel({
             </span>
             <span className="text-zinc-600">&rarr;</span>
             <span className="text-zinc-200">
-              {final_result.accuracyScore}% Grounding Score
+              {final_result.tracedSummaryLabel ||
+                (typeof final_result.totalNumbersCount === "number"
+                  ? `${final_result.tracedNumbersCount ?? 0} of ${final_result.totalNumbersCount} numbers traced`
+                  : `${final_result.verifiedMetrics.length} Python facts`)}
             </span>
           </div>
         </div>
@@ -260,6 +279,16 @@ export function TwoStepResultPanel({
                     {typeof selectedLineage.sampleSize === "number" && (
                       <span className="text-xs font-mono text-zinc-400">
                         n = {selectedLineage.sampleSize.toLocaleString()}
+                      </span>
+                    )}
+                    {selectedLineage.id && (
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        fact: {`{${selectedLineage.id}}`}
+                      </span>
+                    )}
+                    {selectedLineage.datasetHash && (
+                      <span className="text-[11px] font-mono text-zinc-500">
+                        {selectedLineage.datasetHash}
                       </span>
                     )}
                     {typeof selectedLineage.pValue === "number" && (
@@ -349,13 +378,31 @@ export function TwoStepResultPanel({
           {/* TAB 1: FINAL MOST-ACCURATE RESULT */}
           {activeTab === "final" && (
             <div className="space-y-5">
+              {/* Data Quality & Reliability Warnings — Shown ABOVE Conclusions */}
+              {Array.isArray(final_result.dataQualityWarnings) &&
+                final_result.dataQualityWarnings.length > 0 && (
+                  <div className="p-3.5 rounded-lg bg-amber-950/30 border border-amber-800/60 space-y-1.5">
+                    <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>Data Quality Warnings (read before conclusions)</span>
+                    </div>
+                    <ul className="space-y-1">
+                      {final_result.dataQualityWarnings.map((w, i) => (
+                        <li key={i} className="text-xs text-amber-100/90 leading-relaxed">
+                          &middot; {w}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
               <div className="p-4 rounded-lg bg-[#0d0d10] border border-zinc-800 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-zinc-400">Final Reconciled Summary</span>
                   <span className="font-mono text-zinc-500 tabular-nums">
                     {final_result.numericDriftDetected === 0
-                      ? "0 numeric drifts"
-                      : `${final_result.numericDriftDetected} drift(s) flagged`}
+                      ? "0 unverified numbers"
+                      : `${final_result.numericDriftDetected} unverified/drift flag(s)`}
                   </span>
                 </div>
                 <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-line">
@@ -591,9 +638,12 @@ export function TwoStepResultPanel({
                   </div>
                 </div>
                 <div className="p-3.5 bg-[#0d0d10]">
-                  <div className="text-xs text-zinc-500">Empirical Grounding Score</div>
-                  <div className="text-base font-semibold text-zinc-50 mt-0.5 font-mono tabular-nums">
-                    {final_result.accuracyScore}%
+                  <div className="text-xs text-zinc-500">Numbers Traced</div>
+                  <div className="text-sm font-semibold text-zinc-50 mt-0.5 font-mono tabular-nums">
+                    {final_result.tracedSummaryLabel ||
+                      (typeof final_result.totalNumbersCount === "number"
+                        ? `${final_result.tracedNumbersCount ?? 0} of ${final_result.totalNumbersCount} numbers traced`
+                        : `${final_result.verifiedMetrics.length} facts from Python`)}
                   </div>
                 </div>
                 <div className="p-3.5 bg-[#0d0d10]">

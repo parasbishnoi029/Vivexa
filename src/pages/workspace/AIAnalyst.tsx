@@ -35,6 +35,11 @@ import { AnalystConsensusTab } from "@/components/workspace/analyst/AnalystConse
 import { AnalystMlBenchmarksTab, AnalystDomainTab } from "@/components/workspace/analyst/AnalystMlDomainTabs";
 import { AnalystFeaturesTab } from "@/components/workspace/analyst/AnalystFeaturesTab";
 import { AnalystExecutiveTab } from "@/components/workspace/analyst/AnalystExecutiveTab";
+import {
+  ColumnMeaningConfirmation,
+  formatColumnMeaningsContext,
+  type ColumnMeaningsConfig,
+} from "@/components/workspace/analyst/ColumnMeaningConfirmation";
 import { fetchVerifiedMetricsBlock } from "@/lib/verifiedMetricsClient";
 import { clientLogger } from "@/lib/clientLogger";
 import {
@@ -95,6 +100,12 @@ export default function AIAnalyst() {
   const [analystNotes, setAnalystNotes] = useState<string>("");
   const [customHypothesis, setCustomHypothesis] = useState<string>("");
   const [showScratchpad, setShowScratchpad] = useState<boolean>(true);
+  const [columnMeanings, setColumnMeanings] = useState<ColumnMeaningsConfig>({
+    currency: "USD",
+    dateFormat: "auto",
+    aggregations: {},
+    confirmed: false,
+  });
 
   // Data Mode: Raw vs Cleaned Dataset
   const [dataMode, setDataMode] = useState<"raw" | "cleaned">(urlCleanedFlag ? "cleaned" : "raw");
@@ -484,7 +495,13 @@ export default function AIAnalyst() {
           rows: profile.totalRows,
           cols: profile.totalCols,
           customHypothesis: customHypothesis.trim() || undefined,
-          analystNotes: [governedMetricsBlock, analystNotes.trim()].filter(Boolean).join("\n\n") || undefined,
+          analystNotes: [
+            columnMeanings.confirmed ? formatColumnMeaningsContext(columnMeanings) : "",
+            governedMetricsBlock,
+            analystNotes.trim(),
+          ]
+            .filter(Boolean)
+            .join("\n\n") || undefined,
           model: 'openai/gpt-oss-120b'
         })
       });
@@ -775,6 +792,14 @@ ${(analysisResult.summary.strategic_actions || []).map((a: any) => `- [${a.prior
             </motion.div>
           )}
         </AnimatePresence>
+
+        <div className="mt-3 text-left">
+          <ColumnMeaningConfirmation
+            numericColumns={computedProfile?.numericColumns || []}
+            value={columnMeanings}
+            onChange={setColumnMeanings}
+          />
+        </div>
 
         {statusText && (
           <p className="text-xs text-zinc-200 mt-3 font-medium animate-pulse flex items-center justify-center gap-2">

@@ -419,7 +419,9 @@ Output ONLY valid JSON adhering to the executive report schema (title, dataset_n
         );
       }
 
-      reportData.accuracy_rating = `${twoStepPipeline.final_result.accuracyScore}% Reconciled (Python -> AI)`;
+      reportData.accuracy_rating =
+        twoStepPipeline.final_result.tracedSummaryLabel ||
+        `${twoStepPipeline.final_result.tracedNumbersCount} of ${twoStepPipeline.final_result.totalNumbersCount} numbers traced`;
       if (twoStepPipeline?.final_result?.summary) {
         reportData.executive_summary = `${twoStepPipeline.final_result.summary}\n\n${reportData.executive_summary || ""}`.trim();
       }

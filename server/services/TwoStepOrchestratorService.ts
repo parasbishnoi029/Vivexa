@@ -16,6 +16,12 @@ import {
   type ReconciliationCheck,
   type ReconciledFinalResult,
 } from "./driftReconciliation";
+import {
+  buildFactStore,
+  collectDataQualityWarnings,
+  FactTemplateError,
+  renderNarrativeBundle,
+} from "./factTemplateRenderer";
 
 export {
   reconcilePythonAndAi,
@@ -45,8 +51,8 @@ function getActiveFreeModelLabel(): string {
 export class TwoStepOrchestratorService {
   /**
    * Step 2: Takes an already-computed Step 1 Python output and runs the active Free Open-Source LLM
-   * (Groq Free / OpenRouter :free / Hugging Face Free / Local Ollama) to generate strictly grounded
-   * executive interpretation, then reconciles both steps into the most accurate final result.
+   * to generate narrative templates using ONLY `{fact_id}` placeholders (zero raw digits typed by AI).
+   * Retries once if a placeholder check fails, then falls back cleanly to the Python-only summary.
    */
   public static async synthesizeFromPythonStep1(params: {
     taskType: TwoStepTaskType;
@@ -56,6 +62,17 @@ export class TwoStepOrchestratorService {
   }): Promise<TwoStepPipelineEnvelope> {
     const aiStart = Date.now();
     const activeModelLabel = getActiveFreeModelLabel();
+    const factStore = buildFactStore(params.step1.verifiedFacts, params.step1.metrics);
+    const enrichedStep1: Step1PythonOutput = {
+      ...params.step1,
+      datasetHash: params.step1.datasetHash || factStore.datasetHash,
+      dataQualityWarnings: Array.from(
+        new Set([
+          ...(params.step1.dataQualityWarnings || []),
+          ...collectDataQualityWarnings(params.step1.metrics, params.taskType),
+        ])
+      ),
+    };
 
     if (!llmRouter.hasConfiguredFreeProvider()) {
       const step2Err: Step2AiOutput = {
@@ -66,6 +83,7 @@ export class TwoStepOrchestratorService {
         insights: [],
         recommendations: [],
         caveats: [],
+        placeholderMode: "python_only_fallback",
         error:
           "No free open-source LLM provider configured (set GROQ_API_KEY, OPENROUTER_API_KEY, HF_API_KEY, or OLLAMA_HOST). Locked strictly to Step 1 Python ground truth.",
       };
@@ -73,103 +91,151 @@ export class TwoStepOrchestratorService {
         pipelineVersion: "2.0",
         taskType: params.taskType,
         generatedAt: new Date().toISOString(),
-        step1_python: params.step1,
+        step1_python: enrichedStep1,
         step2_ai: step2Err,
-        final_result: reconcilePythonAndAi(params.step1, step2Err),
+        final_result: reconcilePythonAndAi(enrichedStep1, step2Err, params.taskType),
       };
     }
 
-    const systemInstruction = `You are Step 2 of Vivexa's 2-Step Precision Analytics Architecture (Step 1: Deterministic Python 3.11 Computation -> Step 2: Free Open-Source LLM Synthesis -> Reconciliation).
-STRICT SCIENTIFIC RULES:
-1. Treat the Step 1 Python JSON ledger as IMMUTABLE GROUND TRUTH.
-2. NEVER invent, alter, exaggerate, or contradict any number from Step 1.
-3. Explicitly cite exact Step 1 Python numbers (means, confidence intervals, correlations, error metrics, counts, percentages) inside your summary and insights.
-4. Keep your final summary concise (2-4 crisp sentences), executive-ready, and empirically grounded.
-5. Disclose real statistical caveats (sample size, outliers, variance, non-causality of correlation).`;
+    const availableFactsJson = JSON.stringify(factStore.values, null, 2);
 
-    const userPrompt = `TASK TYPE: ${params.taskType}
-DOMAIN / CONTEXT: ${params.domainContext || "General Data Science & Decision Intelligence"}
-USER OBJECTIVE: ${params.userGoal || "Produce the most accurate executive summary, key insights, and actionable recommendations grounded strictly in Step 1 Python computations."}
+    const systemInstruction = `You are Step 2 of Vivexa's Zero-Hallucination Analytics Pipeline.
+CRITICAL PLACEHOLDER RULE:
+1. NEVER type ANY digit (0-9) anywhere in summary, insights, recommendations, or caveats.
+2. Whenever you mention a number, percentage, currency, date, label, or trend direction, insert a placeholder matching an EXACT key from the Allowed Placeholders map, e.g. {total_rows}, {projected_direction}, {projected_delta_pct}.
+3. Even words like "top 3", "Q3", or "2-week" are FORBIDDEN as raw digits — write "top", "the latest quarter", or use a provided placeholder.
+4. Any output containing a digit outside {fact_id} or an unknown {fact_id} is automatically rejected.
+5. Disclose real caveats (missing values, duplicates, small sample size, correlation != causation).`;
 
-=== STEP 1 PYTHON DETERMINISTIC OUTPUT (GROUND TRUTH) ===
-Engine: ${params.step1.engine}
-Python Baseline Summary:
-${params.step1.summary}
+    const buildPrompt = (retryError?: string) => `TASK TYPE: ${params.taskType}
+DOMAIN / CONTEXT: ${params.domainContext || "Monthly Finance Review & Verified Analytics"}
+USER OBJECTIVE: ${params.userGoal || "Produce a crisp executive summary, key insights, and actionable recommendations using ONLY {fact_id} placeholders."}
+${retryError ? `\nPREVIOUS ATTEMPT REJECTED: ${retryError}\nFix this strictly: emit ZERO digits outside {fact_id} braces and use ONLY keys listed below.\n` : ""}
+=== ALLOWED PLACEHOLDERS (id -> exact rendered value) ===
+${availableFactsJson}
+=== END ALLOWED PLACEHOLDERS ===
 
-Verified Facts Ledger:
-${JSON.stringify(params.step1.verifiedFacts, null, 2)}
+=== DATA QUALITY WARNINGS (acknowledge if present) ===
+${enrichedStep1.dataQualityWarnings && enrichedStep1.dataQualityWarnings.length > 0 ? enrichedStep1.dataQualityWarnings.join("\n") : "None detected."}
+=== END WARNINGS ===
 
-Full Computed Metrics:
-${JSON.stringify(params.step1.metrics, null, 2)}
-=== END STEP 1 GROUND TRUTH ===
-
-Return ONLY a valid JSON object matching this exact schema:
+Return ONLY a valid JSON object matching this exact schema (NO raw digits anywhere outside {placeholder}):
 {
-  "summary": "Most accurate 2-4 sentence reconciled summary citing exact Step 1 Python figures.",
-  "insights": ["3-4 concise evidence-backed analytical insights citing Python metrics."],
-  "recommendations": ["2-3 concrete, practical next steps grounded in the computed findings."],
-  "caveats": ["1-2 honest statistical caveats or uncertainty limitations."],
-  "structuredClaims": [
-    { "metricId": "Exact label from Verified Facts Ledger", "claimedValue": 0, "unit": "" }
-  ]
+  "summary": "Two to four crisp sentences using {fact_id} placeholders instead of numbers.",
+  "insights": ["Concise evidence-backed bullets using {fact_id} placeholders instead of numbers."],
+  "recommendations": ["Concrete practical next steps with zero raw digits."],
+  "caveats": ["Honest statistical or data-quality caveats with zero raw digits."]
 }`;
 
-    try {
-      const { data: parsed, meta } = await llmRouter.generateJsonCompletion<{
-        summary?: string;
-        insights?: string[];
-        recommendations?: string[];
-        caveats?: string[];
-        structuredClaims?: StructuredClaim[];
-      }>({
-        provider: "AUTO",
-        systemInstruction,
-        prompt: userPrompt,
-        temperature: 0.15,
-      });
+    let lastTemplateError: string | undefined;
+    let retried = false;
 
-      const step2: Step2AiOutput = {
-        status: "completed",
-        model: `${meta.provider}:${meta.model}`,
-        executionMs: Date.now() - aiStart,
-        summary: String(parsed?.summary || "").trim(),
-        insights: Array.isArray(parsed?.insights) ? parsed.insights.map(String) : [],
-        recommendations: Array.isArray(parsed?.recommendations) ? parsed.recommendations.map(String) : [],
-        caveats: Array.isArray(parsed?.caveats) ? parsed.caveats.map(String) : [],
-        structuredClaims: Array.isArray(parsed?.structuredClaims) ? parsed.structuredClaims : [],
-      };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt === 1) retried = true;
+      try {
+        const { data: parsed, meta } = await llmRouter.generateJsonCompletion<{
+          summary?: string;
+          insights?: string[];
+          recommendations?: string[];
+          caveats?: string[];
+        }>({
+          provider: "AUTO",
+          systemInstruction,
+          prompt: buildPrompt(lastTemplateError),
+          temperature: attempt === 0 ? 0.1 : 0.0,
+        });
 
-      return {
-        pipelineVersion: "2.0",
-        taskType: params.taskType,
-        generatedAt: new Date().toISOString(),
-        step1_python: params.step1,
-        step2_ai: step2,
-        final_result: reconcilePythonAndAi(params.step1, step2),
-      };
-    } catch (err: any) {
-      logger.warn({ err: err?.message || err }, "TwoStepOrchestrator LLM synthesis failed");
+        const rawBundle = {
+          summary: String(parsed?.summary || "").trim(),
+          insights: Array.isArray(parsed?.insights) ? parsed.insights.map(String) : [],
+          recommendations: Array.isArray(parsed?.recommendations)
+            ? parsed.recommendations.map(String)
+            : [],
+          caveats: Array.isArray(parsed?.caveats) ? parsed.caveats.map(String) : [],
+        };
 
-      const step2Failed: Step2AiOutput = {
-        status: "error",
-        model: activeModelLabel,
-        executionMs: Date.now() - aiStart,
-        summary: "",
-        insights: [],
-        recommendations: [],
-        caveats: [],
-        error: err?.message || "Free open-source LLM synthesis request failed.",
-      };
+        if (!rawBundle.summary) {
+          throw new FactTemplateError("MALFORMED_PLACEHOLDER", "AI returned an empty summary.");
+        }
 
-      return {
-        pipelineVersion: "2.0",
-        taskType: params.taskType,
-        generatedAt: new Date().toISOString(),
-        step1_python: params.step1,
-        step2_ai: step2Failed,
-        final_result: reconcilePythonAndAi(params.step1, step2Failed),
-      };
+        const rendered = renderNarrativeBundle(rawBundle, factStore.values);
+
+        const step2: Step2AiOutput = {
+          status: "completed",
+          model: `${meta.provider}:${meta.model}`,
+          executionMs: Date.now() - aiStart,
+          summary: rendered.summary,
+          insights: rendered.insights,
+          recommendations: rendered.recommendations,
+          caveats: rendered.caveats,
+          placeholderMode: "strict_placeholders",
+          templateRetried: retried,
+        };
+
+        return {
+          pipelineVersion: "2.0",
+          taskType: params.taskType,
+          generatedAt: new Date().toISOString(),
+          step1_python: enrichedStep1,
+          step2_ai: step2,
+          final_result: reconcilePythonAndAi(enrichedStep1, step2, params.taskType),
+        };
+      } catch (err: any) {
+        if (err instanceof FactTemplateError) {
+          lastTemplateError = err.message;
+          logger.warn(
+            { attempt, code: err.code, err: err.message },
+            "TwoStepOrchestrator placeholder verification failed"
+          );
+          continue;
+        }
+        logger.warn({ err: err?.message || err }, "TwoStepOrchestrator LLM synthesis failed");
+        const step2Failed: Step2AiOutput = {
+          status: "error",
+          model: activeModelLabel,
+          executionMs: Date.now() - aiStart,
+          summary: "",
+          insights: [],
+          recommendations: [],
+          caveats: [],
+          placeholderMode: "python_only_fallback",
+          error: err?.message || "Free open-source LLM synthesis request failed.",
+        };
+        return {
+          pipelineVersion: "2.0",
+          taskType: params.taskType,
+          generatedAt: new Date().toISOString(),
+          step1_python: enrichedStep1,
+          step2_ai: step2Failed,
+          final_result: reconcilePythonAndAi(enrichedStep1, step2Failed, params.taskType),
+        };
+      }
     }
+
+    // Both placeholder attempts failed — fall back cleanly to Python-only summary
+    const step2Fallback: Step2AiOutput = {
+      status: "error",
+      model: activeModelLabel,
+      executionMs: Date.now() - aiStart,
+      summary: "",
+      insights: [],
+      recommendations: [],
+      caveats: [],
+      placeholderMode: "python_only_fallback",
+      templateRetried: true,
+      templateValidationError:
+        lastTemplateError || "AI failed strict placeholder check after retry.",
+      error: lastTemplateError || "AI failed strict placeholder check after retry.",
+    };
+
+    return {
+      pipelineVersion: "2.0",
+      taskType: params.taskType,
+      generatedAt: new Date().toISOString(),
+      step1_python: enrichedStep1,
+      step2_ai: step2Fallback,
+      final_result: reconcilePythonAndAi(enrichedStep1, step2Fallback, params.taskType),
+    };
   }
 
   /**

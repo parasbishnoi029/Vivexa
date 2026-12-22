@@ -44,10 +44,6 @@ export interface NavSection {
   items: NavSectionItem[];
 }
 
-const SHOW_ALL_MODULES =
-  typeof import.meta !== "undefined" &&
-  (import.meta as any).env?.VITE_SHOW_ALL_MODULES === "true";
-
 export const ALL_WORKSPACE_NAV_SECTIONS: NavSection[] = [
   {
     id: "core",
@@ -133,8 +129,6 @@ export const ALL_WORKSPACE_NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-// Only expose Monthly Finance Review + Workspace by default; secondary labs remain hidden
-// unless VITE_SHOW_ALL_MODULES=true is explicitly enabled.
-export const WORKSPACE_NAV_SECTIONS: NavSection[] = SHOW_ALL_MODULES
-  ? ALL_WORKSPACE_NAV_SECTIONS
-  : ALL_WORKSPACE_NAV_SECTIONS.filter((section) => section.id !== "ai_ml");
+// Keep Monthly Finance Review first; More Tools (Advanced) stays collapsed by default in
+// useWorkspaceLayout so the primary workflow stays focused while all modules remain accessible.
+export const WORKSPACE_NAV_SECTIONS: NavSection[] = ALL_WORKSPACE_NAV_SECTIONS;
