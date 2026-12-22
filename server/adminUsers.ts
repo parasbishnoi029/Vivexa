@@ -148,7 +148,9 @@ adminUsersRouter.post('/users/invite', async (req: express.Request, res: express
         user_id: adminUser.id,
         details: `Invited ${full_name || cleanEmail} as ${role} (${plan} Plan) to ${workspace || 'Enterprise Workspace'}. Message: "${message || 'Welcome to Vivexa'}"`
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "admin_invite_audit_log_failed");
+    }
 
     // Record Notification
     try {
@@ -158,7 +160,9 @@ adminUsersRouter.post('/users/invite', async (req: express.Request, res: express
         title: 'User Invitation Dispatched',
         message: `An invitation link has been dispatched to ${cleanEmail} for role ${role}.`
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "admin_invite_notification_failed");
+    }
 
     return res.json(successResponse({
       id: invite?.id || `inv-${Date.now()}`,
@@ -252,7 +256,9 @@ adminUsersRouter.post('/users/:userId/reset-password', async (req: express.Reque
     if (envOrigin && /^https?:\/\//i.test(envOrigin)) {
       try {
         publicOrigin = new URL(envOrigin).origin;
-      } catch (_) {}
+      } catch (err: any) {
+        logger.warn({ err: err?.message || err, envOrigin }, "admin_reset_invalid_env_origin");
+      }
     } else {
       const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
         ? req.headers['x-forwarded-host'].split(',')[0].trim()
@@ -404,7 +410,9 @@ adminUsersRouter.get('/upgrade-requests', async (req: express.Request, res: expr
           date: r.created_at || r.date || new Date().toISOString()
         }));
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "admin_upgrade_requests_db_query_failed");
+    }
 
     const localRequests = ServerStateStore.getUpgradeRequests();
     const seenIds = new Set(dbRequests.map((r) => r.id));
@@ -437,7 +445,9 @@ adminUsersRouter.post('/upgrade-requests/:id/action', async (req: express.Reques
         .from('upgrade_requests')
         .update({ status: action, updated_at: new Date().toISOString() })
         .eq('id', id);
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, requestId: id }, "admin_upgrade_request_db_update_failed");
+    }
 
     // 2. If approved, update user's plan authoritatively
     if (action === 'approved' && (user_id || user_email)) {
@@ -458,7 +468,9 @@ adminUsersRouter.post('/upgrade-requests/:id/action', async (req: express.Reques
         payload: { requestId: id, action, requested_plan, admin: adminUser.email },
         created_at: new Date().toISOString()
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, requestId: id }, "admin_upgrade_request_audit_log_failed");
+    }
 
     return res.json(successResponse({ id, status: action, updated: true }));
   } catch (err: any) {
@@ -494,7 +506,9 @@ adminUsersRouter.put('/roles/:roleName', async (req: express.Request, res: expre
         payload: { role: roleName, permissions: cleanPermissions, admin: adminUser.email },
         created_at: new Date().toISOString()
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, roleName }, "admin_rbac_policy_audit_log_failed");
+    }
 
     return res.json(successResponse({ role: roleName, permissions: updatedPolicies[roleName], policies: updatedPolicies }));
   } catch (err: any) {
@@ -527,7 +541,9 @@ adminUsersRouter.post('/actions', async (req: express.Request, res: express.Resp
               fs.unlinkSync(fullPath);
               removedFiles++;
             }
-          } catch (_) {}
+          } catch (err: any) {
+            logger.warn({ err: err?.message || err, fullPath }, "admin_clean_temp_file_failed");
+          }
         }
       }
       details = { removedFiles, reclaimedKb: Number((reclaimedBytes / 1024).toFixed(2)) };
@@ -575,7 +591,9 @@ adminUsersRouter.post('/actions', async (req: express.Request, res: express.Resp
         payload: { ...details, executed_by: adminUser.email },
         created_at: new Date().toISOString()
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, action }, "admin_action_audit_log_failed");
+    }
 
     return res.json(successResponse({ action, summary, details, timestamp: new Date().toISOString() }));
   } catch (err: any) {
@@ -952,7 +970,9 @@ adminUsersRouter.post('/users/sync-directory', async (req: express.Request, res:
           repaired_profiles: repairedProfiles
         }
       });
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "admin_sync_directory_audit_log_failed");
+    }
 
     return res.json(successResponse({
       total_users: userIds.size,

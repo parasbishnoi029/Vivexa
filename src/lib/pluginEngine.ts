@@ -189,7 +189,7 @@ export const INITIAL_PLUGINS: Plugin[] = [
   },
   {
     id: "p10",
-    name: "HIPAA & GDPR Data Anonymizer",
+    name: "PII Field Anonymizer (Local Helper)",
     author: "Vivexa Security",
     category: "Security",
     downloads: "11.2k",
@@ -198,7 +198,7 @@ export const INITIAL_PLUGINS: Plugin[] = [
     enabled: true,
     version: "v2.0.0",
     color: "text-rose-400",
-    desc: "Automatic PII / PHI redaction (SSN, credit cards, emails, phone numbers) for healthcare and enterprise compliance.",
+    desc: "Pattern-based redaction helper for common sensitive fields (SSN, credit cards, emails, phone numbers). Does not constitute legal or regulatory compliance certification.",
     permissions: ["Redact Text", "Audit Logs"],
     configKeys: [
       { key: "redact_emails", label: "Redact Emails", value: "true" },

@@ -42,7 +42,9 @@ function ensureBriefingWorkerRegistered(): void {
     try {
       return await executeScheduledBriefing(briefingId);
     } finally {
-      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch(() => {});
+      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch((err) => {
+        logger.warn({ err: err?.message || err, lockKey }, "connector_scheduler_briefing_lock_release_failed");
+      });
     }
   });
 }
@@ -183,7 +185,9 @@ export async function runLockedSchedulerSweep(nowMs: number = Date.now()): Promi
       briefingsEnqueued: briefRes.enqueued.length,
     };
   } finally {
-    await distributedRateLimiter.releaseDistributedLock("scheduler:sweep", lockToken).catch(() => {});
+    await distributedRateLimiter.releaseDistributedLock("scheduler:sweep", lockToken).catch((err) => {
+      logger.warn({ err: err?.message || err }, "connector_scheduler_sweep_lock_release_failed");
+    });
   }
 }
 

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import Redis from "ioredis";
 import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
+import { logger } from "../utils/logger";
 
 export interface RateWindowCheckResult {
   allowed: boolean;
@@ -158,7 +159,9 @@ class DistributedRateLimiterImpl {
 
         if (current > safeLimit) {
           // Roll back speculative overage so remaining stays accurate
-          await redis.decrby(fullKey, safeIncrement).catch(() => {});
+          await redis.decrby(fullKey, safeIncrement).catch((err) => {
+            logger.warn({ err: err?.message || err, fullKey }, "rate_limiter_redis_decrby_rollback_failed");
+          });
           const prev = Math.max(0, current - safeIncrement);
           return {
             allowed: false,
@@ -207,7 +210,9 @@ class DistributedRateLimiterImpl {
     this.localCounters.delete(fullKey);
     const redis = this.ensureRedis();
     if (redis && this.redisReady) {
-      await redis.del(fullKey).catch(() => {});
+      await redis.del(fullKey).catch((err) => {
+        logger.warn({ err: err?.message || err, fullKey }, "rate_limiter_redis_del_failed");
+      });
     }
   }
 

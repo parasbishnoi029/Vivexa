@@ -7,6 +7,7 @@ import { sendEmail } from "../emailService";
 import { isBriefingDueWithCron } from "./cronSchedule";
 import { buildBriefingPdfBuffer } from "./briefingPdfGenerator";
 import { distributedRateLimiter } from "./distributedRateLimiter";
+import { logger } from "../utils/logger";
 
 function escapeHtmlEmail(input: string): string {
   return String(input || "")
@@ -344,10 +345,15 @@ export async function runDueScheduledBriefings(nowMs: number = Date.now()): Prom
     try {
       await executeScheduledBriefing(b.id);
       executed.push(b.id);
-    } catch {
-      await PurePostgresStore.updateScheduledBriefing(b.id, { last_status: "failed" }).catch(() => {});
+    } catch (runErr: any) {
+      logger.error({ err: runErr?.message || runErr, briefingId: b.id }, "scheduled_briefing_execution_failed");
+      await PurePostgresStore.updateScheduledBriefing(b.id, { last_status: "failed" }).catch((updErr) => {
+        logger.error({ err: updErr?.message || updErr, briefingId: b.id }, "scheduled_briefing_status_update_failed");
+      });
     } finally {
-      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch(() => {});
+      await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch((relErr) => {
+        logger.warn({ err: relErr?.message || relErr, lockKey }, "scheduled_briefing_lock_release_failed");
+      });
     }
   }
   return { checked: all.length, executed, skippedLocked };

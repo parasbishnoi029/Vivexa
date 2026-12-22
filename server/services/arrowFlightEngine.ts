@@ -44,6 +44,34 @@ export interface ArrowQueryResult {
   ipcBufferBase64?: string;
   rlsApplied: boolean;
   astValidated: boolean;
+  sourceRowCounts?: Record<string, number>;
+  joinExplosionDetected?: boolean;
+  warnings?: string[];
+}
+
+export function detectJoinExplosion(
+  sourceRowCounts: Record<string, number>,
+  outputRowCount: number,
+  sql: string
+): { exploded: boolean; warning: string | null; maxSourceRows: number } {
+  const hasJoin = /\bJOIN\b/i.test(sql);
+  const counts = Object.values(sourceRowCounts).filter((n) => Number.isFinite(n) && n >= 0);
+  if (!hasJoin || counts.length === 0) {
+    return { exploded: false, warning: null, maxSourceRows: counts.length > 0 ? Math.max(...counts) : 0 };
+  }
+  const maxSourceRows = Math.max(...counts);
+  if (maxSourceRows > 0 && outputRowCount > maxSourceRows) {
+    const ratio = (outputRowCount / maxSourceRows).toFixed(2);
+    const breakdown = Object.entries(sourceRowCounts)
+      .map(([tbl, cnt]) => `${tbl}=${cnt}`)
+      .join(", ");
+    return {
+      exploded: true,
+      maxSourceRows,
+      warning: `Possible duplicate-row / join explosion detected: JOIN query returned ${outputRowCount} rows, exceeding the largest input table (${maxSourceRows} rows; ${ratio}x; sources: ${breakdown}). Check join key uniqueness before aggregating.`,
+    };
+  }
+  return { exploded: false, warning: null, maxSourceRows };
 }
 
 interface PendingSqlRequest {
@@ -689,6 +717,19 @@ export class ArrowFlightEngineService {
       }
     }
 
+    const sourceRowCounts: Record<string, number> = {};
+    for (const tbl of referencedTables) {
+      const cached = this.rawTableCache.get(tbl);
+      const lakeMeta = this.tableLakeMeta.get(tbl);
+      if (cached) {
+        sourceRowCounts[tbl] = cached.length;
+      } else if (lakeMeta?.rowCount != null && lakeMeta.rowCount > 0) {
+        sourceRowCounts[tbl] = lakeMeta.rowCount;
+      }
+    }
+    const joinCheck = detectJoinExplosion(sourceRowCounts, execRes.rowCount, trimmedSql);
+    const warnings: string[] = joinCheck.warning ? [joinCheck.warning] : [];
+
     const executionMs = (performance.now() - start).toFixed(2);
 
     return {
@@ -700,6 +741,9 @@ export class ArrowFlightEngineService {
       ipcBufferBase64: ipcBase64,
       rlsApplied: true,
       astValidated: true,
+      sourceRowCounts,
+      joinExplosionDetected: joinCheck.exploded,
+      warnings,
     };
   }
 

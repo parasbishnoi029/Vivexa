@@ -142,7 +142,9 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
     try {
       const { data: authList } = await adminClient.auth.admin.listUsers();
       if (authList?.users) authUsers = authList.users;
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "org_auth_list_users_failed");
+    }
 
     // Auto-heal accepted invitations into workspace_members if missing
     try {
@@ -176,7 +178,9 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
           }
         }
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, workspaceId: workspace.id }, "org_auto_heal_invitations_failed");
+    }
 
     const profileMap = new Map((profiles || []).map((p: any) => [p.user_id, p]));
     const settingsMap = new Map((settingsList || []).map((s: any) => [s.user_id, s.preferences || {}]));
@@ -188,7 +192,9 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
         try {
           const { data: singleAuth } = await adminClient.auth.admin.getUserById(uid);
           if (singleAuth?.user) authUserMap.set(uid, singleAuth.user);
-        } catch (_) {}
+        } catch (err: any) {
+          logger.warn({ err: err?.message || err, userId: uid }, "org_auth_get_user_by_id_failed");
+        }
       }
     }
 
@@ -235,7 +241,9 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
             u = singleAuth.user;
             authUserMap.set(m.user_id, u);
           }
-        } catch (_) {}
+        } catch (err: any) {
+          logger.warn({ err: err?.message || err, userId: m.user_id }, "org_member_auth_lookup_failed");
+        }
       }
       const p = profileMap.get(m.user_id);
       const s = (settingsMap.get(m.user_id) || {}) as any;
@@ -311,7 +319,9 @@ organizationRouter.get("/data", async (req: express.Request, res: express.Respon
         .order("created_at", { ascending: false })
         .limit(25);
       if (dbActivity?.length) activity = dbActivity;
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, workspaceId: workspace.id }, "org_audit_activity_query_failed");
+    }
 
     return res.json(
       orgSuccessResponse({

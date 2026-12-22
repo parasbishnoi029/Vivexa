@@ -11,6 +11,7 @@ import { isUserAdmin } from "../utils/rbac";
 import { encryptConnectorSecret, decryptConnectorSecret } from "../utils/secretVault";
 import { issueEnterpriseSsoSession } from "./localAuth";
 import { resolveRuntimeSecret } from "../utils/runtimeSecrets";
+import { logger } from "../utils/logger";
 
 export const ssoPublicRouter = express.Router();
 export const ssoAdminRouter = express.Router();
@@ -195,7 +196,9 @@ export async function issueOneTimeSsoCode(sessionPayload: any): Promise<string> 
         [code, JSON.stringify(sessionPayload), expiresAt]
       );
       // Opportunistic expired row cleanup
-      pgQuery(`DELETE FROM vivexa_sso_codes WHERE expires_at < NOW()`).catch(() => {});
+      pgQuery(`DELETE FROM vivexa_sso_codes WHERE expires_at < NOW()`).catch((err) => {
+        logger.warn({ err: err?.message || err }, "sso_expired_codes_cleanup_failed");
+      });
       return code;
     } catch {
       // Fall through to local memory cache on transient DB failure

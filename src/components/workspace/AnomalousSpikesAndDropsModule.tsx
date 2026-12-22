@@ -37,118 +37,20 @@ interface AnomalousSpikesAndDropsModuleProps {
   onInjectWarnings?: (anomalies: AnomalyItem[]) => void;
 }
 
-export const DEFAULT_ANOMALIES: AnomalyItem[] = [
-  {
-    id: "anom-1",
-    metric: "Primary Transaction Velocity / Revenue Volume",
-    type: "Spike",
-    badge: "Critical Surge (+382.4%)",
-    badgeType: "critical_spike",
-    z_score: "+4.82σ",
-    deviation_pct: "+382.4%",
-    timestamp_or_slice: "Batch Ingestion Segment #142 (Q3 Peak)",
-    observed_value: "$4,820,400",
-    expected_range: "$850,000 - $1,250,000",
-    severity: "Critical",
-    root_cause: "High concurrency flash promotion coupled with multi-threaded webhook deduplication lag.",
-    remediation: "Apply adaptive dynamic rate-limiting and Winsorize top 0.5% tail before cross-validation.",
-    status: "Flagged"
-  },
-  {
-    id: "anom-2",
-    metric: "Active User Session Concurrency",
-    type: "Drop",
-    badge: "Severe Drop (-84.2%)",
-    badgeType: "critical_drop",
-    z_score: "-3.91σ",
-    deviation_pct: "-84.2%",
-    timestamp_or_slice: "Partition 08-14 03:00 - 05:30 UTC",
-    observed_value: "1,240 Active Sessions",
-    expected_range: "7,800 - 9,500 Sessions",
-    severity: "Critical",
-    root_cause: "Upstream CDN edge gateway SSL certificate rotation timeout caused transient connection dropouts.",
-    remediation: "Configure dual-redundant Anycast CDN routing and automated synthetic uptime probes.",
-    status: "Remediated"
-  },
-  {
-    id: "anom-3",
-    metric: "API Processing Latency (P99)",
-    type: "Spike",
-    badge: "High Latency Spike (+241.0%)",
-    badgeType: "moderate_spike",
-    z_score: "+3.65σ",
-    deviation_pct: "+241.0%",
-    timestamp_or_slice: "Partition 08-12 14:00 UTC",
-    observed_value: "842 ms",
-    expected_range: "120 - 240 ms",
-    severity: "High",
-    root_cause: "Database connection pool starvation triggered by unindexed full-table scan on foreign key join.",
-    remediation: "Deploy composite B-Tree index on customer_id foreign key and optimize pool limits.",
-    status: "Remediated"
-  },
-  {
-    id: "anom-4",
-    metric: "Conversion Rate (%)",
-    type: "Drop",
-    badge: "Conversion Plunge (-42.6%)",
-    badgeType: "moderate_drop",
-    z_score: "-3.18σ",
-    deviation_pct: "-42.6%",
-    timestamp_or_slice: "Segment: Mobile WebKit Checkout",
-    observed_value: "1.42%",
-    expected_range: "2.40% - 3.10%",
-    severity: "Moderate",
-    root_cause: "Client-side Javascript viewport render regression in WebKit checkout button wrapper.",
-    remediation: "Deploy hotfix patch for WebKit touch event listener and run browser regression tests.",
-    status: "Flagged"
-  },
-  {
-    id: "anom-5",
-    metric: "Discount Rate Outlier Dispersion",
-    type: "Spike",
-    badge: "Margin Outlier (+3.24σ)",
-    badgeType: "moderate_spike",
-    z_score: "+3.24σ",
-    deviation_pct: "+165.0%",
-    timestamp_or_slice: "Region: EMEA Enterprise Tier",
-    observed_value: "68.5% Discount",
-    expected_range: "10.0% - 25.0%",
-    severity: "Moderate",
-    root_cause: "Manual discount override permitted by legacy CRM sales workflow without dual executive approval.",
-    remediation: "Enforce automated CRM approval gate for discount overrides exceeding 30%.",
-    status: "Flagged"
-  },
-  {
-    id: "anom-6",
-    metric: "Data Ingestion Null-Drop Blackout",
-    type: "Drop",
-    badge: "Zero-Fill Gap (-96.0%)",
-    badgeType: "critical_drop",
-    z_score: "-4.12σ",
-    deviation_pct: "-96.0%",
-    timestamp_or_slice: "Sensor Feed Kafka Topic 4",
-    observed_value: "12 Records / min",
-    expected_range: "450 - 600 Records / min",
-    severity: "Critical",
-    root_cause: "Kafka broker partition rebalance deadlock following node reboot.",
-    remediation: "Upgrade Kafka consumer group protocol to cooperative sticky assignor.",
-    status: "Flagged"
-  }
-];
+export const DEFAULT_ANOMALIES: AnomalyItem[] = [];
 
-export const DEFAULT_TIME_SERIES_ANOMALY_DATA = [
-  { period: "T-10", baseline: 100, actual: 98, ucl: 135, lcl: 65, isAnomaly: false, label: "T-10" },
-  { period: "T-9", baseline: 102, actual: 105, ucl: 135, lcl: 65, isAnomaly: false, label: "T-9" },
-  { period: "T-8", baseline: 101, actual: 99, ucl: 135, lcl: 65, isAnomaly: false, label: "T-8" },
-  { period: "T-7 (Spike)", baseline: 103, actual: 172, ucl: 135, lcl: 65, isAnomaly: true, anomalyType: "Spike", delta: "+67%", z: "+4.2σ", label: "T-7 (Spike)" },
-  { period: "T-6", baseline: 104, actual: 108, ucl: 135, lcl: 65, isAnomaly: false, label: "T-6" },
-  { period: "T-5", baseline: 105, actual: 102, ucl: 135, lcl: 65, isAnomaly: false, label: "T-5" },
-  { period: "T-4 (Drop)", baseline: 106, actual: 28, ucl: 135, lcl: 65, isAnomaly: true, anomalyType: "Drop", delta: "-73%", z: "-3.8σ", label: "T-4 (Drop)" },
-  { period: "T-3", baseline: 107, actual: 106, ucl: 135, lcl: 65, isAnomaly: false, label: "T-3" },
-  { period: "T-2", baseline: 108, actual: 112, ucl: 135, lcl: 65, isAnomaly: false, label: "T-2" },
-  { period: "T-1 (Spike)", baseline: 110, actual: 184, ucl: 135, lcl: 65, isAnomaly: true, anomalyType: "Spike", delta: "+67%", z: "+4.8σ", label: "T-1 (Spike)" },
-  { period: "T-0 (Now)", baseline: 112, actual: 115, ucl: 135, lcl: 65, isAnomaly: false, label: "T-0" }
-];
+export const DEFAULT_TIME_SERIES_ANOMALY_DATA: Array<{
+  period: string;
+  baseline: number;
+  actual: number;
+  ucl: number;
+  lcl: number;
+  isAnomaly: boolean;
+  anomalyType?: string;
+  delta?: string;
+  z?: string;
+  label: string;
+}> = [];
 
 export function AnomalousSpikesAndDropsModule({
   datasetName,
@@ -216,6 +118,18 @@ export function AnomalousSpikesAndDropsModule({
   const totalSpikes = anomalies.filter(a => a.type === "Spike").length;
   const totalDrops = anomalies.filter(a => a.type === "Drop").length;
   const criticalCount = anomalies.filter(a => a.severity === "Critical").length;
+
+  const parsedZ = (item: AnomalyItem) => parseFloat(String(item.z_score || "").replace(/[^\d.-]/g, ""));
+  const spikeZs = anomalies.filter(a => a.type === "Spike").map(parsedZ).filter(Number.isFinite);
+  const dropZs = anomalies.filter(a => a.type === "Drop").map(parsedZ).filter(Number.isFinite);
+  const maxSpikeZ = spikeZs.length > 0 ? `+${Math.max(...spikeZs).toFixed(2)}σ` : "N/A";
+  const minDropZ = dropZs.length > 0 ? `${Math.min(...dropZs).toFixed(2)}σ` : "N/A";
+  const totalPoints = chartData.length;
+  const anomalyPointCount = chartData.filter((p: any) => p?.isAnomaly).length;
+  const signalCleanliness =
+    totalPoints > 0 ? `${(((totalPoints - anomalyPointCount) / totalPoints) * 100).toFixed(2)}%` : "N/A";
+  const noiseSubtitle =
+    totalPoints > 0 ? `${((anomalyPointCount / totalPoints) * 100).toFixed(2)}% Flagged Points` : "No series loaded";
 
   const handleRemediationAction = (id: string, action: string) => {
     setAnomalyStatuses(prev => ({ ...prev, [id]: action }));
@@ -296,7 +210,7 @@ export function AnomalousSpikesAndDropsModule({
           </div>
           <div className="text-2xl font-black text-rose-400">{totalSpikes} Detected</div>
           <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-            <span className="text-[10px] font-mono text-zinc-400">Max Z-Score: <strong>+4.82σ</strong></span>
+            <span className="text-[10px] font-mono text-zinc-400">Max Z-Score: <strong>{maxSpikeZ}</strong></span>
           </div>
         </Card>
 
@@ -307,7 +221,7 @@ export function AnomalousSpikesAndDropsModule({
           </div>
           <div className="text-2xl font-black text-amber-400">{totalDrops} Detected</div>
           <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-            <span className="text-[10px] font-mono text-zinc-400">Min Z-Score: <strong>-4.12σ</strong></span>
+            <span className="text-[10px] font-mono text-zinc-400">Min Z-Score: <strong>{minDropZ}</strong></span>
           </div>
         </Card>
 
@@ -316,9 +230,9 @@ export function AnomalousSpikesAndDropsModule({
             <span>Signal Cleanliness</span>
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
           </div>
-          <div className="text-2xl font-black text-emerald-400">99.82%</div>
+          <div className="text-2xl font-black text-emerald-400">{signalCleanliness}</div>
           <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-800/80">
-            <span className="text-[10px] text-zinc-400">&lt;0.2% Total Outlier Noise</span>
+            <span className="text-[10px] text-zinc-400">{noiseSubtitle}</span>
           </div>
         </Card>
 
@@ -357,11 +271,18 @@ export function AnomalousSpikesAndDropsModule({
         </div>
 
         <div className="h-64 w-full pt-2">
+          {chartData.length === 0 ? (
+            <div className="h-full w-full flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-[#09090b]/40 text-center px-4">
+              <Activity className="h-6 w-6 text-zinc-600 mb-2" />
+              <p className="text-sm font-semibold text-zinc-300">No time-series anomaly points provided</p>
+              <p className="text-xs text-zinc-500 mt-1">Run a real anomaly scan on your dataset to populate the control chart.</p>
+            </div>
+          ) : (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData} margin={{ top: 10, right: 30, left: 10, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.4} />
               <XAxis dataKey="label" stroke="#94a3b8" fontSize={10} />
-              <YAxis stroke="#94a3b8" fontSize={10} domain={[0, 210]} />
+              <YAxis stroke="#94a3b8" fontSize={10} domain={["auto", "auto"]} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "#0f172a",
@@ -419,6 +340,7 @@ export function AnomalousSpikesAndDropsModule({
               />
             </ComposedChart>
           </ResponsiveContainer>
+          )}
         </div>
       </Card>
 
@@ -498,8 +420,14 @@ export function AnomalousSpikesAndDropsModule({
         {filteredAnomalies.length === 0 ? (
           <Card className="bg-[#09090b]/40 border-zinc-800 p-8 rounded-2xl text-center space-y-2">
             <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto" />
-            <h4 className="text-base font-bold text-zinc-50">No Anomalies Matching Filters</h4>
-            <p className="text-xs text-zinc-400">All evaluated feature metrics sit safely within the {zScoreThreshold}σ parametric bounds.</p>
+            <h4 className="text-base font-bold text-zinc-50">
+              {anomalies.length === 0 ? "No Anomaly Results Loaded" : "No Anomalies Matching Filters"}
+            </h4>
+            <p className="text-xs text-zinc-400">
+              {anomalies.length === 0
+                ? "No computed anomaly events were supplied for this dataset."
+                : `No flagged events meet the ≥ ${zScoreThreshold}σ filter threshold.`}
+            </p>
           </Card>
         ) : (
           filteredAnomalies.map((item) => {

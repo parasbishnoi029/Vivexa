@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { SandboxExecutionResult, SecurityASTGuard } from "./SandboxExecutionEngine";
+import { logger } from "../utils/logger";
 
 export interface E2BSandboxConfig {
   apiKey?: string;
@@ -178,7 +179,9 @@ export class E2BExecutionConnector {
           fetch(`https://api.e2b.dev/sandboxes/${sandboxId}`, {
             method: "DELETE",
             headers: { "X-API-Key": configuredE2BKey.trim() },
-          }).catch(() => {});
+          }).catch((err) => {
+            logger.warn({ err: err?.message || err, sandboxId }, "e2b_sandbox_cleanup_failed");
+          });
         }
       } catch (e2bErr: any) {
         pod.status = "READY";

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { createConfiguredSupabaseClient } from "./utils/supabaseClientFactory";
 import { logger } from "./utils/logger";
@@ -851,7 +852,7 @@ export async function sendEmail({ recipient, template, subject, data, attachment
 
     if (activeProvider === "Development Sandbox") {
       logData.status = "delivered";
-      logData.provider_message_id = `sandbox-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 8)}`;
+      logData.provider_message_id = `sandbox-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
       logData.delivered_at = new Date().toISOString();
       logger.info(
         { messageId: logData.provider_message_id, attachments: attachments?.length || 0 },
@@ -918,7 +919,7 @@ export async function sendEmail({ recipient, template, subject, data, attachment
 
       if (response.ok) {
         logData.status = "delivered";
-        logData.provider_message_id = response.headers.get("x-message-id") || `sg-${Math.random().toString(36).substring(7)}`;
+        logData.provider_message_id = response.headers.get("x-message-id") || `sg-${crypto.randomUUID().slice(0, 8)}`;
         logData.delivered_at = new Date().toISOString();
         logger.info({ provider: "SendGrid", messageId: logData.provider_message_id }, "Email delivered");
       } else {
@@ -1011,7 +1012,9 @@ export async function sendEmail({ recipient, template, subject, data, attachment
       if (dbErr && !dbErr.message?.includes("schema cache") && dbErr.code !== 'PGRST205') {
         logger.warn({ err: dbErr.message }, "Could not save failed email log");
       }
-    } catch (e) {}
+    } catch (e: any) {
+      logger.warn({ err: e?.message || e }, "email_failed_log_insert_exception");
+    }
 
     return { success: false, error: error.message };
   }

@@ -210,6 +210,11 @@ def handle_forecast(params):
             )
         return fitted, preds, {"period": P, "sin_coef": round(sin_c, 4), "cos_coef": round(cos_c, 4)}
 
+    naive_metrics = None
+    if train_len >= 1 and holdout_len >= 1:
+        naive_preds = [train_vals[-1]] * len(test_vals)
+        naive_metrics = evaluate_metrics(test_vals, naive_preds)
+
     def build_model_result(name, fit_fn):
         if train_len >= 4 and holdout_len >= 1:
             _, holdout_preds, _ = fit_fn(train_vals, holdout_len)
@@ -236,15 +241,36 @@ def handle_forecast(params):
                 "upper": round(pred + bound, 4)
             })
 
+        beats_naive = True
+        naive_warning = None
+        if naive_metrics is not None:
+            if naive_metrics["mape"] > 1e-9:
+                beats_naive = oos_metrics["mape"] < naive_metrics["mape"] - 1e-6
+            else:
+                beats_naive = oos_metrics["rmse"] < naive_metrics["rmse"] - 1e-6
+            if not beats_naive:
+                naive_warning = (
+                    f"Model '{name}' did not beat the naive 'same as last period' baseline on holdout data "
+                    f"(model MAPE {oos_metrics['mape']}% vs naive {naive_metrics['mape']}%, "
+                    f"RMSE {oos_metrics['rmse']} vs naive {naive_metrics['rmse']})."
+                )
+
         return {
             "model_name": name,
             "forecast": forecast_points,
             "fitted": [round(f, 4) for f in full_fitted],
+            "naiveBaselineMape": naive_metrics["mape"] if naive_metrics is not None else None,
+            "naiveBaselineSmape": naive_metrics["smape"] if naive_metrics is not None else None,
+            "naiveBaselineRmse": naive_metrics["rmse"] if naive_metrics is not None else None,
+            "beatsNaiveBaseline": beats_naive if naive_metrics is not None else None,
+            "naiveBaselineWarning": naive_warning,
             "parameters": {
                 **model_params,
                 "validationProtocol": "Walk-Forward Out-of-Sample Holdout (80/20)",
                 "trainObservations": train_len,
-                "holdoutObservations": holdout_len
+                "holdoutObservations": holdout_len,
+                "naive_baseline_mape": naive_metrics["mape"] if naive_metrics is not None else None,
+                "beats_naive_baseline": beats_naive if naive_metrics is not None else None,
             },
             **oos_metrics
         }
@@ -287,13 +313,102 @@ def handle_prediction_model(payload):
     if n < 8 or len(feature_cols) == 0:
         raise ValueError("Insufficient valid training records or feature columns.")
 
+    # 1. Split train/test indices BEFORE any preprocessing, imputation, encoding, or scaling
+    train_idx = [i for i in range(n) if i % 5 != 0]
+    test_idx = [i for i in range(n) if i % 5 == 0]
+    if len(test_idx) < 2:
+        split = max(2, int(n * 0.8))
+        train_idx = list(range(split))
+        test_idx = list(range(split, n))
+
+    train_rows = [valid_rows[i] for i in train_idx]
+    y_raw = [r.get(target_col) for r in valid_rows]
+    y_train_raw = [y_raw[i] for i in train_idx]
+
+    y_nums = [safe_float(v) for v in y_raw]
+    valid_y_nums = [v for v in y_nums if v is not None]
+    unique_y = set(str(v).strip() for v in y_raw)
+    force_class = (
+        ('class' in model_type.lower()) or
+        (len(valid_y_nums) < len(y_raw) * 0.9) or
+        (2 <= len(unique_y) <= 6 and 'regress' not in model_type.lower())
+    )
+    task_mode = 'classification' if force_class else 'regression'
+
+    # 2. Detect & block obvious target-leakage columns using training data only
+    leakage_name_tokens = (
+        "future_", "post_", "actual_outcome", "target_leak", "label_leak",
+        "ground_truth", "y_true", "next_period_", "leak_", "_leak", "_target"
+    )
+    norm_target = target_col.strip().lower()
+    blocked_leakage_columns = []
+    leakage_warnings = []
+    clean_feature_cols = []
+
+    def _pearson_abs(xs, ys):
+        m = len(xs)
+        if m < 6:
+            return None
+        mx = statistics.fmean(xs)
+        my = statistics.fmean(ys)
+        num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+        dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
+        dy = math.sqrt(sum((y - my) ** 2 for y in ys))
+        if dx < 1e-12 or dy < 1e-12:
+            return None
+        return abs(num / (dx * dy))
+
+    for fc in feature_cols:
+        norm_fc = fc.strip().lower()
+        reason = None
+
+        if norm_fc == norm_target or any(tok in norm_fc for tok in leakage_name_tokens):
+            reason = f"name indicates potential post-outcome/target leakage"
+        else:
+            # Check exact string copy of target on training rows
+            pairs_str = [
+                (str(r.get(fc, "")).strip().lower(), str(yt).strip().lower())
+                for r, yt in zip(train_rows, y_train_raw)
+                if r.get(fc) is not None and str(r.get(fc)).strip() != ""
+            ]
+            if len(pairs_str) >= 6 and all(a == b for a, b in pairs_str):
+                reason = "identical to target column on training split"
+
+            # Check near-perfect numeric correlation (|r| >= 0.995) on training rows
+            if reason is None and task_mode == 'regression':
+                pairs_num = []
+                for r, yt in zip(train_rows, y_train_raw):
+                    fx = safe_float(r.get(fc))
+                    fy = safe_float(yt)
+                    if fx is not None and fy is not None:
+                        pairs_num.append((fx, fy))
+                if len(pairs_num) >= 6:
+                    r_abs = _pearson_abs([p[0] for p in pairs_num], [p[1] for p in pairs_num])
+                    if r_abs is not None and r_abs >= 0.995:
+                        reason = f"near-perfect correlation with target on training split (|r|={r_abs:.4f} >= 0.995)"
+
+        if reason is not None:
+            blocked_leakage_columns.append(fc)
+            leakage_warnings.append(f"Blocked feature '{fc}': {reason}.")
+        else:
+            clean_feature_cols.append(fc)
+
+    if len(clean_feature_cols) == 0:
+        raise ValueError(
+            "All candidate feature columns were blocked as potential target leakage: "
+            + "; ".join(leakage_warnings)
+        )
+
+    feature_cols = clean_feature_cols
+
+    # 3. Fit feature types, one-hot categories, and numeric medians STRICTLY on train_rows
     col_is_numeric = {}
     one_hot_categories = {}
     expanded_feature_names = []
     expanded_to_base_col = []
 
     for fc in feature_cols:
-        vals = [r.get(fc) for r in valid_rows if r.get(fc) is not None and str(r.get(fc)).strip() != '']
+        vals = [r.get(fc) for r in train_rows if r.get(fc) is not None and str(r.get(fc)).strip() != '']
         nums = [safe_float(v) for v in vals]
         valid_nums = [x for x in nums if x is not None]
         if len(vals) > 0 and (len(valid_nums) / len(vals)) >= 0.8:
@@ -312,7 +427,7 @@ def handle_prediction_model(payload):
     num_medians = {}
     for fc in feature_cols:
         if col_is_numeric[fc]:
-            v_list = [safe_float(r.get(fc)) for r in valid_rows]
+            v_list = [safe_float(r.get(fc)) for r in train_rows]
             v_clean = [x for x in v_list if x is not None]
             num_medians[fc] = statistics.median(v_clean) if v_clean else 0.0
 
@@ -328,39 +443,24 @@ def handle_prediction_model(payload):
                     vec.append(1.0 if raw_s == cat_val else 0.0)
         return vec
 
+    X_train_raw = [encode_row(valid_rows[i]) for i in train_idx]
     X_all = [encode_row(r) for r in valid_rows]
-    y_raw = [r.get(target_col) for r in valid_rows]
 
-    y_nums = [safe_float(v) for v in y_raw]
-    valid_y_nums = [v for v in y_nums if v is not None]
-    unique_y = set(str(v).strip() for v in y_raw)
-    force_class = (
-        ('class' in model_type.lower()) or
-        (len(valid_y_nums) < len(y_raw) * 0.9) or
-        (2 <= len(unique_y) <= 6 and 'regress' not in model_type.lower())
-    )
-    task_mode = 'classification' if force_class else 'regression'
-
+    # 4. Fit Z-score standardization STRICTLY on training rows only
     p = len(expanded_feature_names)
     means = []
     stds = []
+    n_train = len(train_idx)
     for j in range(p):
-        col_vals = [X_all[i][j] for i in range(n)]
-        m = statistics.fmean(col_vals)
-        s = statistics.stdev(col_vals) if n > 1 else 1.0
+        col_vals = [X_train_raw[i][j] for i in range(n_train)]
+        m = statistics.fmean(col_vals) if col_vals else 0.0
+        s = statistics.stdev(col_vals) if n_train > 1 else 1.0
         if s < 1e-9:
             s = 1.0
         means.append(m)
         stds.append(s)
 
     X_std = [[(X_all[i][j] - means[j]) / stds[j] for j in range(p)] for i in range(n)]
-
-    train_idx = [i for i in range(n) if i % 5 != 0]
-    test_idx = [i for i in range(n) if i % 5 == 0]
-    if len(test_idx) < 2:
-        split = max(2, int(n * 0.8))
-        train_idx = list(range(split))
-        test_idx = list(range(split, n))
 
     def solve_ridge(X_tr, y_tr, lam=1.0):
         d = len(X_tr[0]) + 1
@@ -538,10 +638,13 @@ def handle_prediction_model(payload):
             }
 
     top_feat = feature_importance[0] if feature_importance else {"name": "N/A", "importance": 0}
+    metrics["splitBeforePreprocessing"] = True
+    metrics["blockedLeakageColumns"] = blocked_leakage_columns
+    leak_note = f" Blocked {len(blocked_leakage_columns)} leakage column(s): {', '.join(blocked_leakage_columns)}." if blocked_leakage_columns else ""
     python_summary = (
-        f"Python 3.11 {task_mode} solver (One-Hot encoded) trained on {metrics['trainSize']} records and evaluated on {metrics['testSize']} holdout test records for target '{target_col}'. "
+        f"Python 3.11 {task_mode} solver (pre-split One-Hot + Z-Score) trained on {metrics['trainSize']} records and evaluated on {metrics['testSize']} holdout test records for target '{target_col}'. "
         f"Holdout performance: {metrics['accuracy']}, {metrics['precision']}, {metrics['recall']} (F1/Split: {metrics['f1Score']}). "
-        f"Top predictive driver: '{top_feat['name']}' ({top_feat['importance']}% relative importance)."
+        f"Top predictive driver: '{top_feat['name']}' ({top_feat['importance']}% relative importance).{leak_note}"
     )
 
     return {
@@ -551,5 +654,8 @@ def handle_prediction_model(payload):
         "metrics": metrics,
         "featureImportance": feature_importance,
         "inferencePrediction": inference_prediction,
-        "pythonSummary": python_summary
+        "pythonSummary": python_summary,
+        "splitBeforePreprocessing": True,
+        "blockedLeakageColumns": blocked_leakage_columns,
+        "leakageWarnings": leakage_warnings,
     }

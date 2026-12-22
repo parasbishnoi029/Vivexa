@@ -17,6 +17,11 @@ export interface PythonForecastResult {
   smape: number;
   wape: number;
   r2: number;
+  naiveBaselineMape?: number | null;
+  naiveBaselineSmape?: number | null;
+  naiveBaselineRmse?: number | null;
+  beatsNaiveBaseline?: boolean | null;
+  naiveBaselineWarning?: string | null;
   parameters?: Record<string, any>;
 }
 
@@ -113,6 +118,9 @@ export interface PythonPredictionResult {
   featureImportance: Array<{ name: string; importance: number }>;
   inferencePrediction: any;
   pythonSummary: string;
+  splitBeforePreprocessing?: boolean;
+  blockedLeakageColumns?: string[];
+  leakageWarnings?: string[];
   executionMs: number;
 }
 

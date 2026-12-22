@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
@@ -171,7 +172,7 @@ notebookRouter.post('/run', async (req, res) => {
           fs.mkdirSync(tempDir, { recursive: true });
         }
         const safeUser = String(user.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
-        const ephemeralName = `nb_inline_${safeUser}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.csv`;
+        const ephemeralName = `nb_inline_${safeUser}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.csv`;
         const resolvedTemp = path.resolve(tempDir, ephemeralName);
         if (resolvedTemp.startsWith(tempDir + path.sep)) {
           const headers = Object.keys(cappedRows[0]);

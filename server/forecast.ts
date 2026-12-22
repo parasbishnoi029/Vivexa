@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import express from "express";
 import { isUserAdmin } from "./utils/rbac";
 import pg from "pg";
@@ -726,7 +727,7 @@ forecastRouter.post('/generate', enforceAiQuotaMiddleware, async (req, res) => {
       if (saveErr) {
         logger.warn({ err: saveErr.message }, "Could not persist forecast to DB table; returning generated result directly");
         returnedResult = {
-          id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          id: `fc_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
           created_at: new Date().toISOString(),
           ...forecastPayload,
           twoStepPipeline

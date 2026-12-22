@@ -245,7 +245,9 @@ export function incrementUserUsage(userId: string, count: number = 1): number {
 
 export function resetUserUsage(userId: string): void {
   userAiUsageMirror.set(userId, { count: 0, lastReset: Date.now() });
-  distributedRateLimiter.resetCounter("ai_quota", userId).catch(() => {});
+  distributedRateLimiter.resetCounter("ai_quota", userId).catch((err) => {
+    logger.warn({ err: err?.message || err, userId }, "limits_ai_quota_reset_failed");
+  });
 }
 
 // 1. Sliding Window Rate Limiter Middleware (Redis-backed across replicas)

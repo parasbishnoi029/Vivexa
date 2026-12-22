@@ -107,7 +107,9 @@ export async function runDecisionCheckpointSweep(): Promise<{
     logger.error({ err: message }, "decision_checkpoint_sweep_error");
     return { skipped: true, reason: message, evaluated: 0, signed: 0 };
   } finally {
-    await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch(() => {});
+    await distributedRateLimiter.releaseDistributedLock(lockKey, lockToken).catch((err) => {
+      logger.warn({ err: err?.message || err, lockKey }, "decision_checkpoint_lock_release_failed");
+    });
   }
 }
 
@@ -119,12 +121,16 @@ export function startDecisionCheckpointScheduler(): void {
   );
   // Defer initial sweep slightly so boot stays instantaneous
   const initialTimer = setTimeout(() => {
-    runDecisionCheckpointSweep().catch(() => {});
+    runDecisionCheckpointSweep().catch((err) => {
+      logger.error({ err: err?.message || err }, "decision_checkpoint_initial_sweep_failed");
+    });
   }, 30_000);
   if (typeof initialTimer.unref === "function") initialTimer.unref();
 
   sweepTimer = setInterval(() => {
-    runDecisionCheckpointSweep().catch(() => {});
+    runDecisionCheckpointSweep().catch((err) => {
+      logger.error({ err: err?.message || err }, "decision_checkpoint_interval_sweep_failed");
+    });
   }, intervalMs);
   if (typeof sweepTimer.unref === "function") sweepTimer.unref();
 

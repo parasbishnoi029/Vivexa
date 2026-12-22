@@ -434,9 +434,23 @@ Return ONLY a valid JSON object matching this exact schema (NO raw digits anywhe
         formula: "y_hat_{T+h} ± z_{alpha/2} * sigma_oos * sqrt(1 + 0.08 * h)",
         pythonCode: "bound = z_score * std_dev_oos * math.sqrt(1.0 + 0.08 * h)",
       },
+      ...(pyForecast.naiveBaselineMape != null
+        ? [
+            {
+              label: "Naive Baseline MAPE (Same as Last Period)",
+              value: `${pyForecast.naiveBaselineMape}% (${pyForecast.beatsNaiveBaseline ? "beaten by model" : "not beaten"})`,
+              rawValue: pyForecast.naiveBaselineMape,
+              column: params.targetColumn,
+              formula: "y_hat_naive(t) = y_{train_last}",
+              pythonCode: "naive_preds = [train_vals[-1]] * len(test_vals)",
+              sampleSize: params.values.length,
+            },
+          ]
+        : []),
     ];
 
-    const pythonSummary = `Python 3.11 time-series solver selected '${pyForecast.model_name}' for '${params.targetColumn}' across ${params.values.length} historical ${params.freq.toLowerCase()} observations (latest actual: ${lastHist.toLocaleString()}, earliest: ${firstHist.toLocaleString()}). Out-of-sample walk-forward backtest error metrics: MAPE ${pyForecast.mape}%, sMAPE ${pyForecast.smape}%, RMSE ${pyForecast.rmse.toLocaleString()}, MAE ${pyForecast.mae.toLocaleString()}, R² ${pyForecast.r2}. Over the next ${params.horizon} periods, the target is projected from ${startForecast?.value.toLocaleString() ?? "N/A"} to ${endForecast?.value.toLocaleString() ?? "N/A"} (${deltaPct >= 0 ? "+" : ""}${deltaPct}%) with a ${params.confidenceInterval}% interval of [${endForecast?.lower.toLocaleString() ?? "N/A"}, ${endForecast?.upper.toLocaleString() ?? "N/A"}].`;
+    const naiveNote = pyForecast.naiveBaselineWarning ? ` WARNING: ${pyForecast.naiveBaselineWarning}` : "";
+    const pythonSummary = `Python 3.11 time-series solver selected '${pyForecast.model_name}' for '${params.targetColumn}' across ${params.values.length} historical ${params.freq.toLowerCase()} observations (latest actual: ${lastHist.toLocaleString()}, earliest: ${firstHist.toLocaleString()}). Out-of-sample walk-forward backtest error metrics: MAPE ${pyForecast.mape}%, sMAPE ${pyForecast.smape}%, RMSE ${pyForecast.rmse.toLocaleString()}, MAE ${pyForecast.mae.toLocaleString()}, R² ${pyForecast.r2}. Over the next ${params.horizon} periods, the target is projected from ${startForecast?.value.toLocaleString() ?? "N/A"} to ${endForecast?.value.toLocaleString() ?? "N/A"} (${deltaPct >= 0 ? "+" : ""}${deltaPct}%) with a ${params.confidenceInterval}% interval of [${endForecast?.lower.toLocaleString() ?? "N/A"}, ${endForecast?.upper.toLocaleString() ?? "N/A"}].${naiveNote}`;
 
     const step1: Step1PythonOutput = {
       status: "completed",
@@ -451,6 +465,11 @@ Return ONLY a valid JSON object matching this exact schema (NO raw digits anywhe
         mae: pyForecast.mae,
         wape: pyForecast.wape,
         r2: pyForecast.r2,
+        naiveBaselineMape: pyForecast.naiveBaselineMape ?? null,
+        naiveBaselineSmape: pyForecast.naiveBaselineSmape ?? null,
+        naiveBaselineRmse: pyForecast.naiveBaselineRmse ?? null,
+        beatsNaiveBaseline: pyForecast.beatsNaiveBaseline ?? null,
+        naiveBaselineWarning: pyForecast.naiveBaselineWarning ?? null,
         horizon: params.horizon,
         frequency: params.freq,
         confidenceInterval: params.confidenceInterval,
@@ -548,17 +567,31 @@ Return ONLY a valid JSON object matching this exact schema (NO raw digits anywhe
             },
           ]
         : []),
+      ...(pyPred.blockedLeakageColumns && pyPred.blockedLeakageColumns.length > 0
+        ? [
+            {
+              label: "Blocked Leakage Columns",
+              value: pyPred.blockedLeakageColumns.join(", "),
+              rawValue: pyPred.blockedLeakageColumns.length,
+              column: params.targetColumn,
+              formula: "Excluded on training split when |r| >= 0.995, exact target copy, or leakage name pattern",
+            },
+          ]
+        : []),
     ];
 
     const step1: Step1PythonOutput = {
       status: "completed",
-      engine: `${pyPred.modelEngine} (80/20 Holdout Split)`,
+      engine: `${pyPred.modelEngine} (80/20 Holdout Split, Pre-Split Preprocessing)`,
       executionMs: pyPred.executionMs,
       summary: pyPred.pythonSummary,
       metrics: {
         ...pyPred.metrics,
         featureImportance: pyPred.featureImportance.slice(0, 8),
         inferencePrediction: pyPred.inferencePrediction,
+        splitBeforePreprocessing: pyPred.splitBeforePreprocessing ?? true,
+        blockedLeakageColumns: pyPred.blockedLeakageColumns || [],
+        leakageWarnings: pyPred.leakageWarnings || [],
       },
       verifiedFacts,
     };

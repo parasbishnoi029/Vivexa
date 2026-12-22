@@ -941,24 +941,25 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       ]
     ];
 
-    const anomalyListToUse = rawAnomalies.length > 0 ? rawAnomalies.slice(0, 4) : [
-      { metric: "Transaction_Latency_ms", type: "Sudden Spike", deviation_pct: "+340%", z_score: "+4.12σ", remediation: "Database lock contention during ETL batch. Scaled read replicas." },
-      { metric: "Active_User_Retention", type: "Steep Drop", deviation_pct: "-28.4%", z_score: "-3.45σ", remediation: "Weekend seasonal contraction + token refresh timeout." },
-      { metric: "Error_Rate_Per_Million", type: "Volatility Burst", deviation_pct: "+195%", z_score: "+3.88σ", remediation: "Upstream third-party API timeout. Implemented fallback circuit breaker." },
-      { metric: "Throughput_QPS", type: "Plateau Breach", deviation_pct: "+45%", z_score: "+2.95σ", remediation: "Marketing surge. Infrastructure auto-scaling functioned cleanly." }
-    ];
+    const anomalyListToUse = rawAnomalies.length > 0 ? rawAnomalies.slice(0, 4) : [];
 
-    anomalyListToUse.forEach((anom: any, idx: number) => {
-      const isAlt = idx % 2 === 1;
-      const isSpike = (anom.type || "").toLowerCase().includes("spike") || (anom.z_score || "").includes("+");
+    if (anomalyListToUse.length === 0) {
       anomalyTableRows.push([
-        { text: anom.metric || "-", options: { color: theme.textBright, bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: `${anom.type || "Spike"}`, options: { color: isSpike ? "EF4444" : "F59E0B", bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: `${anom.deviation_pct || "+120%"}`, options: { color: theme.text, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: `${anom.z_score || "±3.5σ"}`, options: { color: isSpike ? "EF4444" : "F59E0B", bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: (anom.remediation || anom.root_cause || "Apply Winsorization").substring(0, 75), options: { color: theme.textMuted, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } }
+        { text: "No anomalies computed", options: { color: theme.textMuted, fill: { color: theme.cardBg }, colspan: 5, align: "center" } }
       ]);
-    });
+    } else {
+      anomalyListToUse.forEach((anom: any, idx: number) => {
+        const isAlt = idx % 2 === 1;
+        const isSpike = (anom.type || "").toLowerCase().includes("spike") || (anom.z_score || "").includes("+");
+        anomalyTableRows.push([
+          { text: anom.metric || "-", options: { color: theme.textBright, bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: `${anom.type || "N/A"}`, options: { color: isSpike ? "EF4444" : "F59E0B", bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: `${anom.deviation_pct || "N/A"}`, options: { color: theme.text, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: `${anom.z_score || "N/A"}`, options: { color: isSpike ? "EF4444" : "F59E0B", bold: true, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: (anom.remediation || anom.root_cause || "Review source record").substring(0, 75), options: { color: theme.textMuted, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } }
+        ]);
+      });
+    }
 
     slide7.addTable(anomalyTableRows, {
       x: 0.6,
@@ -980,17 +981,22 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       line: { color: "EF4444", width: 1 }
     });
 
-    slide7.addText("CRITICAL ANOMALY VERDICT: 99.88% of lakehouse records operate strictly within standard IQR and Z-score limits. Flagged tail anomalies have automated mitigation circuits deployed.", {
-      x: 0.8,
-      y: 4.25,
-      w: 8.4,
-      h: 0.65,
-      fontSize: 9.5,
-      fontFace: "Arial",
-      bold: true,
-      color: isLight ? "991B1B" : "FCA5A5",
-      valign: "middle"
-    });
+    slide7.addText(
+      anomalyListToUse.length > 0
+        ? `ANOMALY SUMMARY: ${rawAnomalies.length} anomalous event(s) included from computed analysis output.`
+        : "ANOMALY SUMMARY: No anomaly records were provided by the current analysis run.",
+      {
+        x: 0.8,
+        y: 4.25,
+        w: 8.4,
+        h: 0.65,
+        fontSize: 9.5,
+        fontFace: "Arial",
+        bold: true,
+        color: isLight ? "991B1B" : "FCA5A5",
+        valign: "middle"
+      }
+    );
   }
 
   // ==========================================
@@ -1034,10 +1040,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     });
 
     const prosList = (pros.length > 0 ? pros : [
-      "High signal-to-noise ratio across all primary features (>96.4%).",
-      "Near-zero target leakage validated across 10-fold cross validation.",
-      "Fast inference latency suitable for sub-20ms production deployments.",
-      "Robust resilience to missingness via KNN median reconstruction."
+      "No strengths computed for this report."
     ]).slice(0, 5);
 
     slide8.addText(prosList.map((p: string) => `• ${p}`).join("\n\n"), {
@@ -1084,10 +1087,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     });
 
     const consList = (cons.length > 0 ? cons : [
-      "High kurtosis in upper 1.5% continuous tail values requires Winsorization.",
-      "Mild class imbalance in minority target segment addressed via SMOTE.",
-      "Secondary categorical cardinality requires frequency-based pruning.",
-      "Periodic drift monitoring required on real-time ingestion streams."
+      "No limitations or risks computed for this report."
     ]).slice(0, 5);
 
     slide8.addText(consList.map((c: string) => `• ${c}`).join("\n\n"), {
@@ -1113,27 +1113,12 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     const causalRows: any[] = [
       [
         { text: "Observed Effect / Delta", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } },
-        { text: "Identified Causal Mechanism", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } },
-        { text: "Confounding Variable", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } },
-        { text: "Governed Countermeasure", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } }
+        { text: "Identified Mechanism", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } },
+        { text: "Potential Confounder", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } },
+        { text: "Suggested Follow-Up", options: { bold: true, fill: { color: theme.tableHeaderBg }, color: theme.tableHeaderColor } }
       ],
       [
-        { text: "Tenure-to-LTV Drop (Cohorts >12mo)", options: { color: theme.textBright, bold: true, fill: { color: theme.cardBg } } },
-        { text: "Product feature usage plateau in billing module.", options: { color: theme.text, fill: { color: theme.cardBg } } },
-        { text: "Contract discount variance (>8.5%)", options: { color: theme.primary, fill: { color: theme.cardBg } } },
-        { text: "Deploy automated proactive success playbooks at month 9.", options: { color: "10B981", bold: true, fill: { color: theme.cardBg } } }
-      ],
-      [
-        { text: "Inference Latency Drift in Region EU", options: { color: theme.textBright, bold: true, fill: { color: theme.tableRowAltBg } } },
-        { text: "Cross-region Lakehouse replication bottleneck.", options: { color: theme.text, fill: { color: theme.tableRowAltBg } } },
-        { text: "Peak ingestion hours concurrent with query loads", options: { color: theme.primary, fill: { color: theme.tableRowAltBg } } },
-        { text: "Isolate analytics cluster from transactional endpoint APIs.", options: { color: "10B981", bold: true, fill: { color: theme.tableRowAltBg } } }
-      ],
-      [
-        { text: "False Positive Surge in Fraud Gate", options: { color: theme.textBright, bold: true, fill: { color: theme.cardBg } } },
-        { text: "Sudden spike in micro-transactions over holiday week.", options: { color: theme.text, fill: { color: theme.cardBg } } },
-        { text: "Seasonal holiday promotional campaign launch", options: { color: theme.primary, fill: { color: theme.cardBg } } },
-        { text: "Implement adaptive thresholding with dynamic Bayesian priors.", options: { color: "10B981", bold: true, fill: { color: theme.cardBg } } }
+        { text: "No causal inference tests were computed for this report. Observational associations do not establish causation.", options: { color: theme.textMuted, fill: { color: theme.cardBg }, colspan: 4, align: "center" } }
       ]
     ];
 
@@ -1156,7 +1141,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       line: { color: theme.cardBorder, width: 1 }
     });
 
-    slideCausal.addText("CAUSAL INFERENCE CONCLUSION: Validated directional Granger causality between early workflow onboarding completion and long-term cohort enterprise retention.", {
+    slideCausal.addText("CAUSAL INTERPRETATION NOTE: No Granger causality or randomized experiment was run on this dataset. Treat any reported correlations as observational associations only.", {
       x: 0.8,
       y: 4.0,
       w: 8.4,
@@ -1215,17 +1200,22 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       line: { color: theme.cardBorder, width: 1 }
     });
 
-    slide9.addText("CHIEF ML ARCHITECT RECOMMENDATION: Deploy XGBoost ensemble in primary microservice pipeline with automated ONNX quantization for sub-12ms inference latencies.", {
-      x: 0.8,
-      y: 3.95,
-      w: 8.4,
-      h: 0.9,
-      fontSize: 10,
-      fontFace: "Arial",
-      bold: true,
-      color: theme.primary,
-      valign: "middle"
-    });
+    slide9.addText(
+      mlRecommendations.length > 0
+        ? "MODEL EVALUATION NOTE: Compare candidate models strictly on out-of-sample holdout metrics and naive baselines before production deployment. No inference latency benchmark was measured in this report."
+        : "MODEL EVALUATION NOTE: No ML model evaluation metrics were attached to this report. Run the Predictions & ML workflow to generate holdout benchmarks.",
+      {
+        x: 0.8,
+        y: 3.95,
+        w: 8.4,
+        h: 0.9,
+        fontSize: 10,
+        fontFace: "Arial",
+        bold: true,
+        color: theme.primary,
+        valign: "middle"
+      }
+    );
   }
 
   // ==========================================
@@ -1245,20 +1235,21 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
       ]
     ];
 
-    (actions.length > 0 ? actions : [
-      { priority: "High", action: "Deploy automated real-time Z-score drift alerts to prevent model performance decay.", timeline: "Immediate (30 Days)", ROI: "+$2.4M Risk Mitigation" },
-      { priority: "High", action: "Execute automated feature winsorization scaling on incoming batch lakehouse ingestion.", timeline: "60 Days", ROI: "+14.5% Accuracy Lift" },
-      { priority: "Medium", action: "Review role-based access control policies across analytics endpoints and API keys.", timeline: "90 Days", ROI: "Stronger Internal Governance" },
-      { priority: "Medium", action: "Optimize memory footprint via quantized ONNX model deployment in Kubernetes cluster.", timeline: "90 Days", ROI: "-35% Cloud GPU Spend" }
-    ]).slice(0, 5).forEach((a: any, idx: number) => {
-      const isAlt = idx % 2 === 1;
+    if (actions.length === 0) {
       actionTableRows.push([
-        { text: a.priority, options: { bold: true, color: a.priority === "High" ? "EF4444" : "8B5CF6", fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: a.action || a.Strategic_Action || "", options: { color: theme.text, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: a.timeline || "60 Days", options: { color: theme.textMuted, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
-        { text: a.ROI || "+$1.8M", options: { bold: true, color: "10B981", fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } }
+        { text: "No recommendations generated for this report.", options: { color: theme.textMuted, fill: { color: theme.cardBg }, colspan: 4, align: "center" } }
       ]);
-    });
+    } else {
+      actions.slice(0, 5).forEach((a: any, idx: number) => {
+        const isAlt = idx % 2 === 1;
+        actionTableRows.push([
+          { text: a.priority || "Normal", options: { bold: true, color: a.priority === "High" ? "EF4444" : "8B5CF6", fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: a.action || a.Strategic_Action || "", options: { color: theme.text, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: a.timeline || "Not specified", options: { color: theme.textMuted, fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } },
+          { text: a.ROI || "Not estimated", options: { bold: true, color: "10B981", fill: { color: isAlt ? theme.tableRowAltBg : theme.cardBg } } }
+        ]);
+      });
+    }
 
     slide10.addTable(actionTableRows, {
       x: 0.6,
@@ -1279,10 +1270,10 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     addSlideHeader(slide11, "Multi-Agent Consensus & Executive Board Sign-Off", "CONSENSUS");
 
     const agents = [
-      { role: "Principal Statistical Auditor", status: "VERIFIED & SIGNED", notes: "10,000 bootstrap resamples verified with tight variance bounds." },
-      { role: "Senior Data Scientist", status: "VERIFIED & SIGNED", notes: "Feature importance and data quality validated for enterprise operations." },
-      { role: "Data Governance Review", status: "AUTOMATED CHECKS", notes: "PII redaction and anomaly safeguards applied. External compliance audits not implied." },
-      { role: "Chief ML Systems Architect", status: "PRODUCTION READY", notes: "Sub-15ms inference latency targets satisfied on container clusters." }
+      { role: "Statistical Verification", status: "AUTOMATED CHECK", notes: "Numeric tokens and direction/size claims are checked against computed facts. Confirm assumptions before sign-off." },
+      { role: "Data Quality & Lineage", status: "AUTOMATED CHECK", notes: "Completeness, duplicates, and dataset hash are recorded where supplied by the active analysis run." },
+      { role: "Data Governance Review", status: "AUTOMATED CHECK", notes: "Local PII redaction helpers and anomaly warnings applied. External compliance audits not implied." },
+      { role: "Deployment Readiness", status: "REQUIRES REVIEW", notes: "No production latency benchmark or human executive approval is recorded by this automated export." }
     ];
 
     agents.forEach((ag, idx) => {

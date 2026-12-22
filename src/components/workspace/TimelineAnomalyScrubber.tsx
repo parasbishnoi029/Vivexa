@@ -31,182 +31,7 @@ export interface TimelineDataPoint {
   badge?: string;
 }
 
-export const DEFAULT_TIMELINE_POINTS: TimelineDataPoint[] = [
-  {
-    id: "tp-1",
-    period: "Day 1 (08:00)",
-    timestamp: "2026-08-10 08:00 UTC",
-    baseline: 100,
-    actual: 98,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-2",
-    period: "Day 2 (12:00)",
-    timestamp: "2026-08-11 12:00 UTC",
-    baseline: 102,
-    actual: 106,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-3",
-    period: "Day 3 (16:00)",
-    timestamp: "2026-08-12 16:00 UTC",
-    baseline: 101,
-    actual: 104,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-4",
-    period: "Day 4 (Spike ▲)",
-    timestamp: "2026-08-13 14:30 UTC",
-    baseline: 104,
-    actual: 186,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: true,
-    anomalyType: "Spike",
-    deltaPct: "+78.8%",
-    zScore: "+4.82σ",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Critical",
-    badge: "Critical Surge (+78.8%)",
-    rootCause: "High-volume flash campaign triggered multi-threaded ingest queue congestion.",
-    remediation: "Deploy dynamic backpressure throttling and Winsorize top 0.5% tail values."
-  },
-  {
-    id: "tp-5",
-    period: "Day 5 (10:00)",
-    timestamp: "2026-08-14 10:00 UTC",
-    baseline: 105,
-    actual: 108,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-6",
-    period: "Day 6 (Drop ▼)",
-    timestamp: "2026-08-15 04:15 UTC",
-    baseline: 106,
-    actual: 24,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: true,
-    anomalyType: "Drop",
-    deltaPct: "-77.4%",
-    zScore: "-4.12σ",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Critical",
-    badge: "Zero-Fill Blackout (-77.4%)",
-    rootCause: "Kafka broker partition rebalance deadlock during edge node auto-scaling.",
-    remediation: "Upgrade consumer group protocol to cooperative sticky assignor and enable multi-AZ replication."
-  },
-  {
-    id: "tp-7",
-    period: "Day 7 (18:00)",
-    timestamp: "2026-08-16 18:00 UTC",
-    baseline: 107,
-    actual: 102,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-8",
-    period: "Day 8 (Spike ▲)",
-    timestamp: "2026-08-17 19:45 UTC",
-    baseline: 109,
-    actual: 168,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: true,
-    anomalyType: "Spike",
-    deltaPct: "+54.1%",
-    zScore: "+3.65σ",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "High",
-    badge: "Latency Variance Spike (+54.1%)",
-    rootCause: "Unindexed full-table scan on foreign key join during batch analytics query.",
-    remediation: "Enforce composite B-tree indexing on foreign key columns and set query execution timeouts."
-  },
-  {
-    id: "tp-9",
-    period: "Day 9 (14:00)",
-    timestamp: "2026-08-18 14:00 UTC",
-    baseline: 110,
-    actual: 112,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  },
-  {
-    id: "tp-10",
-    period: "Day 10 (Drop ▼)",
-    timestamp: "2026-08-19 02:20 UTC",
-    baseline: 112,
-    actual: 42,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: true,
-    anomalyType: "Drop",
-    deltaPct: "-62.5%",
-    zScore: "-3.24σ",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Moderate",
-    badge: "Ingestion Dip (-62.5%)",
-    rootCause: "Transient SSL certificate renewal failure on third-party payment gateway webhook.",
-    remediation: "Configure dual-redundant Anycast routing and automated certificate renewal probes."
-  },
-  {
-    id: "tp-11",
-    period: "Day 11 (Now)",
-    timestamp: "2026-08-19 22:00 UTC",
-    baseline: 114,
-    actual: 116,
-    ucl: 135,
-    lcl: 65,
-    isAnomaly: false,
-    anomalyType: "Normal",
-    metric: "Transaction Velocity & Pipeline Flow",
-    unit: "k ops/sec",
-    severity: "Normal"
-  }
-];
+export const DEFAULT_TIMELINE_POINTS: TimelineDataPoint[] = [];
 
 interface TimelineAnomalyScrubberProps {
   dataPoints?: TimelineDataPoint[];
@@ -221,7 +46,7 @@ export function TimelineAnomalyScrubber({
   onSelectPoint,
   onInjectIntoReport
 }: TimelineAnomalyScrubberProps) {
-  const [selectedIndex, setSelectedIndex] = useState<number>(3); // Default to first critical spike
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [filterMode, setFilterMode] = useState<"all" | "anomalies_only" | "spikes" | "drops">("all");
 
@@ -241,7 +66,7 @@ export function TimelineAnomalyScrubber({
   // Autoplay playback timer
   useEffect(() => {
     let interval: any;
-    if (isPlaying) {
+    if (isPlaying && dataPoints.length > 0) {
       interval = setInterval(() => {
         setSelectedIndex(prev => (prev + 1) % dataPoints.length);
       }, 1800);
@@ -250,6 +75,7 @@ export function TimelineAnomalyScrubber({
   }, [isPlaying, dataPoints.length]);
 
   const handleScrub = (newIndex: number) => {
+    if (dataPoints.length === 0) return;
     setSelectedIndex(newIndex);
     if (onSelectPoint) {
       onSelectPoint(dataPoints[newIndex]);
@@ -257,14 +83,17 @@ export function TimelineAnomalyScrubber({
   };
 
   const handleNext = () => {
+    if (dataPoints.length === 0) return;
     handleScrub((selectedIndex + 1) % dataPoints.length);
   };
 
   const handlePrev = () => {
+    if (dataPoints.length === 0) return;
     handleScrub((selectedIndex - 1 + dataPoints.length) % dataPoints.length);
   };
 
   const handleJumpToNextAnomaly = () => {
+    if (dataPoints.length === 0) return;
     const nextAnomalyIdx = dataPoints.findIndex((p, idx) => idx > selectedIndex && p.isAnomaly);
     if (nextAnomalyIdx !== -1) {
       handleScrub(nextAnomalyIdx);
@@ -273,6 +102,24 @@ export function TimelineAnomalyScrubber({
       if (firstAnomalyIdx !== -1) handleScrub(firstAnomalyIdx);
     }
   };
+
+  if (dataPoints.length === 0 || !activePoint) {
+    return (
+      <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-xl bg-zinc-800/80 border border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
+            <AlertOctagon className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-extrabold text-zinc-50">Statistical Timeline Scrubber</h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              No time-series anomaly points provided for <strong className="text-zinc-300">{datasetName}</strong>.
+            </p>
+          </div>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <Card className="bg-[#111114] border-zinc-800 backdrop-blur-xl p-5 rounded-2xl shadow-xl space-y-4 relative overflow-hidden">

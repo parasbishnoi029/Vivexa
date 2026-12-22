@@ -9,6 +9,7 @@ import {
   buildCanonicalExportSnapshot,
   verifyExportMatchesFacts,
 } from "../src/lib/exportFactMatcher";
+import { detectJoinExplosion } from "../server/services/arrowFlightEngine";
 
 /**
  * 4-Metric Trust Triad Verification Suite (CI):
@@ -232,6 +233,101 @@ async function run() {
     console.error("[EXPORT MISSED FAKE] Failed to catch invented $1,800,000 ROI figure!");
   }
 
+  // =========================================================================
+  // PILLAR 4: Statistical Honesty Guards (Naive Baseline, Leakage, Join Exp.)
+  // =========================================================================
+  // 4A. Forecast naive "same as last period" baseline comparison
+  try {
+    // Rising early, then flat plateau at 100 — linear trend overshoots and loses to naive persistence!
+    const plateauDates = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-01`);
+    const plateauVals = [20, 40, 60, 80, 100, 100, 100, 100, 100, 100, 100, 100];
+    const fc = await PythonCalculationEngine.calculateForecast(
+      plateauDates,
+      plateauVals,
+      3,
+      "Monthly",
+      95,
+      "Linear Regression"
+    );
+    if (fc.naiveBaselineMape == null) {
+      failedAnalyses++;
+      console.error("[FORECAST GUARD] Missing naiveBaselineMape on forecast result.");
+    } else if (fc.beatsNaiveBaseline !== false || !fc.naiveBaselineWarning) {
+      unsupportedClaims++;
+      console.error(
+        `[FORECAST GUARD] Expected linear model to lose to naive baseline on plateau series (modelMAPE=${fc.mape}, naiveMAPE=${fc.naiveBaselineMape}, beats=${fc.beatsNaiveBaseline}).`
+      );
+    }
+  } catch (err: any) {
+    failedAnalyses++;
+    console.error("[FORECAST GUARD ERROR]", err?.message || err);
+  }
+
+  // 4B. Prediction pre-split preprocessing + target-leakage column blocking
+  try {
+    const leakRows = Array.from({ length: 20 }, (_, i) => {
+      const y = 100 + i * 10 + (i % 3 === 0 ? 5 : -3);
+      return {
+        x_signal: (i % 5) + 1,
+        rev_copy: y,
+        rev_times_two: y * 2,
+        future_revenue: y + 1,
+        revenue: y,
+      };
+    });
+    const pred = await PythonCalculationEngine.computePredictionModel({
+      rows: leakRows,
+      targetColumn: "revenue",
+      featureColumns: ["x_signal", "rev_copy", "rev_times_two", "future_revenue"],
+      modelType: "regression",
+    });
+    const blocked = new Set(pred.blockedLeakageColumns || []);
+    if (!pred.splitBeforePreprocessing) {
+      wrongValues++;
+      console.error("[LEAKAGE GUARD] Expected splitBeforePreprocessing=true.");
+    }
+    for (const expectedBlocked of ["rev_copy", "rev_times_two", "future_revenue"]) {
+      if (!blocked.has(expectedBlocked)) {
+        unsupportedClaims++;
+        console.error(`[LEAKAGE GUARD] Expected '${expectedBlocked}' to be blocked, got ${Array.from(blocked).join(", ")}`);
+      }
+    }
+    if (!pred.featureImportance.some((f) => f.name === "x_signal")) {
+      wronglyRejectedValid++;
+      console.error("[LEAKAGE GUARD] Legitimate feature 'x_signal' was wrongly removed!");
+    }
+  } catch (err: any) {
+    failedAnalyses++;
+    console.error("[LEAKAGE GUARD ERROR]", err?.message || err);
+  }
+
+  // 4C. SQL / connector join-explosion duplicate-row warning
+  const explodedCheck = detectJoinExplosion(
+    { orders: 4, line_items: 6 },
+    18,
+    "SELECT * FROM orders JOIN line_items ON orders.id = line_items.order_id"
+  );
+  if (!explodedCheck.exploded || !explodedCheck.warning) {
+    unsupportedClaims++;
+    console.error("[JOIN GUARD] Expected join explosion warning for 18 rows from tables of 4 and 6.");
+  }
+
+  const safeJoinCheck = detectJoinExplosion(
+    { orders: 100, customers: 50 },
+    80,
+    "SELECT c.id, COUNT(*) FROM orders o JOIN customers c ON o.cid = c.id GROUP BY c.id"
+  );
+  if (safeJoinCheck.exploded || safeJoinCheck.warning) {
+    wronglyRejectedValid++;
+    console.error("[JOIN GUARD] False positive warning on aggregated JOIN returning fewer rows.");
+  }
+
+  const nonJoinCheck = detectJoinExplosion({ orders: 4 }, 10, "SELECT * FROM orders");
+  if (nonJoinCheck.exploded || nonJoinCheck.warning) {
+    wronglyRejectedValid++;
+    console.error("[JOIN GUARD] False positive warning on query without JOIN.");
+  }
+
   console.log(
     `[TRUST TRIAD 4-METRIC SCOREBOARD] wrongValues=${wrongValues}, unsupportedClaims=${unsupportedClaims}, wronglyRejectedValid=${wronglyRejectedValid}, failedAnalyses=${failedAnalyses}`
   );
@@ -239,7 +335,7 @@ async function run() {
   assert.equal(unsupportedClaims, 0, `Expected 0 unsupported claims, got ${unsupportedClaims}`);
   assert.equal(wronglyRejectedValid, 0, `Expected 0 wrongly rejected valid answers, got ${wronglyRejectedValid}`);
   assert.equal(failedAnalyses, 0, `Expected 0 failed analyses, got ${failedAnalyses}`);
-  console.log("ALL TRUST TRIAD PARITY, WORD-CLAIM, FALSE-POSITIVE & EXPORT-MATCH CHECKS PASSED.");
+  console.log("ALL TRUST TRIAD PARITY, WORD-CLAIM, FALSE-POSITIVE, EXPORT-MATCH & HONESTY-GUARD CHECKS PASSED.");
   process.exit(0);
 }
 

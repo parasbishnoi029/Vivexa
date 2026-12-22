@@ -16,7 +16,9 @@ function getTrustedShareOrigin(req: express.Request): string {
   if (envUrl && /^https?:\/\//i.test(envUrl)) {
     try {
       return new URL(envUrl).origin;
-    } catch (_) {}
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err, envUrl }, "sharing_invalid_public_app_url");
+    }
   }
   const rawFwdHost = typeof req.headers['x-forwarded-host'] === 'string'
     ? req.headers['x-forwarded-host'].split(',')[0].trim()

@@ -692,7 +692,9 @@ datasetsRouter.delete("/:id", async (req, res) => {
   }
 
   if (existing.storage_path && !String(existing.storage_path).startsWith("file://")) {
-    await userClient.storage.from("datasets").remove([existing.storage_path]).catch(() => {});
+    await userClient.storage.from("datasets").remove([existing.storage_path]).catch((err) => {
+      logger.warn({ err: err?.message || err, datasetId: id, storagePath: existing.storage_path }, "dataset_storage_delete_failed");
+    });
   }
 
   const { error } = await userClient
@@ -806,7 +808,9 @@ datasetsRouter.post("/upload", handleSingleFileUpload, async (req, res) => {
           cols: parsed.columns.length,
           parquetUri: lakeSnapshot?.objectUri || null,
         },
-      }).catch(() => {});
+      }).catch((err) => {
+        logger.warn({ err: err?.message || err, datasetId: finalDataset.id }, "dataset_upload_audit_log_failed");
+      });
 
       return res.status(201).json(
         successResponse(
@@ -896,7 +900,9 @@ datasetsRouter.post("/upload", handleSingleFileUpload, async (req, res) => {
 
     if (dbError) {
       // Remove orphaned object from storage when database insert fails
-      await supabase.storage.from("datasets").remove([storagePath]).catch(() => {});
+      await supabase.storage.from("datasets").remove([storagePath]).catch((err) => {
+        logger.warn({ err: err?.message || err, storagePath }, "dataset_orphan_storage_cleanup_failed");
+      });
       logger.error({ err: dbError }, "Error inserting dataset");
       return res.status(500).json(errorResponse(`Failed to save dataset record: ${dbError.message}`, "DB_INSERT_ERROR"));
     }

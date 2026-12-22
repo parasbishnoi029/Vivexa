@@ -4,6 +4,7 @@ import { ServerStateStore } from "../services/ServerStateStore";
 import { isUserAdmin } from "../utils/rbac";
 import { SERVER_PLAN_LIMITS, resolveUserPlanTierAsync } from "../limits";
 import { createConfiguredSupabaseClient } from "../utils/supabaseClientFactory";
+import { logger } from "../utils/logger";
 
 export const userAccountRouter = express.Router();
 
@@ -91,7 +92,9 @@ userAccountRouter.get("/settings", async (req, res) => {
         );
       }
       if (syncTasks.length > 0) {
-        Promise.all(syncTasks).catch(() => {});
+        Promise.all(syncTasks).catch((err) => {
+          logger.warn({ err: err?.message || err, userId: user.id }, "user_account_override_sync_failed");
+        });
       }
     }
 
