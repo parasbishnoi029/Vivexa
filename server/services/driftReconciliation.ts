@@ -271,24 +271,45 @@ export function reconcilePythonAndAi(
     }
   }
 
+  const toSlug = (val: string) =>
+    String(val || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
   // Programmatic validation of structured claims emitted alongside prose
   if (Array.isArray(step2.structuredClaims) && step2.structuredClaims.length > 0) {
     for (const claim of step2.structuredClaims) {
       if (!claim || typeof claim.claimedValue !== "number" || !Number.isFinite(claim.claimedValue)) {
         continue;
       }
-      const targetKey = String(claim.metricId || claim.label || "").trim().toLowerCase();
-      if (!targetKey) continue;
-      const fact = step1.verifiedFacts.find((f) => {
+      const targetRaw = String(claim.metricId || claim.label || "").trim().toLowerCase();
+      const targetSlug = toSlug(claim.metricId || claim.label || "");
+      if (!targetRaw || !targetSlug) continue;
+
+      // 1) Exact canonical slug or exact label/column match first (prevents e.g. 'mean' matching 'Trimmed Mean 10%')
+      let fact = step1.verifiedFacts.find((f) => {
         const label = String(f.label || "").trim().toLowerCase();
         const col = String(f.column || "").trim().toLowerCase();
         return (
-          label === targetKey ||
-          label.includes(targetKey) ||
-          targetKey.includes(label) ||
-          (col && col === targetKey)
+          label === targetRaw ||
+          toSlug(label) === targetSlug ||
+          (col && (col === targetRaw || toSlug(col) === targetSlug))
         );
       });
+
+      // 2) Only allow substring fallback if it uniquely identifies a single verified fact
+      if (!fact) {
+        const candidates = step1.verifiedFacts.filter((f) => {
+          const label = String(f.label || "").trim().toLowerCase();
+          return label.includes(targetRaw) || targetRaw.includes(label);
+        });
+        if (candidates.length === 1) {
+          fact = candidates[0];
+        }
+      }
+
       if (fact && typeof fact.rawValue === "number" && Number.isFinite(fact.rawValue)) {
         const tol = Math.max(0.05, Math.abs(fact.rawValue) * 0.015);
         if (Math.abs(claim.claimedValue - fact.rawValue) > tol) {
@@ -344,7 +365,11 @@ export function reconcilePythonAndAi(
     ...(rejectedClaims.length > 0 ? { rejectedClaims } : {}),
     reconciliationChecks: checks,
     verifiedMetrics,
-    insights: step2.insights.length > 0 ? step2.insights : step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`),
+    // Quarantine unverified AI bullets whenever numeric drift is detected
+    insights:
+      driftCount > 0 || step2.insights.length === 0
+        ? step1.verifiedFacts.slice(0, 4).map((f) => `${f.label}: ${f.value}`)
+        : step2.insights,
     recommendations: step2.recommendations,
     caveats:
       driftCount > 0

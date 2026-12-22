@@ -44,36 +44,40 @@ export interface NavSection {
   items: NavSectionItem[];
 }
 
-export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
+const SHOW_ALL_MODULES =
+  typeof import.meta !== "undefined" &&
+  (import.meta as any).env?.VITE_SHOW_ALL_MODULES === "true";
+
+export const ALL_WORKSPACE_NAV_SECTIONS: NavSection[] = [
   {
     id: "core",
-    title: "Core Audit Spine",
+    title: "Monthly Finance Review",
     accentColor: "text-zinc-200",
     badgeBg: "bg-zinc-800 text-zinc-200 border-zinc-700",
     items: [
       {
         to: "/workspace/datasets",
-        label: "1. Datasets & Connectors",
+        label: "1. Upload P&L / Connect Ledger",
         icon: Database,
-        description: "Upload CSV/Excel/Parquet or connect Postgres, Snowflake, BigQuery, Databricks, Redshift, MySQL, SQL Server & S3/GCS",
+        description: "Upload monthly P&L, GL, or CSV/Excel exports, or connect read-only Postgres/Snowflake/BigQuery",
       },
       {
         to: "/workspace/data-studio",
-        label: "2. Clean & Validate",
+        label: "2. Reconcile & Clean",
         icon: Sparkles,
-        description: "Deterministic deduplication, type coercion, outlier handling & Parquet staging",
+        description: "Deterministic deduplication, type coercion & outlier checks before review",
       },
       {
         to: "/workspace/ai",
-        label: "3. AI Analyst",
+        label: "3. Traceable Finance Review",
         icon: Bot,
-        description: "2-Step Python 3.11 statistical verification with clickable Python & SQL lineage",
+        description: "Python-verified variance & metric analysis with clickable formula/SQL lineage",
       },
       {
         to: "/workspace/reports",
-        label: "4. Executive Reports",
+        label: "4. Board Pack & Receipt",
         icon: FileText,
-        description: "Signed PDF/PPTX board memos, cron email briefings & Signed Report Receipts",
+        description: "Export PDF/PPTX finance memos stamped with Ed25519 Signed Report Receipts",
       },
     ],
   },
@@ -83,15 +87,15 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
     accentColor: "text-zinc-300",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
-      { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Workspace summary & recent briefings" },
-      { to: "/workspace/projects", label: "Projects", icon: FolderKanban, description: "Organize datasets & deliverables" },
-      { to: "/workspace/organization", label: "Team & Organization", icon: Users, description: "Organizations, members, roles & invitations" },
+      { to: "/workspace", label: "Overview", icon: LayoutDashboard, description: "Monthly close summary & recent receipts" },
+      { to: "/workspace/projects", label: "Review Cycles", icon: FolderKanban, description: "Organize monthly & quarterly finance reviews" },
+      { to: "/workspace/organization", label: "Team & Reviewers", icon: Users, description: "Finance team roles, reviewers & approvals" },
       { to: "/workspace/settings", label: "Settings, Billing & SSO", icon: Settings, description: "Stripe billing, SAML/OIDC SSO, SCIM 2.0 & API keys" },
     ],
   },
   {
     id: "ai_ml",
-    title: "Optional Modules",
+    title: "More Tools (Advanced)",
     accentColor: "text-zinc-400",
     badgeBg: "bg-zinc-800 text-zinc-300 border-zinc-700",
     items: [
@@ -111,7 +115,7 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
         to: "/workspace/notebooks",
         label: "Python & SQL Studio",
         icon: TerminalSquare,
-        description: "Browser WASM Pyodide Python + DuckDB/Arrow SQL sandbox",
+        description: "In-browser WASM Pyodide Python + DuckDB/Arrow SQL sandbox",
       },
       {
         to: "/workspace/dashboards",
@@ -128,3 +132,9 @@ export const WORKSPACE_NAV_SECTIONS: NavSection[] = [
     ],
   },
 ];
+
+// Only expose Monthly Finance Review + Workspace by default; secondary labs remain hidden
+// unless VITE_SHOW_ALL_MODULES=true is explicitly enabled.
+export const WORKSPACE_NAV_SECTIONS: NavSection[] = SHOW_ALL_MODULES
+  ? ALL_WORKSPACE_NAV_SECTIONS
+  : ALL_WORKSPACE_NAV_SECTIONS.filter((section) => section.id !== "ai_ml");

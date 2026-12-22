@@ -263,9 +263,34 @@ export class PythonCalculationEngine {
   private static dispatchToSlot(slot: WorkerSlot, task: QueuedTask): void {
     const id = `req_${++this.reqCounter}_${Date.now()}`;
     const timer = setTimeout(() => {
+      if (!slot.pending.has(id)) return;
       slot.pending.delete(id);
-      this.drainQueue();
       task.reject(new Error(`Python worker action '${task.action}' timed out after ${this.PYTHON_TIMEOUT_MS}ms.`));
+
+      // Terminate stuck worker process so runaway Python computations cannot starve CPU/memory
+      if (slot.alive) {
+        slot.alive = false;
+        this.slots = this.slots.filter((s) => s.id !== slot.id);
+        for (const [, pendingEntry] of slot.pending.entries()) {
+          clearTimeout(pendingEntry.timer);
+          pendingEntry.reject(new Error("Python scientific worker process exited unexpectedly."));
+        }
+        slot.pending.clear();
+        try {
+          slot.process.kill("SIGTERM");
+          const killTimer = setTimeout(() => {
+            try {
+              if (slot.process.exitCode === null) slot.process.kill("SIGKILL");
+            } catch {
+              // ignore
+            }
+          }, 1500);
+          if (typeof killTimer.unref === "function") killTimer.unref();
+        } catch {
+          // ignore
+        }
+      }
+      this.drainQueue();
     }, this.PYTHON_TIMEOUT_MS);
 
     slot.pending.set(id, {

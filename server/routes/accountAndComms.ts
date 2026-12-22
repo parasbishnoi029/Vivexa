@@ -145,9 +145,7 @@ publicCommsRouter.get("/health", async (_req, res) => {
     compute: {
       scientificWorkerUrlConfigured: Boolean(process.env.SCIENTIFIC_WORKER_URL),
       notebookDefaultRuntime: process.env.E2B_API_KEY ? "E2B-Cloud-Sandbox" : "Pyodide-Browser-WASM",
-      hostPythonSubprocessDisabled: !(
-        process.env.ALLOW_HOST_PYTHON_SUBPROCESS === "true" && process.env.NODE_ENV !== "production"
-      ),
+      hostPythonSubprocessDisabled: true,
     },
     services: {
       apiKeys: "operational",

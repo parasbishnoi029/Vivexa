@@ -109,7 +109,7 @@ export function validateReadOnlySql(rawSql: string): { valid: boolean; sql: stri
   }
 
   if (sqlAstParser) {
-    const dialects = ["postgresql", "mysql", "transactsql", "sqlite"];
+    const dialects = ["postgresql", "mysql", "transactsql", "sqlite", "snowflake", "bigquery"];
     let parsedAst: unknown = null;
     for (const database of dialects) {
       try {
@@ -120,32 +120,38 @@ export function validateReadOnlySql(rawSql: string): { valid: boolean; sql: stri
       }
     }
 
-    if (parsedAst) {
-      const statements = Array.isArray(parsedAst) ? parsedAst : [parsedAst];
-      if (statements.length !== 1) {
-        return {
-          valid: false,
-          sql: "",
-          reason: "Multi-statement SQL queries are blocked for read-only connectors.",
-        };
-      }
-      const stmt = statements[0] as Record<string, unknown> | null;
-      const stmtType = String(stmt?.type || "").toLowerCase();
-      if (stmtType !== "select") {
-        return {
-          valid: false,
-          sql: "",
-          reason: `Statement type '${stmtType || "unknown"}' is forbidden. Only read-only SELECT/WITH queries are allowed.`,
-        };
-      }
-      const badFn = astContainsForbiddenFunction(stmt);
-      if (badFn) {
-        return {
-          valid: false,
-          sql: "",
-          reason: `Privileged function '${badFn}()' is forbidden in read-only connectors.`,
-        };
-      }
+    if (!parsedAst) {
+      return {
+        valid: false,
+        sql: "",
+        reason: "SQL query could not be parsed as a valid read-only SELECT/WITH statement in supported dialects.",
+      };
+    }
+
+    const statements = Array.isArray(parsedAst) ? parsedAst : [parsedAst];
+    if (statements.length !== 1) {
+      return {
+        valid: false,
+        sql: "",
+        reason: "Multi-statement SQL queries are blocked for read-only connectors.",
+      };
+    }
+    const stmt = statements[0] as Record<string, unknown> | null;
+    const stmtType = String(stmt?.type || "").toLowerCase();
+    if (stmtType !== "select") {
+      return {
+        valid: false,
+        sql: "",
+        reason: `Statement type '${stmtType || "unknown"}' is forbidden. Only read-only SELECT/WITH queries are allowed.`,
+      };
+    }
+    const badFn = astContainsForbiddenFunction(stmt);
+    if (badFn) {
+      return {
+        valid: false,
+        sql: "",
+        reason: `Privileged function '${badFn}()' is forbidden in read-only connectors.`,
+      };
     }
   }
 

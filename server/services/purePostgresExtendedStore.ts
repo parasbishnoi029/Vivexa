@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { isPostgresConfigured, pgQuery } from "../db/postgresPool";
+import { logger } from "../utils/logger";
 
 export interface PureNotebookRecord {
   id: string;
@@ -213,7 +214,9 @@ export const PurePostgresExtendedStore = {
           record.created_at,
           record.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "upsert_notebook" }, "pure_pg_ext_write_failed");
+      });
     }
     return record;
   },
@@ -298,7 +301,9 @@ export const PurePostgresExtendedStore = {
           record.notebook_code || null,
           record.created_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "save_forecast" }, "pure_pg_ext_write_failed");
+      });
     }
     return record;
   },
@@ -539,7 +544,9 @@ export const PurePostgresExtendedStore = {
           ws.created_at,
           ws.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "create_org_workspace" }, "pure_pg_ext_write_failed");
+      });
       await pgQuery(
         `INSERT INTO vivexa_org_members (id, workspace_id, user_id, email, full_name, role, department, status, joined_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
@@ -555,7 +562,9 @@ export const PurePostgresExtendedStore = {
           ownerMember.status,
           ownerMember.joined_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "create_org_owner_member" }, "pure_pg_ext_write_failed");
+      });
     }
     return ws;
   },
@@ -711,7 +720,9 @@ export const PurePostgresExtendedStore = {
           inv.expires_at,
           inv.created_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "create_org_invitation" }, "pure_pg_ext_write_failed");
+      });
     }
     return inv;
   },
@@ -866,7 +877,9 @@ export const PurePostgresExtendedStore = {
     if (memInv) memInv.status = "accepted";
 
     if (isPostgresConfigured()) {
-      await pgQuery(`UPDATE vivexa_org_invitations SET status = 'accepted' WHERE id = $1`, [inv.id]).catch(() => {});
+      await pgQuery(`UPDATE vivexa_org_invitations SET status = 'accepted' WHERE id = $1`, [inv.id]).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "accept_org_invitation_status" }, "pure_pg_ext_write_failed");
+      });
       await pgQuery(
         `INSERT INTO vivexa_org_members (id, workspace_id, user_id, email, full_name, role, department, status, joined_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
@@ -882,7 +895,9 @@ export const PurePostgresExtendedStore = {
           member.status,
           member.joined_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "accept_org_invitation_member" }, "pure_pg_ext_write_failed");
+      });
     }
     return { member, workspace };
   },
@@ -994,15 +1009,21 @@ export const PurePostgresExtendedStore = {
       await pgQuery(
         `UPDATE vivexa_org_workspaces SET owner_id = $2, updated_at = $3::timestamptz WHERE id = $1`,
         [workspaceId, targetMember.user_id, now]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "transfer_owner_workspace" }, "pure_pg_ext_write_failed");
+      });
       await pgQuery(
         `UPDATE vivexa_org_members SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2`,
         [workspaceId, currentOwnerId]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "transfer_owner_demote_prev" }, "pure_pg_ext_write_failed");
+      });
       await pgQuery(
         `UPDATE vivexa_org_members SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2`,
         [workspaceId, targetMember.user_id]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "transfer_owner_promote_new" }, "pure_pg_ext_write_failed");
+      });
     }
 
     const updatedWs = (await this.getWorkspaceById(workspaceId)) || { ...ws, owner_id: targetMember.user_id, updated_at: now };
@@ -1029,9 +1050,15 @@ export const PurePostgresExtendedStore = {
       if (inv.workspace_id === workspaceId) memInvitations.delete(k);
     }
     if (isPostgresConfigured()) {
-      await pgQuery(`DELETE FROM vivexa_org_invitations WHERE workspace_id = $1`, [workspaceId]).catch(() => {});
-      await pgQuery(`DELETE FROM vivexa_org_members WHERE workspace_id = $1`, [workspaceId]).catch(() => {});
-      await pgQuery(`DELETE FROM vivexa_org_workspaces WHERE id = $1`, [workspaceId]).catch(() => {});
+      await pgQuery(`DELETE FROM vivexa_org_invitations WHERE workspace_id = $1`, [workspaceId]).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "delete_ws_invitations" }, "pure_pg_ext_write_failed");
+      });
+      await pgQuery(`DELETE FROM vivexa_org_members WHERE workspace_id = $1`, [workspaceId]).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "delete_ws_members" }, "pure_pg_ext_write_failed");
+      });
+      await pgQuery(`DELETE FROM vivexa_org_workspaces WHERE id = $1`, [workspaceId]).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "delete_ws_record" }, "pure_pg_ext_write_failed");
+      });
     }
     return true;
   },

@@ -30,3 +30,6 @@ coverage/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local runtime state & staged Parquet snapshots (never commit)
+.vivexa_data/

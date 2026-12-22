@@ -333,8 +333,8 @@ export function generateTemplateHtml(template: string, data: Record<string, any>
             <td class="metadata-value" style="font-family: inherit;">${data.email || ""}</td>
           </tr>
           <tr>
-            <td class="metadata-label">Security Clearance</td>
-            <td class="metadata-value" style="font-family: inherit; color: #34d399;">SOC2 Type II &bull; 256-Bit Encrypted</td>
+            <td class="metadata-label">Security Controls</td>
+            <td class="metadata-value" style="font-family: inherit; color: #34d399;">TLS In Transit &bull; AES-256-GCM Vault</td>
           </tr>
           <tr>
             <td class="metadata-label">Activated On</td>

@@ -28,7 +28,7 @@ import {
   fetchWorkspaceProjects,
 } from "@/lib/workspaceApi";
 
-const NAV_COLLAPSED_STORAGE_KEY = "vivexa_nav_collapsed_v4";
+const NAV_COLLAPSED_STORAGE_KEY = "vivexa_nav_collapsed_v5";
 
 export function useWorkspaceLayout() {
   const { user, session } = useAuthStore();

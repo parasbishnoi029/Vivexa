@@ -342,7 +342,9 @@ export const PurePostgresStore = {
           record.created_at,
           record.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "upsert_project" }, "pure_pg_write_failed");
+      });
     }
     return record;
   },
@@ -676,7 +678,9 @@ export const PurePostgresStore = {
           JSON.stringify(entry.metadata),
           entry.created_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "insert_audit_log" }, "pure_pg_write_failed");
+      });
     }
 
     memAuditLogs.unshift(entry);
@@ -844,7 +848,9 @@ export const PurePostgresStore = {
           merged.encrypted_scim_token || null,
           merged.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "upsert_compliance_settings" }, "pure_pg_write_failed");
+      });
     }
     return merged;
   },
@@ -928,7 +934,9 @@ export const PurePostgresStore = {
           record.created_at,
           record.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "create_scheduled_briefing" }, "pure_pg_write_failed");
+      });
     }
     return record;
   },
@@ -969,7 +977,9 @@ export const PurePostgresStore = {
           updated.last_payload ? JSON.stringify(updated.last_payload) : null,
           updated.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "update_scheduled_briefing" }, "pure_pg_write_failed");
+      });
     }
     return updated;
   },
@@ -1085,7 +1095,9 @@ export const PurePostgresStore = {
           record.created_at,
           record.updated_at,
         ]
-      ).catch(() => {});
+      ).catch((err) => {
+        logger.error({ err: (err as Error)?.message || String(err), op: "upsert_report" }, "pure_pg_write_failed");
+      });
     }
     return record;
   },

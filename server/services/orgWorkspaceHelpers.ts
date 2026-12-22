@@ -42,7 +42,9 @@ export function getPublicAppBaseUrl(req: express.Request): string {
         parsedEnv.hostname = parsedEnv.hostname.replace("ais-dev-", "ais-pre-");
       }
       return parsedEnv.origin;
-    } catch (_) {}
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message || String(err), envUrl }, "org_helpers_invalid_env_url");
+    }
   }
 
   const rawFwdHost =
@@ -64,7 +66,9 @@ export function getPublicAppBaseUrl(req: express.Request): string {
       parsed.hostname = parsed.hostname.replace("ais-dev-", "ais-pre-");
       origin = parsed.origin;
     }
-  } catch (_) {}
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message || String(err), origin }, "org_helpers_invalid_request_origin");
+  }
 
   return origin;
 }
@@ -261,7 +265,9 @@ export async function resolveUserWorkspace(
       role: "Owner",
       status: "active"
     });
-  } catch (_) {}
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message || String(err) }, "org_helpers_owner_membership_upsert_failed");
+  }
 
   return { workspace, isOwner: true, isAuthorized: true };
 }
@@ -382,7 +388,9 @@ export async function findInvitationAndWorkspace(
         }
         return { invite: dbEmailInvite, workspace: workspaceData };
       }
-    } catch (_) {}
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message || String(err) }, "org_helpers_email_invite_lookup_failed");
+    }
   }
 
   try {

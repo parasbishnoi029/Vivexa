@@ -265,7 +265,9 @@ export function createOrgInvitationsRouter(): express.Router {
             message: `You have been invited to join ${workspaceName} as ${role} in ${department}.`,
             link: "/workspace/organization"
           });
-        } catch (_) {}
+        } catch (err) {
+          logger.warn({ err: (err as Error)?.message || String(err) }, "org_invite_notification_failed");
+        }
       }
 
       await adminClient.from("audit_logs").insert({
@@ -419,7 +421,9 @@ export function createOrgInvitationsRouter(): express.Router {
             .update({ metadata: updatedMeta, updated_at: new Date().toISOString() })
             .eq("id", foundWorkspace.id);
         }
-      } catch (_) {}
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || String(err), inviteId: id }, "org_invite_cancel_meta_update_failed");
+      }
 
       return res.json(orgSuccessResponse({ id, status: "Cancelled" }));
     } catch (err: any) {
@@ -534,7 +538,9 @@ export function createOrgInvitationsRouter(): express.Router {
             .update({ metadata: targetMeta, updated_at: new Date().toISOString() })
             .eq("id", targetWs.id);
         }
-      } catch (_) {}
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || String(err) }, "org_invite_accept_ws_update_failed");
+      }
 
       let memberData = existingMember;
       if (!existingMember) {
@@ -580,14 +586,18 @@ export function createOrgInvitationsRouter(): express.Router {
             onboarded_at: new Date().toISOString()
           }
         });
-      } catch (_) {}
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || String(err) }, "org_invite_accept_auth_meta_failed");
+      }
 
       try {
         await adminClient
           .from("profiles")
           .upsert({ user_id: user.id, company: workspaceName, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
         await adminClient.from("users").update({ updated_at: new Date().toISOString() }).eq("id", user.id);
-      } catch (_) {}
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || String(err) }, "org_invite_accept_profile_sync_failed");
+      }
 
       await adminClient.from("audit_logs").insert({
         user_id: user.id,
@@ -660,7 +670,9 @@ export function createOrgInvitationsRouter(): express.Router {
             });
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message || String(err) }, "org_invite_decline_meta_update_failed");
+      }
 
       return res.json(
         orgSuccessResponse({

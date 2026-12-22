@@ -2,7 +2,9 @@ import express from 'express';
 import multer from 'multer';
 import csvParser from 'csv-parser';
 import fs from 'fs';
+import crypto from 'crypto';
 import sqlParserPkg from 'node-sql-parser';
+import { logger } from '../utils/logger';
 import { backgroundWorkerQueue } from '../services/backgroundWorker';
 import { arrowFlightEngine } from '../services/arrowFlightEngine';
 import { SandboxExecutionEngine } from '../services/SandboxExecutionEngine';
@@ -38,7 +40,7 @@ enterpriseComputeRouter.post('/dataset/upload', upload.single('file'), (req, res
   }
 
   const filePath = req.file.path;
-  const tableName = 't_' + Math.random().toString(36).substring(2, 9);
+  const tableName = 't_' + crypto.randomBytes(6).toString('hex');
   const authenticatedTenantId = resolveAuthenticatedTenantId(req);
 
   let rowCount = 0;
@@ -48,7 +50,9 @@ enterpriseComputeRouter.post('/dataset/upload', upload.single('file'), (req, res
   const cleanupTempFile = () => {
     try {
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } catch (_) {}
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message || String(err), filePath }, 'enterprise_compute_temp_cleanup_failed');
+    }
   };
 
   const readStream = fs.createReadStream(filePath);

@@ -327,7 +327,7 @@ export default function PrivacyPage() {
                 </div>
                 <div className="text-xs sm:text-sm text-zinc-300 space-y-3 leading-relaxed font-sans">
                   <p>
-                    In the event of a verified security incident or unauthorized access to Customer Data, Vivexa will notify affected account administrators within <strong>72 hours</strong> of confirmation in compliance with GDPR regulations.
+                    In the event of a verified security incident or unauthorized access to Customer Data, Vivexa targets notifying affected account administrators within <strong>72 hours</strong> of confirmation. Vivexa does not currently hold external GDPR or SOC 2 audit certifications.
                   </p>
                   <div className="bg-[#09090b] p-4 rounded-xl border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div>

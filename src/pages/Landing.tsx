@@ -106,17 +106,17 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-6">
           <div className="max-w-3xl">
             <p className="text-xs font-medium tracking-wide text-zinc-400 mb-5">
-              Auditable, Zero-Hallucination Executive Analytics &middot; Upload/Connect &rarr; Python-Verified Analysis &rarr; Signed Report Receipt
+              For Finance &amp; FP&amp;A Teams &middot; Monthly Finance Review &middot; Every Number Traceable
             </p>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-[-0.035em] leading-[1.08] text-zinc-50 [text-wrap:balance]">
-              From warehouse to verified board memo in 2 minutes.
+              Monthly finance review with every number traceable.
             </h1>
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
-              Connect Snowflake, Postgres, or CSVs. Vivexa computes deterministic Python 3.11 statistics
-              before open-source, local Ollama, or BYO enterprise LLMs draft prose, enforces programmatic
-              numeric claim checks, and stamps every export with an Ed25519 Signed Report Receipt.
+              Upload your monthly P&amp;L export or connect a read-only ledger. Vivexa computes variance
+              and summary math deterministically in Python before drafting the review narrative, blocks
+              drifted numbers, and exports a board pack with a self-signed Ed25519 integrity receipt.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">

@@ -12,6 +12,9 @@
  * Zero fabricated fallbacks: if no free open-source provider is configured or reachable, throws a clear error.
  */
 
+import dns from "dns/promises";
+import net from "net";
+
 export type LLMProviderType =
   | "AUTO"
   | "GROQ_FREE"
@@ -604,14 +607,34 @@ export class LLMRouterService {
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw new Error("ENTERPRISE_LLM_BASE_URL must use https: (or http: for private VPC/local gateways).");
     }
-    const lowerHost = parsed.hostname.toLowerCase();
+    const lowerHost = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const isMetadataIp = (ip: string): boolean => {
+      const norm = ip.trim().toLowerCase().replace(/^::ffff:/, "");
+      return (
+        norm === "169.254.169.254" ||
+        norm.startsWith("169.254.") ||
+        norm === "0.0.0.0" ||
+        norm === "::" ||
+        norm.startsWith("fe80:")
+      );
+    };
     if (
-      lowerHost === "169.254.169.254" ||
       lowerHost === "metadata.google.internal" ||
       lowerHost === "metadata" ||
-      lowerHost.startsWith("169.254.")
+      isMetadataIp(lowerHost)
     ) {
-      throw new Error("ENTERPRISE_LLM_BASE_URL cannot target cloud metadata endpoints.");
+      throw new Error("ENTERPRISE_LLM_BASE_URL cannot target cloud metadata or link-local endpoints.");
+    }
+    if (!net.isIP(lowerHost) && lowerHost !== "localhost" && !lowerHost.endsWith(".local")) {
+      try {
+        const records = await dns.lookup(lowerHost, { all: true });
+        if (records.some((r) => isMetadataIp(r.address))) {
+          throw new Error("ENTERPRISE_LLM_BASE_URL resolved to a blocked cloud metadata or link-local IP.");
+        }
+      } catch (dnsErr: any) {
+        if (dnsErr?.message?.includes("blocked cloud metadata")) throw dnsErr;
+        // Private VPC/internal DNS may only resolve inside customer network; let fetch surface network error
+      }
     }
 
     const endpoint = rawBase.endsWith("/chat/completions")

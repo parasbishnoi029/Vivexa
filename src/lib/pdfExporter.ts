@@ -709,7 +709,7 @@ export function exportReportToPDF(report: any, auditCertificate?: SignedAuditCer
     { title: "CEO / Board Memo", text: advisorNotes.CEO || `Scale core statistical predictors in ${datasetName}; establish unified operational metrics.` },
     { title: "CFO / Capital Allocation", text: advisorNotes.CFO || "Target highest ROI automation vectors; enforce strict variance tolerance under 5%." },
     { title: "CTO / ML Architecture", text: advisorNotes.CTO || "Deploy automated model drift alerts and 5-fold cross-validated XGBoost pipelines." },
-    { title: "Governance & Compliance", text: advisorNotes.CCO || "Full compliance with enterprise SOC2 Type II, GDPR, and algorithmic fairness standards." }
+    { title: "Governance & Controls", text: advisorNotes.CCO || "Automated PII-redaction, read-only SQL AST validation, and report integrity hashing applied. No external compliance certification is implied." }
   ];
 
   advisors.forEach((adv) => {

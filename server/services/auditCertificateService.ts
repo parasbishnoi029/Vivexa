@@ -61,8 +61,8 @@ let cachedKeyMaterial: { fingerprint: string; material: Ed25519KeyMaterial } | n
 
 export function getAuditSigningKey(): Buffer {
   const secret = resolveRuntimeSecret(
-    ["AUDIT_SIGNING_SECRET", "SESSION_SECRET"],
-    "audit certificate signing"
+    ["AUDIT_SIGNING_SECRET"],
+    "dedicated permanent audit receipt signing"
   );
   return crypto.createHash("sha256").update(secret).digest();
 }
@@ -120,12 +120,48 @@ export function getAuditEd25519KeyMaterial(): Ed25519KeyMaterial {
   return material;
 }
 
+function getRetiredEd25519PublicKeys(): Array<{ publicKey: crypto.KeyObject; keyId: string; jwk: Ed25519KeyMaterial["jwk"] }> {
+  const raw = (process.env.AUDIT_ED25519_RETIRED_PUBLIC_KEYS_PEM || "").trim();
+  if (!raw) return [];
+  const pems = raw
+    .replace(/\\n/g, "\n")
+    .split(/\|\||(?<=-----END PUBLIC KEY-----)\s*(?=-----BEGIN PUBLIC KEY-----)/)
+    .map((s) => s.trim())
+    .filter((s) => s.includes("BEGIN PUBLIC KEY"));
+  const out: Array<{ publicKey: crypto.KeyObject; keyId: string; jwk: Ed25519KeyMaterial["jwk"] }> = [];
+  for (const pem of pems) {
+    try {
+      const publicKey = crypto.createPublicKey({ key: pem, format: "pem" });
+      const exportedPem = publicKey.export({ format: "pem", type: "spki" }).toString();
+      const exportedJwk = publicKey.export({ format: "jwk" }) as { x?: string; kty?: string; crv?: string };
+      if (exportedJwk.kty !== "OKP" || exportedJwk.crv !== "Ed25519" || !exportedJwk.x) continue;
+      const keyId = `vx-ed25519-${crypto.createHash("sha256").update(exportedPem).digest("hex").slice(0, 12)}`;
+      out.push({
+        publicKey,
+        keyId,
+        jwk: {
+          kty: "OKP",
+          crv: "Ed25519",
+          x: exportedJwk.x,
+          kid: keyId,
+          alg: "EdDSA",
+          use: "sig",
+        },
+      });
+    } catch {
+      // Skip malformed retired PEM entries without breaking active verification
+    }
+  }
+  return out;
+}
+
 export function getAuditPublicJwks() {
   const { jwk, keyId } = getAuditEd25519KeyMaterial();
+  const retired = getRetiredEd25519PublicKeys().filter((k) => k.keyId !== keyId);
   return {
     issuer: "vivexa-audit-ledger",
     activeKeyId: keyId,
-    keys: [jwk],
+    keys: [jwk, ...retired.map((k) => k.jwk)],
   };
 }
 
@@ -162,15 +198,28 @@ export function signHashEd25519(sha256Hash: string): string {
   return `ed25519:${sig.toString("hex")}`;
 }
 
-export function verifyEd25519Signature(sha256Hash: string, signature: string): boolean {
+export function verifyEd25519Signature(sha256Hash: string, signature: string, expectedKeyId?: string): boolean {
   if (!signature.startsWith("ed25519:")) return false;
   const rawHex = signature.slice("ed25519:".length);
   if (!/^[a-f0-9]{128}$/i.test(rawHex)) return false;
   try {
-    const { publicKey } = getAuditEd25519KeyMaterial();
+    const active = getAuditEd25519KeyMaterial();
     const message = Buffer.from(`vivexa-audit-cert-v2:${sha256Hash}`, "utf8");
     const sigBuf = Buffer.from(rawHex, "hex");
-    return crypto.verify(null, message, publicKey, sigBuf);
+    const candidates = [
+      { keyId: active.keyId, publicKey: active.publicKey },
+      ...getRetiredEd25519PublicKeys(),
+    ];
+    // Prefer matching keyId when present, otherwise test active + retired keys
+    const prioritized = expectedKeyId
+      ? candidates.filter((c) => c.keyId === expectedKeyId).concat(candidates.filter((c) => c.keyId !== expectedKeyId))
+      : candidates;
+    for (const candidate of prioritized) {
+      if (crypto.verify(null, message, candidate.publicKey, sigBuf)) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
@@ -257,7 +306,7 @@ export function verifyAuditCertificateRecord(
 
   let sigMatches = false;
   if (isEd25519) {
-    sigMatches = verifyEd25519Signature(recomputedHash, cert.signature);
+    sigMatches = verifyEd25519Signature(recomputedHash, cert.signature, keyId);
   } else {
     const expectedHmac = signHashHmac(recomputedHash);
     sigMatches =

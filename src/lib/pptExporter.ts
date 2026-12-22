@@ -165,7 +165,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     { label: "ML Production Readiness", value: "94.2%", status: "High Leverage", benchmark: "Target >85%" },
     { label: "Anomaly Outlier Rate", value: "0.12%", status: "Low Risk", benchmark: "Tolerance <1.0%" },
     { label: "Data Efficiency Gain", value: "+8.4%", status: "Optimized", benchmark: "Resource Leverage" },
-    { label: "Governance Compliance", value: "Grade A+", status: "Compliant", benchmark: "SOC2 / GDPR Standard" }
+    { label: "Governance Controls", value: "Checked", status: "Self-Verified", benchmark: "Automated Policy Checks" }
   ];
 
   const actions = parsedContent.strategic_actions || [];
@@ -182,7 +182,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
   const summaryImprovements = parsedContent.summary_improvements || {
     core_takeaway: "Dataset demonstrates institutional-grade statistical stability and high predictive signal.",
     revenue_leverage_summary: "Est. +$4.2M - $8.5M enterprise value unlock via automated pipeline optimization.",
-    governance_verdict: "SOC2 Grade A+ fully compliant with zero PII exposure or schema fragmentation."
+    governance_verdict: "Automated schema, outlier, and PII-redaction checks executed. Not an external compliance certification."
   };
 
   // Helper for Slide Headers
@@ -1233,7 +1233,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     (actions.length > 0 ? actions : [
       { priority: "High", action: "Deploy automated real-time Z-score drift alerts to prevent model performance decay.", timeline: "Immediate (30 Days)", ROI: "+$2.4M Risk Mitigation" },
       { priority: "High", action: "Execute automated feature winsorization scaling on incoming batch lakehouse ingestion.", timeline: "60 Days", ROI: "+14.5% Accuracy Lift" },
-      { priority: "Medium", action: "Enforce SOC2 Grade A+ role-based access control policies across all inference endpoints.", timeline: "90 Days", ROI: "100% Audit Compliance" },
+      { priority: "Medium", action: "Review role-based access control policies across analytics endpoints and API keys.", timeline: "90 Days", ROI: "Stronger Internal Governance" },
       { priority: "Medium", action: "Optimize memory footprint via quantized ONNX model deployment in Kubernetes cluster.", timeline: "90 Days", ROI: "-35% Cloud GPU Spend" }
     ]).slice(0, 5).forEach((a: any, idx: number) => {
       const isAlt = idx % 2 === 1;
@@ -1266,7 +1266,7 @@ export const exportReportToPPT = async (report: any, options: PptExportOptions =
     const agents = [
       { role: "Principal Statistical Auditor", status: "VERIFIED & SIGNED", notes: "10,000 bootstrap resamples verified with tight variance bounds." },
       { role: "Senior Data Scientist", status: "VERIFIED & SIGNED", notes: "Feature importance and data quality validated for enterprise operations." },
-      { role: "Chief Risk & Compliance Officer", status: "SOC2 COMPLIANT", notes: "Zero PII leakage detected. Anomaly safeguards verified." },
+      { role: "Data Governance Review", status: "AUTOMATED CHECKS", notes: "PII redaction and anomaly safeguards applied. External compliance audits not implied." },
       { role: "Chief ML Systems Architect", status: "PRODUCTION READY", notes: "Sub-15ms inference latency targets satisfied on container clusters." }
     ];
 

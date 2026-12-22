@@ -487,7 +487,7 @@ export default function DashboardsBuilder() {
       futureDate.setDate(futureDate.getDate() + (i * 3));
       const dateName = futureDate.toISOString().slice(0, 10);
       
-      const predictedVal = Math.max(10, intercept + slope * (n + i) + (Math.sin(i) * 0.1 * (intercept || 1000)));
+      const predictedVal = Math.max(0, intercept + slope * (n + i));
       forecastPoints.push({
         name: dateName,
         actual: null,

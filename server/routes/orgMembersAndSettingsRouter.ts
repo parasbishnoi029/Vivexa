@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import { getAdminSupabaseClient, orgSuccessResponse } from "../services/orgWorkspaceHelpers";
 import { isPostgresConfigured } from "../db/postgresPool";
+import { logger } from "../utils/logger";
 
 function escapeHtml(value: string): string {
   return String(value || "")
@@ -94,7 +95,9 @@ export function createOrgMembersAndSettingsRouter(): express.Router {
           ...(avatar_url ? { avatar_url } : {})
         };
         await adminClient.auth.admin.updateUserById(user.id, { user_metadata: updatedMeta });
-      } catch (_) {}
+      } catch (metaErr) {
+        logger.warn({ err: (metaErr as Error)?.message || String(metaErr), userId: user.id }, "org_member_profile_meta_sync_failed");
+      }
 
       if (department || role) {
         const memberUpdates: any = { updated_at: now };
@@ -601,9 +604,9 @@ export function createOrgMembersAndSettingsRouter(): express.Router {
 
       const checks = [
         {
-          id: "SOC2-CC6.1",
+          id: "RUNTIME-TLS-01",
           name: "Transport Security & Strict Security Headers",
-          framework: "SOC 2 Type I Readiness",
+          framework: "Internal Security Controls",
           status: isHttps || process.env.NODE_ENV !== "production" ? "PASSED" : "WARNING",
           severity: "HIGH",
           detail: isHttps
@@ -611,9 +614,9 @@ export function createOrgMembersAndSettingsRouter(): express.Router {
             : "Development/local HTTP transport detected; enforce HTTPS termination behind reverse proxy in production."
         },
         {
-          id: "SOC2-CC6.6",
+          id: "RUNTIME-ENC-02",
           name: "Envelope Secret & Credential Encryption",
-          framework: "SOC 2 Type I Readiness",
+          framework: "Internal Security Controls",
           status: hasEncryptionSecret ? "PASSED" : "WARNING",
           severity: "CRITICAL",
           detail: hasEncryptionSecret
@@ -621,27 +624,27 @@ export function createOrgMembersAndSettingsRouter(): express.Router {
             : "Set ENCRYPTION_KEY / SESSION_SECRET in production environment for persistent credential encryption."
         },
         {
-          id: "SOC2-CC7.2",
-          name: "HMAC-SHA256 Signed Audit Certificate Ledger",
-          framework: "SOC 2 Type I Readiness",
+          id: "RUNTIME-SIG-03",
+          name: "Ed25519 Self-Signed Report Receipt Ledger",
+          framework: "Internal Security Controls",
           status: hasAuditSecret ? "PASSED" : "WARNING",
           severity: "HIGH",
           detail: hasAuditSecret
-            ? "Dedicated AUDIT_SIGNING_SECRET active for deterministic audit certificate signing and public verification."
+            ? "Dedicated AUDIT_SIGNING_SECRET active for deterministic self-signed report integrity receipts and public verification."
             : "AUDIT_SIGNING_SECRET not set in env; configure a persistent signing key before production deployment."
         },
         {
-          id: "ISO-A.9.2",
+          id: "RUNTIME-RBAC-04",
           name: "RBAC Least-Privilege & Tenant Isolation",
-          framework: "ISO 27001 Alignment",
+          framework: "Internal Security Controls",
           status: "PASSED",
           severity: "HIGH",
           detail: "Server-side authentication, ownership checks, SQL AST read-only validation, and post-DNS SSRF firewall enforced."
         },
         {
-          id: "SOC2-CC9.1",
+          id: "RUNTIME-DB-05",
           name: "Durable Multi-Replica Persistence & Distributed Locking",
-          framework: "SOC 2 Type I Readiness",
+          framework: "Internal Security Controls",
           status: hasPostgres ? "PASSED" : "WARNING",
           severity: "MEDIUM",
           detail: hasPostgres
@@ -663,29 +666,34 @@ export function createOrgMembersAndSettingsRouter(): express.Router {
             checks_total: checks.length,
             passed: passedCount,
             failed: checks.length - passedCount,
-            compliance_score: score
+            control_score: score
           }
         });
-      } catch (_) {}
+      } catch (auditErr) {
+        logger.error({ err: (auditErr as Error)?.message || String(auditErr) }, "org_compliance_scan_audit_log_failed");
+      }
 
       return res.json(
         orgSuccessResponse({
           scan_id: crypto.randomUUID(),
           scanned_at: new Date().toISOString(),
           compliance_score: score,
-          overall_status: score === 100 ? "READY" : "ACTION_REQUIRED",
+          overall_status: score === 100 ? "CHECKS_PASSED" : "ACTION_REQUIRED",
+          external_certifications_held: "NONE",
+          disclaimer:
+            "Automated runtime configuration checks only. Vivexa holds no external SOC 2, ISO 27001, HIPAA, or PCI DSS certifications.",
           frameworks: [
             {
-              name: "SOC 2 Type I Readiness",
-              status: score === 100 ? "READY" : "IN_PROGRESS",
+              name: "Internal Runtime Security Controls",
+              status: score === 100 ? "PASSED" : "ACTION_REQUIRED",
               score,
               color: score === 100 ? "text-emerald-400" : "text-amber-400"
             },
             {
-              name: "ISO/IEC 27001 Alignment",
-              status: "ACTIVE",
-              score: 100,
-              color: "text-blue-400"
+              name: "External Compliance Certifications (SOC 2 / ISO 27001)",
+              status: "NOT_HELD",
+              score: 0,
+              color: "text-zinc-400"
             }
           ],
           checks

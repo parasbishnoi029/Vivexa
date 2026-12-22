@@ -24,7 +24,7 @@ import { requireAuth } from "./server/middleware/authMiddleware";
 import { isStrictPostgresOnly } from "./server/db/strictMode";
 import { startDecisionCheckpointScheduler } from "./server/services/decisionCheckpointScheduler";
 import { publicCommsRouter, protectedCommsRouter } from "./server/routes/accountAndComms";
-import { getAuditSigningKey } from "./server/services/auditCertificateService";
+import { getAuditEd25519KeyMaterial } from "./server/services/auditCertificateService";
 import { apiKeysRouter } from "./server/apiKeys";
 import { aiAnalystRouter } from "./server/aiAnalyst";
 import { organizationRouter } from "./server/organization";
@@ -65,11 +65,15 @@ export function assertProductionSecurityConfig(): void {
     );
   }
 
-  const requiredSecrets = ["AUDIT_SIGNING_SECRET", "SESSION_SECRET", "LOCAL_AUTH_SECRET"] as const;
+  const hasExplicitEd25519Pem = Boolean((process.env.AUDIT_ED25519_PRIVATE_KEY_PEM || "").trim().includes("BEGIN PRIVATE KEY"));
+  const requiredSecrets = ["SESSION_SECRET", "LOCAL_AUTH_SECRET"] as const;
   const missingOrWeak = requiredSecrets.filter((name) => {
     const val = (process.env[name] || "").trim();
     return val.length < 16;
   });
+  if (!hasExplicitEd25519Pem && (process.env.AUDIT_SIGNING_SECRET || "").trim().length < 16) {
+    missingOrWeak.unshift("AUDIT_SIGNING_SECRET (or AUDIT_ED25519_PRIVATE_KEY_PEM)" as any);
+  }
 
   if (missingOrWeak.length > 0) {
     if (shouldFailFastOnMissingSecrets()) {
@@ -82,12 +86,12 @@ export function assertProductionSecurityConfig(): void {
     console.warn(
       `[Vivexa Security Warning] Managed Cloud Run boot with unset secrets (${missingOrWeak.join(
         ", "
-      )}). Generating 256-bit cryptographically random per-revision keys. Configure these secrets in Cloud Run for cross-revision persistence.`
+      )}). Generating 256-bit cryptographically random per-revision keys. Configure permanent Secret Manager keys immediately so signed receipts survive restarts.`
     );
   }
 
   // Trigger audit signing key initialization so any config defect fails synchronously on startup
-  getAuditSigningKey();
+  getAuditEd25519KeyMaterial();
 }
 
 async function startServer() {
